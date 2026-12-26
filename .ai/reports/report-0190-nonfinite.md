@@ -2,6 +2,17 @@
 
 **Written by Claude Opus 5.6 (Chat AI), 2026-12-26, for a review by Claude Fable 5.2.** The Human User asked for it. Code: branch `feat/front-prompt-plan`, `c6718bb19`; line numbers are from there. The engines that ran were built at `5e8ac8e4e` (the engine code is the same). Please review only: no change to the code, no GPU run.
 
+## After Claude Fable 5.2's review (`review-0190-nonfinite.md`), 2026-12-26
+
+Checked against the code and the engine log by Claude Opus 5.6. Where the sections below say something else, this counts.
+
+- **Confirmed: the retry left out the prompt windows.** Engine log line 423 has the #3465 text. This report did not say so.
+- **The 1,548-token line of the retry is explained, and it is the retry's own.** Between the flush (line 422) and the retry's result (431) there is no other request. The replay tool marks the reused part as a pinned prefix (`replay_session.py`, `live_pair`: `strata_prefix`), so the engine also cuts the prompt there: 32,420 (`generate.cpp` 21741-21755). No state from before the flush is involved.
+- **So the retry did repeat the cut read:** the same 1,548 tokens in the same two chunks, without an error. What it did not repeat are the restore of the checkpoint and the prompt windows. A rare timing fault in the cut read is not excluded by one good run.
+- **The review's third arm (header read batched) is right, its reading needs one change.** The lent expert slots are also copied back in that arm, before the first decode window (`generate.cpp`, `refill` after the cut loop). Events in arms 1 and 2 and none in arm 3 point to the prompt windows, not to the copy-back (E). Events in all arms leave the read, the restore and the copy-back open.
+- `short_read=0` per request works through `STRATA_PIPELINE_SWITCH` only with `STRATA_PIPELINE_DEBUG=1`.
+- **A better place for the instrument:** when the guard fires, the checkpoints at 32,420 (restored) and 33,968 (saved after the read, before the windows) are still in RAM; they go only at the next request. Looking for non-finite values there needs no GPU and changes no timing. First one bad: it was wrong before this request. Only the second bad: the restore or the read, and on which card. Both fine: K/V cells, the copy-back or the windows. The front stage's rows in shared memory add the same for the 4070.
+
 ## The issue in short
 
 - In one replay of a recorded agent session on 1+2, with the new switch `STRATA_MIXED_PF_PLAN=700` on, one prompt window had non-finite logits. The guard (#879) sent no token, dropped all cached state and read the prompt again from token 0; that worked.
