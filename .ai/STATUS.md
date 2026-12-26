@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI, handoff 0190** (the Human User's word, 2026-12-26: 0190 is next, before handoff 0188). Report 0189's changes are in `release/mixed-split-preview`, without the skipped prompt rows.
+Turn holder: **the Coding Agent, handoff 0190** (Tier 2, branch `feat/front-prompt-plan`), once the Human User starts it: 3 probes and up to 4 replays. His word, 2026-12-26: 0190 before handoff 0188. Report 0189's changes are in `release/mixed-split-preview`, without the skipped prompt rows. After the report: Chat AI.
 
 **Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
@@ -103,7 +103,7 @@ Turn holder: **Chat AI, handoff 0190** (the Human User's word, 2026-12-26: 0190 
   72 contradictions and 14 traps; `check_key.py` checks the key. Recorded in handoff 0188 before round 1. Report 0186's figures belong to the first version.
 - **`pi-web` replaced (2026-12-26):** by the Human User's "pi-web small": three branches, 1,000 bookings, ten specifications with 69 numbered requirements, 74 worked scenarios. Reviewed by Chat AI: his key agrees with a second calculation written from the specifications alone. Changed: the page
   and the catalogue come before the difficult rules, and a specification is read with the step that needs it (his run: 74% of the tokens were thinking, no page after 15 minutes); real products, work for the counter today, longer queues. Recorded in handoff 0188. Report 0187's web figures belong to the first version.
-- **Handoffs 0189 and 0190** (the Human User, 2026-12-26, from a code review by Claude Fable 5.2): engine changes. 0189 runs first, on his word; 0190 is a draft until report 0189 is reviewed.
+- **Handoffs 0189 and 0190** (the Human User, 2026-12-26, from a code review by Claude Fable 5.2): 0189 is done and merged. 0190 is written by Chat AI (Opus 5.6) on `feat/front-prompt-plan`: prompts of one chunk read in smaller ones beside a front stage, off by default; not built yet.
 - **The Human User's own live runs (2026-12-26, 15 minutes each, his sampler, one run each; the configuration is not noted),** thinking / answering / tool calls in tok/s: documents 115.0 / 95.0 / 120.1 (this repository's version), 123.3 / 92.7 / 130.4 (his medium), 118.4 / 96.1 / 125.5
   (his extreme); Python 109.2 / 93.9 / 153.6 (one week of data), 102.0 / - / 154.5 (his medium, 90 days); web 112.6 / 93.6 / 155.1 (his version). The documents task of this repository: all 14 results done, pi was checking them when the
   15 minutes were over.

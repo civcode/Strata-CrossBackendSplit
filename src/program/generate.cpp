@@ -226,6 +226,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
 #include "strata/mixed_split/front_session.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/worker_process.hpp"
+#include "strata/mixed_split/prompt_plan.hpp"
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -20952,6 +20953,19 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "strata batch: CPU share for this read: %s (%d slot(s) decoding)\n", busy > 0 ? "off" : "on", busy);
                 }
             };
+#if defined(STRATA_MIXED_SPLIT)
+            // MIXED SPLIT, STRATA_MIXED_PF_PLAN=R (handoff 0190, off by default): a segment of at most one chunk is read in smaller ones
+            // when vanilla's rule finds that faster with the front stage counted as a stage.  Longer segments read as before, and
+            // --prefill-pipe is another option (with it set, this one is off).  0: read as before
+            const double front_plan_r = mixed_host.on() && o.batch <= 0 && !(strata::prefill::Prefill::pipe_setting() > 0.0)
+                                            ? strata::mixed_split::prompt_plan_ratio(std::getenv("STRATA_MIXED_PF_PLAN")) : 0.0;
+            auto front_plan = [&](int64_t tokens, int64_t cap) -> int64_t {
+                if (front_plan_r <= 0.0 || tokens <= 0 || tokens > cap) return 0;
+                const int64_t c = strata::prefill::Prefill::pipeline_chunk(tokens, cap, (int) stages.size() + 2, front_plan_r);
+                return c < tokens ? c : 0;
+            };
+            int64_t front_plan_c = 0;   // one local stage: the chunk its buffers were lent for (the cut loop, before read_part)
+#endif
             auto read_part = [&](int64_t a0, int64_t b0, std::string& e) -> bool {
                 // --prefill-pipe on a layer split: the segment's chunk is planned ONCE, on its whole length (or taken
                 // from the read it goes on from: resume_plan), and every run of it reads in that chunk (force_chunk) -
@@ -20986,6 +21000,22 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                bool front_planned = false;
+                if (plan.chunk <= 0 && front_plan_r > 0.0) {
+                    const int64_t c = stages.empty() ? front_plan_c : front_plan(b0 - a0, sp.chunk());
+                    if (c > 0 && strata::mixed_split::layout_reads_in(b0 - a0, c, sp.chunk(), sp.tail_room(), strata::prefill::Prefill::stream_all_min_tokens())) {
+                        plan.chunk = c;
+                        plan.from = a0;
+                        plan.to = b0;
+                        // several local stages: no CPU share, as for a read vanilla's pipe chunked.  One: nothing else here asks the pool
+                        plan.chunked = !stages.empty();
+                        front_planned = true;
+                        std::fprintf(stderr, "strata serve: mixed split: %lld prompt tokens in %lld-token chunks (STRATA_MIXED_PF_PLAN %.0f)\n",
+                                     (long long) (b0 - a0), (long long) c, front_plan_r);
+                    }
+                }
+#endif
                 const bool planned = plan.chunk > 0;
                 const bool plan_single = planned && plan.single;
                 if (b0 - a0 > req_chunk_len) {
@@ -20993,6 +21023,9 @@ int main(int argc, char** argv) {
                     req_chunk = planned ? std::min(plan.chunk, b0 - a0) : std::min(sp.chunk(), b0 - a0);
                 }
                 seg_plan = plan;   // the checkpoints taken inside it keep it; cleared when the segment is done
+#if defined(STRATA_MIXED_SPLIT)
+                if (front_planned) seg_plan = {};   // (MIXED SPLIT: what goes on from a checkpoint inside is planned on its own length)
+#endif
                 struct SegPlanScope {
                     ConvCheckpoint::PromptPlan& p;
                     ~SegPlanScope() { p = {}; }
@@ -21757,7 +21790,14 @@ int main(int argc, char** argv) {
                 // another, and the loan decides which experts are read in place: bits)
                 const int64_t plan_lend = resume_plan.chunk > 0 && at == resume_plan_at && to == resume_plan_end
                                               ? resume_plan.lend : 0;
+#if defined(STRATA_MIXED_SPLIT)
+                // MIXED SPLIT, one local stage: the buffers are lent for the planned chunk, so a layout sized for the whole
+                // segment (with no room for chunks below the stream floor) is not in the way, and fewer slots are lent
+                front_plan_c = !win && plan_lend == 0 && stages.empty() ? front_plan(to - at, o.prefill_chunk) : 0;
+                if (!win && !lend(to - at, err, front_plan_c > 0 ? front_plan_c : plan_lend)) {
+#else
                 if (!win && !lend(to - at, err, plan_lend)) {
+#endif
                     std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
                     return 1;
                 }

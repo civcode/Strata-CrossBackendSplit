@@ -9,6 +9,7 @@
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
 #include "strata/mixed_split/worker_process.hpp"
+#include "strata/mixed_split/prompt_plan.hpp"
 #include "strata/program/conv_cache.hpp"   // the host's checkpoint retention (vanilla, header only): test_session_retention
 
 #include <atomic>
@@ -725,6 +726,29 @@ void test_host_checkpoints() {
     }
     last.join();
     CHECK(!bad);
+}
+
+// STRATA_MIXED_PF_PLAN (handoff 0190): its value, and when the lent buffers can take the smaller chunks.
+void test_prompt_plan() {
+    CHECK(prompt_plan_ratio(nullptr) == 0.0);
+    CHECK(prompt_plan_ratio("") == 0.0 && prompt_plan_ratio("0") == 0.0 && prompt_plan_ratio("1") == 0.0 && prompt_plan_ratio("nan") == 0.0);
+    CHECK(prompt_plan_ratio("700") == 700.0);
+    CHECK(prompt_plan_ratio("@/nonexistent/file") == 0.0);
+    char name[] = "/tmp/strata-plan-XXXXXX";
+    const int fd = mkstemp(name);
+    CHECK(fd >= 0 && write(fd, "2000\n", 5) == 5);
+    CHECK(prompt_plan_ratio((std::string("@") + name).c_str()) == 2000.0);
+    CHECK(ftruncate(fd, 0) == 0 && prompt_plan_ratio((std::string("@") + name).c_str()) == 0.0);
+    close(fd);
+    unlink(name);
+    const int64_t any = INT64_MAX, floor = 3072;
+    CHECK(layout_reads_in(5000, 1280, 1280, any, floor));           // lent for that chunk: no fused layout
+    CHECK(layout_reads_in(5000, 1280, 8192, floor - 1, floor));     // a fused layout with today's tail
+    CHECK(!layout_reads_in(5000, 1280, 8192, 0, floor));            // one without a tail: run_impl would end the request
+    CHECK(!layout_reads_in(5000, 1280, 1024, any, floor));          // smaller buffers than the chunk
+    CHECK(layout_reads_in(12288, 4096, 16384, 0, floor));           // full chunks at or above the floor
+    CHECK(!layout_reads_in(12289, 4096, 16384, 0, floor));          // ... but a last one of 1 token
+    CHECK(layout_reads_in(12289, 4096, 16384, 256, floor));
 }
 
 // The list across the link: a Snapshot carries the host's chain, the front stage saves its part and lets the parts of
@@ -1490,6 +1514,7 @@ int main(int argc, char** argv) {
     test_prefix_keys();
     test_session_retention();
     test_host_checkpoints();
+    test_prompt_plan();
     test_snapshot_keep_link();
     test_drop_beside_chunk();
     test_session_steer();

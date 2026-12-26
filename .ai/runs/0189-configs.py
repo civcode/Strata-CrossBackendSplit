@@ -47,7 +47,7 @@ def wrong(setup, c):
     value = lambda k: None if host(a, k) is None else a[host(a, k) + 1]
     want = {'HSA_ENABLE_SDMA': '0'}
     # the drafter on the 4070: with one AMD card STRATA_MTP_STAGE0=1 says the same (front_drafter_wanted in generate.cpp); report 0174's 1+1 has it, setup writes the other (report 0175)
-    if e.get('STRATA_MIXED_FRONT_DRAFTER') != '1' and not (setup == '11-32' and 'STRATA_MIXED_FRONT_DRAFTER' not in e and e.get('STRATA_MTP_STAGE0') == '1'):
+    if e.get('STRATA_MIXED_FRONT_DRAFTER') != '1' and not (setup != '12' and 'STRATA_MIXED_FRONT_DRAFTER' not in e and e.get('STRATA_MTP_STAGE0') == '1'):
         bad.append(f"the drafter is not on the 4070: STRATA_MIXED_FRONT_DRAFTER={e.get('STRATA_MIXED_FRONT_DRAFTER')}, STRATA_MTP_STAGE0={e.get('STRATA_MTP_STAGE0')}")
     want |= {'STRATA_MIXED_C3': '1', 'STRATA_MIXED_CHAIN_GATE': '1', 'STRATA_MIXED_FRONT_PRIO': '1'} if setup == '12' else {'STRATA_MIXED_RES_PATCH': '1', 'STRATA_HIP_ADAPT_KERNEL_COPY': '1'}
     bad += [f'{k}={e.get(k)}' for k, v in want.items() if e.get(k) != v]
