@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; not started as far as the repository shows). It would be: a fresh installation, the quick benchmark up to 256K, the recording of the new documents task, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
+Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; not started as far as the repository shows). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -70,7 +70,7 @@ Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; 
   analysis only if the issue comes back after the fixes.
 - **Other agent tasks (the Human User, 2026-12-25: Python, web development, "something that is not software programming directly"):** all recordings so far are one C++ task, and how much is drafted right depends on the text. Ready: `.ai/runs/pi-documents`,
   18 invented documents (6,800 words) with 28 hidden contradictions, 11 deliverables, no internet, and a key.
-  Also `.ai/runs/pi-python` (evaluate a week of cold store measurements with 18 traps; `reference.py` gives the right figures) and `.ai/runs/pi-web` (booking app for a tool library, 102 bookings, ten of them wrong). Both prompts
+  Also `.ai/runs/pi-python` (evaluate a week of cold store measurements with 18 traps; `reference.py` gives the right figures) and `.ai/runs/pi-web` (app of a tool library; the first version had 102 bookings, ten of them wrong). Both prompts
   hold more than fits into 10 minutes. Chosen with `PI_TASK=pi-python` or `pi-web`.
   **Report 0186 (one live session on 1+2, beside report 0183's three C++ sessions):** the task works, but fills only 10 minutes: all 11 items written by minute 8, pi ended by itself at 10.4. Thinking 118.8 tok/s (C++ 103.8 to 111.0),
   tool calls 129.0 (154.5 to 161.7), drafts accepted 76.3% (81.6 to 82.4%), J/tok 4.11 (3.90 to 4.00). 26 of 28 contradictions found. One run: a first look. The recording is in `out/handoff-0186/recordings/documents/`.
@@ -82,6 +82,9 @@ Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; 
   `c3df14-32` without them: it swaps nothing, and `STRATA_MIXED_RES_PATCH` switches itself off with more than one AMD card.
 - **`pi-documents` replaced (2026-12-26):** the Human User found the first version too small ("a toy dataset") and made larger variants. His medium one was reviewed: 18 good new contradictions, but 90% of the added words were repeated filler. The new version has 31,000 words without it,
   72 contradictions and 14 traps; `check_key.py` checks the key. Recorded in handoff 0188 before round 1. Report 0186's figures belong to the first version.
+- **`pi-web` replaced (2026-12-26):** by the Human User's "pi-web small": three branches, 1,000 bookings, ten specifications with 69 numbered requirements, 74 worked scenarios. Reviewed by Chat AI: his key agrees with a second calculation written from the specifications alone. Changed: the page
+  and the catalogue come before the difficult rules, and a specification is read with the step that needs it (his run: 74% of the tokens were thinking, no page after 15 minutes); real products, work for the counter today, longer queues. Recorded in handoff 0188. Report 0187's web figures belong to the first version.
+- **Handoffs 0189 and 0190** (the Human User, 2026-12-26, from a code review by Claude Fable 5.2): engine changes, to start after 0188 or on his word; 0190 is a draft until report 0189 is reviewed.
 - **The Human User's own live runs (2026-12-26, 15 minutes each, his sampler, one run each; the configuration is not noted),** thinking / answering / tool calls in tok/s: documents 115.0 / 95.0 / 120.1 (this repository's version), 123.3 / 92.7 / 130.4 (his medium), 118.4 / 96.1 / 125.5
   (his extreme; the metrics endpoint refused connections for a while, cause open); Python 109.2 / 93.9 / 153.6 (one week of data), 102.0 / - / 154.5 (his medium, 90 days); web 112.6 / 93.6 / 155.1 (his version). The documents task of this repository: all 14 results done, pi was checking them when the
   15 minutes were over.

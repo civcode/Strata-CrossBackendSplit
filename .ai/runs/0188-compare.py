@@ -29,7 +29,7 @@ def cell(v, p=1):
 
 def live_of(task, n):
     """(recording, folder of the live session's results, its name)"""
-    h, name = ('handoff-0183', f'live-{n}') if task == 'cpp' else ('handoff-0188' if task == 'documents' else 'handoff-0187', task)
+    h, name = ('handoff-0183', f'live-{n}') if task == 'cpp' else ('handoff-0188' if task in ('documents', 'web') else 'handoff-0187', task)
     (f,) = (OUT / h / 'recordings' / name).glob('session-*.jsonl')
     return f, OUT / h / f'pi-{name}' / 'results' / name
 

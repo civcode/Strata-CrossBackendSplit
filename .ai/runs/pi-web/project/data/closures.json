@@ -1,0 +1,14 @@
+[
+  {"branch": "BR01", "date": "2027-12-25", "reason_en": "Winter holiday", "reason_de": "Winterfeiertag"},
+  {"branch": "BR01", "date": "2028-01-01", "reason_en": "New year", "reason_de": "Neujahr"},
+  {"branch": "BR01", "date": "2028-05-25", "reason_en": "Staff training", "reason_de": "Schulung"},
+  {"branch": "BR01", "date": "2028-06-15", "reason_en": "Inventory count", "reason_de": "Inventur"},
+  {"branch": "BR02", "date": "2027-12-25", "reason_en": "Winter holiday", "reason_de": "Winterfeiertag"},
+  {"branch": "BR02", "date": "2028-01-01", "reason_en": "New year", "reason_de": "Neujahr"},
+  {"branch": "BR02", "date": "2028-05-25", "reason_en": "Staff training", "reason_de": "Schulung"},
+  {"branch": "BR02", "date": "2028-06-15", "reason_en": "Inventory count", "reason_de": "Inventur"},
+  {"branch": "BR03", "date": "2027-12-25", "reason_en": "Winter holiday", "reason_de": "Winterfeiertag"},
+  {"branch": "BR03", "date": "2028-01-01", "reason_en": "New year", "reason_de": "Neujahr"},
+  {"branch": "BR03", "date": "2028-05-25", "reason_en": "Staff training", "reason_de": "Schulung"},
+  {"branch": "BR03", "date": "2028-06-15", "reason_en": "Inventory count", "reason_de": "Inventur"}
+]
