@@ -2,6 +2,14 @@
 
 Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; not started as far as the repository shows). It would be: a fresh installation, the quick benchmark up to 256K, the recording of the new documents task, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
+- **Code review by Claude Fable 5.2 (2026-12-26, at `92cd7e5`), on branch `fable/front-parts-sync`, not merged:** one fault that can end the engine (the front stage
+  drops a checkpoint part the host still holds under `--prompt-cache-spread` or with a pinned prefix), two smaller ones (`--pipeline-windows 1` beside the front drafter does
+  not start; a `Drop` made the link forget a chunk read ahead), and three costs not in the record (the session book hashed the whole conversation once per part at every
+  checkpoint; the drafter's prompt rows are copied for chunks its window never reads; a prompt of one chunk never overlaps the cards, and `--prefill-pipe` does nothing beside
+  one AMD card). Found while writing it, from the code only: on 1+1 the host can borrow a prefix from a
+  parked conversation (`selected_prefix`) without the front stage restoring its K/V cells for it, so its layers would read another conversation's cells (handoff 0189, item 6).
+  The seam library's part is written and CPU-tested there (`.ai/DIVERGENCE.md`, last entry); the engine's part is handoff 0189, the chunk planner handoff 0190
+  (a draft until report 0189). Neither has started; no engine was built.
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
   after-run check).

@@ -35,6 +35,8 @@ if(STRATA_MIXED_SPLIT_TESTS)
   target_link_libraries(mixed_split_mock_worker PRIVATE strata_mixed_split)
   add_executable(mixed_split_tests tests/mixed_split_tests.cpp)
   target_link_libraries(mixed_split_tests PRIVATE strata_mixed_split)
+  # the host's checkpoint retention (include/strata/program/conv_cache.hpp, header only) for the retention test
+  target_include_directories(mixed_split_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(mixed_split_mock_worker PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_compile_options(mixed_split_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)

@@ -329,7 +329,13 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
         }
         if (!greeted) return fatal("an operation before the hello");
         bool ok = false;
-        if (f.op != Op::PfStart && f.op != Op::PfWait && !drafter_op(f.op)) pf_pending = -1;   // (the backend waits for the chunk first)
+        // a chunk read ahead ends with every operation the backend waits for it in: not the chunk's own, the drafter's, or
+        // a session operation that leaves an open window alone (Drop: the host's cache may let a parked copy go while a
+        // chunk is in flight, and the PfWait that follows must still find it)
+        const bool beside_chunk = f.op == Op::PfStart || f.op == Op::PfWait || drafter_op(f.op) ||
+                                  (f.op == Op::Session && f.a >= (int64_t) SessionOp::Reset && f.a <= (int64_t) kLastSessionOp &&
+                                   !ends_window((SessionOp) f.a));
+        if (!beside_chunk) pf_pending = -1;   // (the backend waits for the chunk first)
         std::vector<uint8_t> reply_bytes;   // an answer with data (MtpDraft)
         switch (f.op) {
         case Op::Run: {
@@ -420,9 +426,21 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
         }
         case Op::Session: {
             if (f.a < (int64_t) SessionOp::Reset || f.a > (int64_t) kLastSessionOp) { e = "bad session operation"; break; }
+            // a Snapshot may carry the host's checkpoint chain (its token counts); nothing else has a payload
+            std::vector<int64_t> keep;
+            if (!f.payload.empty()) {
+                if ((SessionOp) f.a != SessionOp::Snapshot || f.payload.size() % sizeof(int64_t) != 0 ||
+                    f.payload.size() / sizeof(int64_t) > kLinkMaxKeep) {
+                    e = "bad session operation";
+                    break;
+                }
+                keep.resize(f.payload.size() / sizeof(int64_t));
+                std::memcpy(keep.data(), f.payload.data(), f.payload.size());
+            }
             if (ends_window((SessionOp) f.a)) pl_t[0] = pl_t[1] = 0;
             ok = backend.session((SessionOp) f.a, f.b, f.c, e);
             if (ok && ends_window((SessionOp) f.a)) window = 0;   // a session operation ends a window not committed (not Drop)
+            if (ok && !keep.empty()) ok = backend.keep_parts(keep, e);   // (after the part is saved: it is on the list)
             break;
         }
         case Op::Images: {   // one piece of a request's image input; the last one hands the whole to the backend
@@ -718,6 +736,19 @@ bool RemoteFrontStage::session(SessionOp op, int64_t a, int64_t b, std::string& 
     f.a = (int64_t) op;
     f.b = a;
     f.c = b;
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::snapshot(int64_t key, int64_t n, const int64_t* keep, size_t count, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    if (count > kLinkMaxKeep || (count > 0 && keep == nullptr)) { err = "front link: bad checkpoint chain"; return false; }
+    Frame f;
+    f.op = Op::Session;
+    f.a = (int64_t) SessionOp::Snapshot;
+    f.b = key;
+    f.c = n;
+    f.payload.resize(count * sizeof(int64_t));
+    if (count > 0) std::memcpy(f.payload.data(), keep, f.payload.size());
     return call(f, -1, err);
 }
 

@@ -23,19 +23,28 @@
 
 namespace strata::mixed_split {
 
+/// token_key in steps, so a history can keep the state after each of its tokens (FrontSessionBook) and give the key of
+/// any prefix without reading the tokens again: the FNV-1a state before the first token, after one more token, and the
+/// key of the `n` tokens mixed so far.
+inline constexpr uint64_t kTokenKeyStart = 1469598103934665603ull;
+inline uint64_t token_key_step(uint64_t h, uint32_t v) {
+    for (int k = 0; k < 4; ++k) { h ^= (v >> (8 * k)) & 0xffu; h *= 1099511628211ull; }
+    return h;
+}
+inline int64_t token_key_end(uint64_t h, int64_t n) {
+    h = token_key_step(h, (uint32_t) n);
+    h = token_key_step(h, (uint32_t) ((uint64_t) n >> 32));
+    const int64_t k = (int64_t) (h & 0x7fffffffffffffffull);
+    return k == 0 ? 1 : k;
+}
+
 /// FNV-1a over the 32-bit token values of `ids[0, n)` and `n`, as a positive int64 (never 0).  The host's prompt
 /// buffer holds int64 tokens, its checkpoints int32 ones; both give the same key.
 template <class T>
 inline int64_t token_key(const T* ids, int64_t n) {
-    uint64_t h = 1469598103934665603ull;
-    auto mix = [&h](uint32_t v) {
-        for (int k = 0; k < 4; ++k) { h ^= (v >> (8 * k)) & 0xffu; h *= 1099511628211ull; }
-    };
-    for (int64_t i = 0; i < n; ++i) mix((uint32_t) (int32_t) ids[i]);
-    mix((uint32_t) n);
-    mix((uint32_t) ((uint64_t) n >> 32));
-    const int64_t k = (int64_t) (h & 0x7fffffffffffffffull);
-    return k == 0 ? 1 : k;
+    uint64_t h = kTokenKeyStart;
+    for (int64_t i = 0; i < n; ++i) h = token_key_step(h, (uint32_t) (int32_t) ids[i]);
+    return token_key_end(h, n);
 }
 
 /// A state computed with the control vector switched off is another state than the same tokens with it on (vanilla's
@@ -91,15 +100,19 @@ public:
     /// `max_parts` / `max_images`: how many of each are kept (least recently used goes first).
     FrontSessionBook(size_t max_parts, size_t max_images) : max_parts_(std::max<size_t>(max_parts, 1)), max_images_(max_images) {}
 
+    /// The key of the session's first `n` tokens with its control-vector switch and pictures: state_key(history(), n, ..),
+    /// from the state kept after each token, so it costs the same at 200 tokens and at 200,000.  0 <= n <= history().size().
+    int64_t key_at(int64_t n) const { return image_key(steer_key(token_key_end(pre_[(size_t) n], n), steer_), imgs_, n); }
+
     // ---- the tokens the session holds: every operation that changes the session reports here
-    void on_reset() { hist_.clear(); imgs_.clear(); window_ = false; pl_live_[0] = pl_live_[1] = false; }
+    void on_reset() { hist_.clear(); pre_.assign(1, kTokenKeyStart); imgs_.clear(); window_ = false; pl_live_[0] = pl_live_[1] = false; }
     /// The pictures of the request the host is about to read (Images): the session's own pictures below a position
     /// must be the request's for a prompt chunk or window to continue it there.
     void set_request_images(std::vector<ImageKey> keys) { req_imgs_ = std::move(keys); }
     /// A prompt chunk at `pos0`: refused unless it continues the session exactly.
     bool on_prefill(const int32_t* tokens, int64_t n, int64_t pos0, std::string& err) {
         if (!continues(pos0, "prompt chunk", err)) return false;
-        hist_.insert(hist_.end(), tokens, tokens + n);
+        append(tokens, n);
         imgs_ = images_below(req_imgs_, (int64_t) hist_.size());
         return true;
     }
@@ -112,7 +125,7 @@ public:
     }
     void on_commit(int n_keep) {
         if (!window_) return;
-        hist_.insert(hist_.end(), win_.begin(), win_.begin() + std::min<int64_t>(n_keep, (int64_t) win_.size()));
+        append(win_.data(), std::min<int64_t>(n_keep, (int64_t) win_.size()));
         window_ = false;
     }
     void on_abandon() { window_ = false; pl_live_[0] = pl_live_[1] = false; }
@@ -136,13 +149,14 @@ public:
             err = "a pipelined commit that does not continue the session at its window";
             return false;
         }
-        hist_.insert(hist_.end(), plw_[parity].begin(), plw_[parity].begin() + n_keep);
+        append(plw_[parity].data(), n_keep);
         return true;
     }
     /// The undo: the tokens held at the window's launch.
     bool on_pl_undo(int parity, std::string& err) {
         if (parity < 0 || parity > 1 || !pl_live_[parity] || hist_.size() < pl_at_[parity]) { err = "no pipelined window of that parity to undo"; return false; }
         hist_.resize(pl_at_[parity]);
+        pre_.resize(hist_.size() + 1);
         imgs_ = images_below(imgs_, (int64_t) hist_.size());
         return true;
     }
@@ -161,7 +175,9 @@ public:
     /// A restored state: its tokens and pictures.
     template <class K = ImageKey>
     void set_history(std::vector<int32_t> ids, const std::vector<K>& imgs = {}) {
-        hist_ = std::move(ids);
+        hist_.clear();
+        pre_.assign(1, kTokenKeyStart);
+        append(ids.data(), (int64_t) ids.size());
         imgs_ = images_below(imgs, (int64_t) hist_.size());
         window_ = false;
     }
@@ -173,7 +189,7 @@ public:
                   std::to_string((long long) hist_.size());
             return false;
         }
-        if (state_key(hist_.data(), n, steer_, imgs_) != key) {
+        if (key_at(n) != key) {
             err = std::string(what) + " at " + std::to_string((long long) n) +
                   " tokens: the front stage holds other tokens (or pictures, or control-vector switch) than the host";
             return false;
@@ -206,12 +222,24 @@ public:
     std::vector<Part> parts_on(int64_t n, Key key_of_part) const {
         std::vector<Part> out;
         for (const auto& e : parts_)
-            if (e.n <= n && e.n <= (int64_t) hist_.size() && state_key(hist_.data(), e.n, steer_, imgs_) == e.key &&
-                key_of_part(e.v) == e.key)
+            if (e.n <= n && on_live_chain(e) && key_of_part(e.v) == e.key)
                 out.push_back(e.v);
         return out;
     }
     size_t parts() const { return parts_.size(); }
+    /// The host's word on its own checkpoint chain (it rides with a Snapshot, whose key has just shown that both hold the
+    /// same conversation): the host keeps checkpoints at these token counts and has let every other one of this chain go
+    /// (its eviction policy - least recently used, --prompt-cache-spread, pinned prefixes - its prune after a rollback).
+    /// The parts on the live session's chain at any other length go here too, so the two stores hold the same chain and
+    /// the front stage never has to guess the host's victim.  Parts off the chain (another branch, a parked
+    /// conversation's) are not the list's to judge and stay.  Returns how many went.
+    size_t keep_parts(const int64_t* lens, size_t count) {
+        const size_t before = parts_.size();
+        parts_.remove_if([&](const Entry<Part>& e) {
+            return on_live_chain(e) && std::find(lens, lens + count, e.n) == lens + count;
+        });
+        return before - parts_.size();
+    }
 
     // ---- parked copies (vanilla's conversation cache): put when the host parks, taken when it restores
     void put_image(int64_t key, int64_t n, Image&& im) { if (max_images_ > 0) put(images_, max_images_, key, n, std::move(im)); }
@@ -237,7 +265,7 @@ private:
     template <class V>
     struct Entry { int64_t key; int64_t n; V v; };
     bool on_live_chain(const Entry<Part>& e) const {
-        return e.n <= (int64_t) hist_.size() && state_key(hist_.data(), e.n, steer_, imgs_) == e.key;
+        return e.n >= 0 && e.n <= (int64_t) hist_.size() && key_at(e.n) == e.key;
     }
     typename std::list<Entry<Part>>::iterator part_victim() {
         const auto newest = std::prev(parts_.end());
@@ -269,8 +297,14 @@ private:
         }
         return true;
     }
+    void append(const int32_t* tokens, int64_t n) {   // hist_ and the state after each of its tokens
+        hist_.insert(hist_.end(), tokens, tokens + n);
+        pre_.reserve(hist_.size() + 1);
+        for (int64_t i = 0; i < n; ++i) pre_.push_back(token_key_step(pre_.back(), (uint32_t) tokens[i]));
+    }
     size_t max_parts_, max_images_;
     std::vector<int32_t> hist_, win_;
+    std::vector<uint64_t> pre_{kTokenKeyStart};   // pre_[i]: token_key's state after hist_[0, i) (key_at)
     std::vector<ImageKey> req_imgs_, imgs_;   // the request's pictures (Images), the session state's
     bool window_ = false;
     std::vector<int32_t> plw_[2];      // each parity's last pipelined window

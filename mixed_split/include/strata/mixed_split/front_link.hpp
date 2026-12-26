@@ -17,11 +17,14 @@
 
 namespace strata::mixed_split {
 
-constexpr uint32_t kLinkProtocol = 7;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
+constexpr uint32_t kLinkProtocol = 8;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
                                         // 4: PfStart / PfWait, two prompt row buffers; 5: the drafter on the front stage
                                         // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7);
                                         // 6: MtpChainExtend (the guess gate); 7: slot 8, the drafter's prompt rows
                                         // of its own (MtpPrefill source 3: several host cards)
+                                        // 8: a Snapshot may carry the host's checkpoint chain (FrontStage::snapshot);
+                                        // a Drop leaves a prompt chunk read ahead alone
+constexpr size_t kLinkMaxKeep = 4096;                // token counts a Snapshot's list may carry
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
 
@@ -51,6 +54,8 @@ uint64_t model_fingerprint(const std::string& pack_dir, const std::vector<std::s
 
 /// Images: a request's FrontImages, serialized and sent in pieces of at most kLinkMaxPayload bytes (`a`: the total,
 /// `b`: the piece's offset); each piece is answered, the last one after the worker's backend took the whole.
+/// Session (`a` the operation, `b` and `c` its arguments): a Snapshot's payload may be the host's checkpoint chain, int64
+/// token counts (FrontStage::snapshot); every other session operation has none.
 /// PlRun (`a` T, `b` pos0, `c` parity, the tokens), PlCommit (`a` n_keep, `c` parity), PlUndo (`c` parity): the
 /// pipelined windows (FrontStage::pl_run, pl_commit, pl_undo).  PfStart (`a` n, `b` pos0, `c` buffer, the tokens),
 /// PfWait (`c` buffer): a prompt chunk read ahead (FrontStage::prefill_start, prefill_wait).  Every other operation
@@ -97,6 +102,12 @@ class FrontBackend : public FrontStage {
 public:
     /// Called once, before any other operation.  Refuse (false, `err`) when `id` is not what this worker loaded.
     virtual bool attach(const LinkIdentity& id, SharedRegion&& region, std::string& err) = 0;
+    /// After a Snapshot that carried the host's checkpoint chain was saved: the token counts the host keeps
+    /// (FrontStage::snapshot).  A backend without a parts store has nothing to do.
+    virtual bool keep_parts(const std::vector<int64_t>& lens, std::string& err) {
+        (void) lens; (void) err;
+        return true;
+    }
 };
 
 /// Serve the host's requests on `fd` until it closes the socket or sends Shutdown.  Returns 0 after such a clean
@@ -128,6 +139,7 @@ public:
     bool commit(int n_keep, std::string& err) override;
     bool prefill(const int32_t* tokens, int64_t n, int64_t pos0, bool last, std::string& err) override;
     bool session(SessionOp op, int64_t a, int64_t b, std::string& err) override;
+    bool snapshot(int64_t key, int64_t n, const int64_t* keep, size_t count, std::string& err) override;
     bool images(FrontImages& im, std::string& err) override;
     bool pl_run(int parity, int T, const int32_t* tokens, int64_t pos0, std::string& err) override;
     bool pl_commit(int parity, int n_keep, std::string& err) override;
