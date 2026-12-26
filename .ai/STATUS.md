@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **the Coding Agent, handoff 0189, second part** (Tier 2, branch `fable/front-parts-sync`), once the Human User starts it: 20 runs left of 28. After its report: Chat AI.
+Turn holder: **Chat AI and the Human User: report 0189 is complete** (branch `fable/front-parts-sync`, 28 starts). Open: what of it goes into `release/mixed-split-preview`. Nothing is running.
 
 **Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
@@ -12,12 +12,14 @@ Turn holder: **the Coding Agent, handoff 0189, second part** (Tier 2, branch `fa
   parked conversation (`selected_prefix`) without the front stage restoring its K/V cells for it, so its layers would read another conversation's cells (handoff 0189, item 6).
   All of it but the chunk planner is written there now, the engine's part by Chat AI (Opus 5.6) on 2026-12-26 (`.ai/DIVERGENCE.md`, last entry); type-checked, no engine built. Handoff 0189 builds and measures it.
   The chunk planner is handoff 0190, a draft until report 0189.
-- **Report 0189 so far:** both engines build without a fix.
-  - **Checkpoints (item 1) work on the cards:** 223 lists on 1+2 with the spread rule, the front stage held exactly the listed parts every time, 148 parts let go, none missing.
-  - **1+2, agent-session slice, old / new / old:** thinking 93.8 / 94.7 / 95.0, tool calls 154.4 / 155.9 / 151.8 (unchanged); Prompts, average of all 1,050 / 1,089 / 1,046 tok/s, 25.5 / 24.6 / 25.6 s of reading: about 4% faster, one slice.
-  - **Borrowed prefix (item 6): not tested yet.** Both conversations were kept, but the test (Chat AI's) shared 23,000 tokens and the first checkpoint was at 26,314. Corrected as `e2`.
-  - **The old engines did not start on 1+1 right after the three 1+2 replays** (`c11-old-1`): Linux refused the front stage the 40.9 GB shared arena with ENOMEM and gave it to the host in the same start. Not caused by the changes; it concerns anyone who switches from 1+2 to 1+1.
-    The new engines ask again; `d11-skip` tests it. Handoff 0188 (round 2 starts 1+1 right after 1+2) needs these engines or the runner's cache drop.
+- **Report 0189 (2026-12-26), 28 starts, all after-run checks normal.** Old engines: report 0176's.
+  - **Cheaper checkpoints (item 2) are the only speed gain:** 10.2 instead of 19.2 ms per call. Prompts, average of all, old / new / old: 1+2 1,050 / 1,089 / 1,046 tok/s (25.5 / 24.6 / 25.6 s), 1+1 at 32 GB 754 / 776 / 750 (35.5 / 34.5 / 35.7 s): about one second in a slice of 73 requests. Thinking and tool calls: undecided, as expected.
+  - **Checkpoints (item 1):** 446 lists on 1+2, the front stage held exactly the listed parts every time, none missing.
+  - **Borrowed prefix (item 6): the old engines borrowed 27,014 tokens and still answered correctly,** the same 154 tokens as a fresh server; log probabilities off by at most 0.020 (new engines 0.005). No wrong answer was shown. The code reading stands (the front stage gets the checkpoint, not the K/V cells of its attention layers, 3 of the model's 12), but its effect
+    was small here. The test was a mild one: both conversations were lists of the same form, 76% of the words equal at the same place. The new engines restore the whole conversation.
+  - **Prompt rows (item 5): no gain.** 64K 7,069 against 7,084 tok/s, 128K 7,551 against 7,542. The estimate of 2 to 5% was wrong. Drafts accepted in the quick benchmark were a little lower without the rows (1+2 73.0-76.8 against 75.0-78.8%, 1+1 63.7 against 68.2%, one start), in the replays not; within the scatter.
+  - **`--pipeline-windows 1` on 1+1 (item 3)** starts and answers.
+  - **The shared arena asked for again:** never needed in these runs, so not shown to work. Every start succeeded, also `d11-skip` right after 1+2 with the file cache kept.
 - **The refused connections in the Human User's extreme documents run (2026-12-26)** were his own stop of Strata, not a crash.
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
