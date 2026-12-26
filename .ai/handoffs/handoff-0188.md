@@ -21,7 +21,8 @@ The figures for the publication: a fresh installation, the quick benchmark with 
   | `12` | 1+2 | setup's 1+2 |
 
 - **The agent tasks** are replays of live sessions of 10 minutes, as the agent asked for them (`--as-live --length own --sampling recorded`, report 0185). C++ has three recorded sessions, and round n replays session n; documents, Python and web have one.
-  **The documents task is new since 2026-12-26** (31,000 instead of 6,800 words; the Human User: the old one was "a toy dataset"). It is recorded here first; report 0186's recording is no longer used.
+  **Documents and web are new since 2026-12-26:** 31,000 instead of 6,800 words (the Human User: the old one was "a toy dataset"), and a library of three branches with 1,000 bookings and ten specifications instead of one page of rules. Both are recorded here first;
+  report 0186's recording and report 0187's of the web task are no longer used.
   The order of the setups changes from round to round.
 - **Fixed plan:** no cool-downs, no run added or repeated because of a result.
 
@@ -33,7 +34,8 @@ The figures for the publication: a fresh installation, the quick benchmark with 
 4. **The clone as a user starts it,** in the clone, detached: `./bench.sh --runs 1 --config <s12.json>`, then the same with `s11.json`. Both start, answer without failed requests and stop cooperatively; the after-run check (`after_run.py`) is normal.
 5. `.ai/runs/0188-configs.py out/handoff-0188/clone`; put what it prints into the report. **Exit 3, or a fault in tasks 2 to 4: stop and report. Repair nothing.**
 6. **The quick benchmark,** detached in a transient user service with the user's `PATH`: `.ai/runs/0188-runner.py quick`. All five setups have to read the longest prompt; one that does not is reported at once.
-7. **The new documents task,** one live session of 10 minutes on 1+2, in the same way: first `python3 .ai/runs/pi-documents/check_key.py` (no fault), then `.ai/runs/0188-runner.py record`. It is not repeated because of its result. Delete the `pi-agent` copy afterwards.
+7. **The two new tasks,** one live session of 10 minutes each on 1+2, in the same way: first `python3 .ai/runs/pi-documents/check_key.py` (no fault) and `python3 .ai/runs/pi-web/evaluation/test_reference.py` (9 tests), then `.ai/runs/0188-runner.py record documents` and
+   `.ai/runs/0188-runner.py record web`. Neither is repeated because of its result. Delete the `pi-agent` copies afterwards.
 8. **Round 1,** in the same way: `.ai/runs/0188-runner.py round 1`. The service must not be stopped with `systemctl stop`; `touch out/handoff-0188/stop` ends the series after the current run. After the first replay: `system-round1-cpp-nv.jsonl` has about one sound reading a
    second, and the server log has no "thinking capped at N of max_tokens M" with M above 1.
 9. **After round 1:** `.ai/runs/0188-compare.py > out/handoff-0188/tables.md`; write the report with what is there, status "Round 1 of 3", commit and push it. **Then wait for the Human User's word.**
@@ -41,7 +43,7 @@ The figures for the publication: a fresh installation, the quick benchmark with 
 - **A run that fails:** the series stops. If its after-run check is normal, note it and go on with `--skip-failed`. If it is not normal: no further GPU runs, report.
 
 ## Hardware Test Budget
-Installation 15 minutes (the build not counted), quick benchmarks 90, the recording 15, each round 6.5 hours. Expected: 10 minutes, 75 minutes, 13 minutes, 5.5 hours.
+Installation 15 minutes (the build not counted), quick benchmarks 90, the two recordings 30, each round 6.5 hours. Expected: 10 minutes, 75 minutes, 26 minutes, 5.5 hours.
 
 ## Completion Criteria
 - The installation, the quick benchmarks and three rounds; or as many rounds as the Human User wanted; or where it stopped and why.
@@ -49,6 +51,8 @@ Installation 15 minutes (the build not counted), quick benchmarks 90, the record
 ## Reporting
 - **First: does the fresh installation work,** on 1+2 and on 1+1? Setup's messages about MixedGPU, how long it took, and every option of the five setups.
 - **The new documents task:** did pi read all 18 files to their end, was it still working when it was stopped, how far did it come? Its context (median, largest), new tokens and drafts accepted beside report 0186's. How many of the 72 contradictions in `key.md` it names, if `contradictions.md` is finished.
+- **The new web task:** was pi still working when it was stopped, which of the 18 steps did it reach, and does `index.html` exist with its catalogue? Its context, new tokens, drafts accepted and the share of thinking in the tokens beside report 0187's web session. If it wrote `audit-output.json`:
+  what `python3 .ai/runs/pi-web/evaluation/evaluate.py FILE` prints.
 - **The tables of `0188-compare.py`.** Thinking, tool calls and answering are never put together into one speed. The quick benchmark's decode figures carry the note that they come from very short answers.
 - In a few sentences per task: each setup against the 4070 alone, and whether the rounds agree.
 - **1+2 against its live sessions:** are thinking, tool calls and reading within 5%? This is the first check of the replay method on documents, Python and web.
