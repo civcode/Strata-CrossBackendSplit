@@ -157,7 +157,10 @@ def tables():
         rows.append([name, f"{n / ms * 1000:,.0f}", f'{ms / 1000:.1f}', f'{n:,}', ph('thinking'), ph('writing tool calls'), len(re.findall('STRATA_MIXED_PF_PLAN', t)),
                      sum(x.get('prompt_matches') is False for x in r), f'{len(pause)} / {sum(pause) / 1000:.1f} s', len(re.findall('(?i)non-finite|window never finished|link error', t))])
         band = lambda a, b: [x['prompt_ms'] / 1000 for x in r if a <= (x['prompt_n'] or 0) < b]
-        long = [x for x in r if (x['prompt_n'] or 0) >= 1000 and x.get('t_start')]
+        pair = name[:-3] + 'on' if name.endswith('-off') else name[:-2] + 'off'
+        twin = folder(pair) / f'results/{pair}/replay/requests.jsonl'
+        other = {x['n']: x.get('prompt_n') for x in map(json.loads, open(twin))} if twin.is_file() else None      # only what both runs read alike
+        long = [x for x in r if (x['prompt_n'] or 0) >= 1000 and x.get('t_start') and (other is None or other.get(x['n']) == x['prompt_n'])]
         v = watts(name, [(x['t_start'], x['t_start'] + x['prompt_ms'] / 1000) for x in long])
         s, k = sum(x[0] for x in v), sum(x['prompt_n'] for x in long)
         if s: power.append([name, len(v), f'{s:.1f}', f'{sum(x[1] for x in v) / s:.0f}', f'{sum(x[1] for x in v) / k * 1000:.0f}',
@@ -168,7 +171,7 @@ def tables():
         print('\n## Replays of the first live C++ session')
         table(['run', 'Prompts, average of all, tok/s', 'reading, s', 'new tokens', 'thinking, tok/s', 'tool calls, tok/s', 'planned reads', 'prompt mismatches', 'pauses', 'errors in the log'], rows)
         table(['reads by new tokens', 'under 1,000', '1,000 to 4,000', '4,000 and more'], reads)
-        table(['power while reading 1,000 new tokens and more', 'reads', 's', 'W, all', 'J per 1,000 new tokens', 'W by card (busy %)'], power)
+        table(['power while reading 1,000 new tokens and more, requests alike in both runs', 'reads', 's', 'W, all', 'J per 1,000 new tokens', 'W by card (busy %)'], power)
 
 if __name__ == '__main__':
     a = sys.argv[1:]
