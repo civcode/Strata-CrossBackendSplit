@@ -360,8 +360,6 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   - A `Drop` no longer makes the link forget a prompt chunk read ahead (`test_drop_beside_chunk`; no `Drop` fell there so far).
   - **No borrowed prefix beside a front stage** (`selected_prefix` in `generate.cpp`, one AMD card only): vanilla may start a request from a checkpoint inside a parked conversation that stays parked; no call told the
     front stage, whose K/V below that checkpoint then stayed another conversation's. The parked conversation is taken whole instead, which `Unpark` follows.
-  - The drafter's window travels with its status (`send_drafter_status`), and the host neither copies nor sends the prompt rows of a chunk that ends before the window begins (`draft_rows_unread`, the drafter's own rule).
-    `STRATA_MIXED_DRAFT_ROWS_ALL=1`: every chunk, as before.
   - `expert_source.cpp`: a shared expert arena refused with ENOMEM is asked for again, up to five times, two seconds apart (report 0189: with the RAM full of file cache Linux refused one of the two processes and served the other moments later;
     the start then ended). A real lack of RAM has another message and is not repeated.
   - The front stage loads the drafter by the host's rule: 8 rows and the chain graphs only for `--pipeline-windows 2` (`front_chains`); with 1 the two sides disagreed and the start ended.

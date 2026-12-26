@@ -23,7 +23,7 @@ constexpr uint32_t kLinkProtocol = 8;   // 2: Images; 3: PlRun / PlCommit / PlUn
                                         // 6: MtpChainExtend (the guess gate); 7: slot 8, the drafter's prompt rows
                                         // of its own (MtpPrefill source 3: several host cards)
                                         // 8: a Snapshot may carry the host's checkpoint chain (FrontStage::snapshot);
-                                        // a Drop leaves a prompt chunk read ahead alone; the drafter's status has its window
+                                        // a Drop leaves a prompt chunk read ahead alone
 constexpr size_t kLinkMaxKeep = 4096;                // token counts a Snapshot's list may carry
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
@@ -73,10 +73,9 @@ enum class Op : uint16_t {
 constexpr bool drafter_op(Op op) { return (op >= Op::MtpPrefill && op <= Op::MtpKvRestore) || op == Op::MtpChainExtend; }
 
 /// The drafter's placement, settled before the hello (the host sizes its own VRAM by it): the worker started with a
-/// drafter to load says whether it did (`max_t`: its rows; `window`: the cells it attends to, 0 for all; `why`: what
-/// failed), and the host waits for that first.
-bool send_drafter_status(int fd, bool loaded, int max_t, int64_t window, const std::string& why, std::string& err);
-bool recv_drafter_status(int fd, int timeout_ms, bool& loaded, int& max_t, int64_t& window, std::string& why, std::string& err);
+/// drafter to load says whether it did (`max_t`: its rows; `why`: what failed), and the host waits for that first.
+bool send_drafter_status(int fd, bool loaded, int max_t, const std::string& why, std::string& err);
+bool recv_drafter_status(int fd, int timeout_ms, bool& loaded, int& max_t, std::string& why, std::string& err);
 
 /// FrontImages on the wire (little-endian, both processes on one host).  `decode` checks the layout against the
 /// identity: positions inside the prompt, images in order and apart, n_embd floats per row.

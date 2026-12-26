@@ -1740,7 +1740,6 @@ struct MixedSplitHost {
     enum { kTImages, kTSteer, kTReset, kTSession, kTPrefill, kTPfStart, kTPlRun, kTPlCommit, kTPlUndo, kTMtpRows, kTMtpPromptRows,
            kTMtpPrefill, kTMtpDraft, kTMtpChain, kTMtpChainEnd, kTN };
     MixedSplitSum t_op[kTN];
-    int64_t t_rows_unread = 0, t_rows_unread0 = 0;   ///< prompt chunks whose rows the drafter's window never reads: not sent
     strata::core::Verifier* t_pl_ver[2] = {nullptr, nullptr};   ///< the first local stage's verifier of each parity
     const uint32_t* t_pl_flag_d[2] = {nullptr, nullptr};        ///< each parity's ready word, as that device sees it
     MixedSplitPlMark* t_pl_mark[2] = {nullptr, nullptr};            ///< the front stage's window records (shared memory)
@@ -1869,10 +1868,6 @@ struct MixedSplitHost {
             t_op[k].mark();
         }
         if (!calls.empty()) std::fprintf(stderr, "strata serve: mixed split timing (STRATA_SPLIT_TIMING), link calls since the last report: %s\n", calls.c_str());
-        if (t_rows_unread > t_rows_unread0)
-            std::fprintf(stderr, "strata serve: mixed split timing (STRATA_SPLIT_TIMING), drafter prompt rows not sent since the last report: %lld calls\n",
-                         (long long) (t_rows_unread - t_rows_unread0));
-        t_rows_unread0 = t_rows_unread;
         t_pl_wait[0].collect();
         t_pl_wait[1].collect();
         MixedSplitSum w;   // both parities
@@ -2105,7 +2100,6 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     int max_t = 0;
     uint32_t seq = 0;
     int n_want = 0;                                            ///< the chain's outputs (chain_extend raises it)
-    int64_t window = 0;                                        ///< the cells it attends to (0: all), from the front stage's status
     int rows_dev = 0;                                          ///< the card of the rows it copies: the last stage's
     cudaStream_t copy_on[8] = {};                              ///< a copy stream per such card
     std::chrono::steady_clock::time_point chain_t0;
@@ -2137,13 +2131,6 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     }
     bool prefill(const float* R_rows, const int32_t* next_tokens, int64_t n, int64_t cell0, int64_t prompt_len, std::string& err) override {
         if (!ready(err)) return false;
-        // a chunk that ends before the drafter's window begins: the front stage would build no cell of it, so its rows stay on
-        // this card (40 KiB a token).  The next chunk's call carries the prompt's length.  STRATA_MIXED_DRAFT_ROWS_ALL=1: every chunk
-        static const bool all_rows = [] { const char* v = std::getenv("STRATA_MIXED_DRAFT_ROWS_ALL"); return v != nullptr && std::atoi(v) != 0; }();
-        if (!all_rows && strata::mixed_split::draft_rows_unread(cell0, n, prompt_len, window)) {
-            ++host->t_rows_unread;
-            return true;
-        }
         int src = 0;
         float* dst = rows_h;
         if (n > strata::mixed_split::kDraftRows && prompt_rows_h != nullptr) {
@@ -8639,10 +8626,9 @@ int main(int argc, char** argv) {
     if (front_drafter_wanted && mixed_host.worker.socket() >= 0) {
         bool loaded = false;
         int front_t = 0;
-        int64_t front_window = 0;
         std::string why, se;
         std::fprintf(stderr, "strata serve: mixed split: waiting for the front stage to load the MTP drafter (STRATA_MTP_STAGE0=1)\n");
-        if (!strata::mixed_split::recv_drafter_status(mixed_host.worker.socket(), 600000, loaded, front_t, front_window, why, se)) {
+        if (!strata::mixed_split::recv_drafter_status(mixed_host.worker.socket(), 600000, loaded, front_t, why, se)) {
             std::fprintf(stderr, "strata serve: mixed split: %s\n", se.c_str());
             return 1;
         }
@@ -8652,7 +8638,6 @@ int main(int argc, char** argv) {
             return 1;
         }
         mtp_remote = loaded;
-        mixed_drafter.window = loaded ? front_window : 0;
         if (loaded) std::fprintf(stderr, "strata serve: mixed split: the MTP drafter is on the front stage's card; none is loaded here\n");
         else std::fprintf(stderr, "strata serve: mixed split: the front stage could not load the MTP drafter (%s): it stays on this card\n", why.c_str());
     }
@@ -8912,7 +8897,7 @@ int main(int argc, char** argv) {
         if (ok) std::fprintf(stderr, "strata serve: front stage: the MTP drafter is here (%.0f MiB)\n", (double) mtp.vram_bytes() / 1048576.0);
         else std::fprintf(stderr, "strata serve: front stage: the MTP drafter stays on the host: %s\n", why.c_str());
         std::string se;
-        if (!strata::mixed_split::send_drafter_status(strata::mixed_split::kWorkerSocketFd, ok, ok ? mtp.max_t() : 0, ok ? mtp.window() : 0, why, se)) {
+        if (!strata::mixed_split::send_drafter_status(strata::mixed_split::kWorkerSocketFd, ok, ok ? mtp.max_t() : 0, why, se)) {
             std::fprintf(stderr, "strata serve: front stage: %s\n", se.c_str());
             return 1;
         }
@@ -16940,7 +16925,6 @@ int main(int argc, char** argv) {
             // --front-drafter (handoff 0144): each chain on this GPU, and the drafter's calls here (count, ms)
             MixedSplitGpuSpan f_chain_gpu, f_chain_rows_gpu;
             MixedSplitSum f_mtp_chain_ms, f_mtp_draft_ms, f_mtp_pf_ms, f_mtp_rows_ms;
-            int64_t f_mtp_unread = 0, f_mtp_unread0 = 0;
             MixedSplitPlMark* const f_mark[2] = {mixed_split_pl_mark(mixed_flag_h), mixed_split_pl_mark(mixed_flag_b_h)};
             for (MixedSplitPlMark* m : f_mark) { m->pos0.store(-1); m->end_ns.store(0); }
             auto f_pl_collect = [&](int q) {   // the window of parity q before, into its class
@@ -17027,10 +17011,6 @@ int main(int argc, char** argv) {
                                  (long long) f_mtp_chain_ms.n_new(), f_mtp_draft_ms.avg_new(), (long long) f_mtp_draft_ms.n_new(),
                                  f_mtp_pf_ms.avg_new(), (long long) f_mtp_pf_ms.n_new(), f_mtp_rows_ms.avg_new(), (long long) f_mtp_rows_ms.n_new());
                 f_chain_gpu.sum.mark(); f_mtp_chain_ms.mark(); f_mtp_draft_ms.mark(); f_mtp_pf_ms.mark(); f_mtp_rows_ms.mark();
-                if (f_mtp_unread > f_mtp_unread0)
-                    std::fprintf(stderr, "strata serve: front stage timing (STRATA_SPLIT_TIMING), drafter prompt rows %s for which no cell was "
-                                         "built: %lld calls\n", when, (long long) (f_mtp_unread - f_mtp_unread0));
-                f_mtp_unread0 = f_mtp_unread;
                 static const char* const names[kFN] = {"prompt chunk", "images", "steer", "reset", "other session"};
                 std::string calls;
                 for (int k = 0; k < kFN; ++k) {
@@ -17381,7 +17361,6 @@ int main(int argc, char** argv) {
                     }
                     const auto t0 = std::chrono::steady_clock::now();
                     mtp.set_prompt_len(prompt_len);
-                    if (cell0 + n <= mtp.first_needed()) ++f_mtp_unread;   // (STRATA_SPLIT_TIMING: rows for which no cell is built)
                     bool batched = false;
                     if (src > 0) {   // a prompt chunk: the prompt path's batched pass (E-9) once its chunk ahead has ended
                         if (!settle(e)) return false;

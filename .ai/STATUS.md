@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI and the Human User: report 0189 is complete** (branch `fable/front-parts-sync`, 28 starts). Open: what of it goes into `release/mixed-split-preview`. Nothing is running.
+Turn holder: **Chat AI, handoff 0190** (the Human User's word, 2026-12-26: 0190 is next, before handoff 0188). Report 0189's changes are in `release/mixed-split-preview`, without the skipped prompt rows.
 
 **Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
@@ -17,7 +17,7 @@ Turn holder: **Chat AI and the Human User: report 0189 is complete** (branch `fa
   - **Checkpoints (item 1):** 446 lists on 1+2, the front stage held exactly the listed parts every time, none missing.
   - **Borrowed prefix (item 6): the old engines borrowed 27,014 tokens and still answered correctly,** the same 154 tokens as a fresh server; log probabilities off by at most 0.020 (new engines 0.005). No wrong answer was shown. The code reading stands (the front stage gets the checkpoint, not the K/V cells of its attention layers, 3 of the model's 12), but its effect
     was small here. The test was a mild one: both conversations were lists of the same form, 76% of the words equal at the same place. The new engines restore the whole conversation.
-  - **Prompt rows (item 5): no gain.** 64K 7,069 against 7,084 tok/s, 128K 7,551 against 7,542. The estimate of 2 to 5% was wrong. Drafts accepted in the quick benchmark were a little lower without the rows (1+2 73.0-76.8 against 75.0-78.8%, 1+1 63.7 against 68.2%, one start), in the replays not; within the scatter.
+  - **Prompt rows (item 5): no gain, removed again** (the Human User, 2026-12-26; no part of handoff 0190 needs it). 64K 7,069 against 7,084 tok/s, 128K 7,551 against 7,542. The estimate of 2 to 5% was wrong. Drafts accepted in the quick benchmark were a little lower without the rows (1+2 73.0-76.8 against 75.0-78.8%, 1+1 63.7 against 68.2%, one start), in the replays not; within the scatter.
   - **`--pipeline-windows 1` on 1+1 (item 3)** starts and answers.
   - **The shared arena asked for again:** never needed in these runs, so not shown to work. Every start succeeded, also `d11-skip` right after 1+2 with the file cache kept.
 - **The refused connections in the Human User's extreme documents run (2026-12-26)** were his own stop of Strata, not a crash.

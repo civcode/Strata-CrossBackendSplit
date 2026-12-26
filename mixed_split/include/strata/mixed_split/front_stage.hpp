@@ -123,13 +123,6 @@ inline int64_t drafter_floor_after(SessionOp op, int64_t b, int64_t floor, bool&
     }
 }
 
-/// Whether the drafter's attention can read none of the `n` cells from `cell0` on for a prompt of `prompt_len` tokens: the
-/// rule by which its prompt pass skips cells (MtpDrafter::first_needed; `window` 0: it reads every cell).  With the drafter
-/// on the front stage the host does not copy such a chunk's rows out of its card and does not send them.
-inline bool draft_rows_unread(int64_t cell0, int64_t n, int64_t prompt_len, int64_t window) {
-    return window > 0 && prompt_len > 0 && cell0 + n <= prompt_len - window - 64;
-}
-
 /// A picture in a request (vanilla's ConversationImageKey): its first `<|image_pad|>` position and its hash.
 struct ImageKey {
     int64_t start = 0;

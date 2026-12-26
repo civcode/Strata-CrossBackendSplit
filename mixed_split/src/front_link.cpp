@@ -903,30 +903,26 @@ bool RemoteFrontStage::mtp_kv_restore(int64_t upto, std::string& err) {
     return call(f, -1, err);
 }
 
-bool send_drafter_status(int fd, bool loaded, int max_t, int64_t window, const std::string& why, std::string& err) {
+bool send_drafter_status(int fd, bool loaded, int max_t, const std::string& why, std::string& err) {
     Frame f;
     f.op = Op::MtpStatus;
     f.a = loaded ? 1 : 0;
     f.b = kLinkProtocol;
     f.c = max_t;
-    f.payload.resize(sizeof window);   // the window, then the reason
-    std::memcpy(f.payload.data(), &window, sizeof window);
-    f.payload.insert(f.payload.end(), why.begin(), why.end());
+    f.payload.assign(why.begin(), why.end());
     return send_frame(fd, f, -1, -1, err);
 }
 
-bool recv_drafter_status(int fd, int timeout_ms, bool& loaded, int& max_t, int64_t& window, std::string& why, std::string& err) {
+bool recv_drafter_status(int fd, int timeout_ms, bool& loaded, int& max_t, std::string& why, std::string& err) {
     Frame f;
     const Recv r = recv_frame(fd, f, nullptr, timeout_ms, err);
     if (r == Recv::Eof) { err = "front link: the front stage worker closed the socket before it said where the drafter is"; return false; }
     if (r != Recv::Ok) return false;
     if (f.op != Op::MtpStatus) { err = "front link: expected the drafter's status first"; return false; }
     if (f.b != (int64_t) kLinkProtocol) { err = "front link: protocol version mismatch"; return false; }
-    if (f.payload.size() < sizeof window) { err = "front link: a drafter status without its window"; return false; }
     loaded = f.a == 1;
     max_t = (int) f.c;
-    std::memcpy(&window, f.payload.data(), sizeof window);
-    why.assign(f.payload.begin() + sizeof window, f.payload.end());
+    why.assign(f.payload.begin(), f.payload.end());
     return true;
 }
 

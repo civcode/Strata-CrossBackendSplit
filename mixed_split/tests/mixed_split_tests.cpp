@@ -727,18 +727,6 @@ void test_host_checkpoints() {
     CHECK(!bad);
 }
 
-// The prompt chunks whose rows the drafter never reads: its own pass skips a group of cells that ends at or below
-// first_needed() = prompt - window - 64 (MtpDrafter::prefill, Prefill::draft_kv).
-void test_draft_rows_unread() {
-    int sent = 0;
-    for (int64_t c = 0; c < 131072; c += 8192) sent += !draft_rows_unread(c, 8192, 131072, 16384);
-    CHECK(sent == 3);                                           // 16 chunks of a 128K prompt, --mtp-window 16384
-    CHECK(draft_rows_unread(0, 100, 100 + 500 + 64, 500));      // ends right where the window begins
-    CHECK(!draft_rows_unread(0, 101, 100 + 500 + 64, 500));     // one cell inside
-    CHECK(!draft_rows_unread(0, 100, 1000000, 0));              // no window: every cell is read
-    CHECK(!draft_rows_unread(0, 100, 0, 500));                  // no prompt length: send it
-}
-
 // The list across the link: a Snapshot carries the host's chain, the front stage saves its part and lets the parts of
 // that chain the host no longer holds go; a part of another conversation stays; a list on another operation is refused.
 void test_snapshot_keep_link() {
@@ -1464,16 +1452,15 @@ void test_drafter_link() {
         bool loaded = false;
         int max_t = 0;
         std::string why;
-        int64_t window = -1;
-        CHECK(send_drafter_status(t.worker, true, 8, 16384, "", err));
-        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, window, why, err) && loaded && max_t == 8 && window == 16384 && why.empty());
-        CHECK(send_drafter_status(t.worker, false, 0, 0, "short of VRAM", err));
-        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, window, why, err) && !loaded && window == 0 && why == "short of VRAM");
+        CHECK(send_drafter_status(t.worker, true, 8, "", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && loaded && max_t == 8);
+        CHECK(send_drafter_status(t.worker, false, 0, "short of VRAM", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && !loaded && why == "short of VRAM");
         Frame f;   // anything else first is refused
         f.op = Op::Reply;
         CHECK(send_frame(t.worker, f, -1, 1000, err));
-        CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, window, why, err));
-        CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, window, why, err));   // nothing sent: a timeout
+        CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, why, err));
+        CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, why, err));   // nothing sent: a timeout
     }
     bool cleared = false;   // the floor: fresh after an unpark, from 0 on a new sequence, kept otherwise
     CHECK(drafter_floor_after(SessionOp::Unpark, 900, 0, cleared) == 900 && cleared);
@@ -1503,7 +1490,6 @@ int main(int argc, char** argv) {
     test_prefix_keys();
     test_session_retention();
     test_host_checkpoints();
-    test_draft_rows_unread();
     test_snapshot_keep_link();
     test_drop_beside_chunk();
     test_session_steer();
