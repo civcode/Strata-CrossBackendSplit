@@ -26,12 +26,12 @@ n1 = lambda v, p=1: '-' if v is None else f'{v:,.{p}f}'
 print('## Item 6: a prefix inside a saved conversation')
 judge = runpy.run_path(str(here.with_name('0189-borrow.py')), run_name='judge')['judge']
 for k in ('old', 'new'):
-    f = [folder('borrow', n) / f'results/{n}/borrow.json' for n in (f'e-{k}', f'e-{k}-fresh')]
+    f = [folder('borrow', n) / f'results/{n}/borrow.json' for n in (f'e2-{k}', f'e2-{k}-fresh')]
     if all(x.is_file() for x in f):
         c = json.loads(f[0].read_text())['C']
-        t = logs('borrow', f'e-{k}')
+        t = logs('borrow', f'e2-{k}')
         print(f"\n{k} engines: {judge(*f)}. The request reused {c['cached_tokens']} of {c['prompt_tokens']} tokens; the log says \"borrowed\" {len(re.findall('borrowed [0-9]+ tokens', t))} times, \"restored\" {len(re.findall('conversation cache: restored', t))} times")
-f = [folder('borrow', n) / f'results/{n}/borrow.json' for n in ('e-old-fresh', 'e-new-fresh')]
+f = [folder('borrow', n) / f'results/{n}/borrow.json' for n in ('e2-old-fresh', 'e2-new-fresh')]
 if all(x.is_file() for x in f): print(f'\nfresh servers, old against new engines: {judge(*f)}')
 
 rows, traced = [], []
@@ -86,5 +86,7 @@ if Q:
             x, y = ([v for n in names for v in speed(n, k)] for names in (a, b))
             if x and y: rows.append([k, *(f'{S.median(v):,.0f} ({min(v):,.0f}-{max(v):,.0f})' for v in (x, y)), f'{100 * (S.median(x) / S.median(y) - 1):+.1f}%'])
         table(['prompt', 'rows not sent', 'every row sent', 'difference'], rows)
+again = {n: k for m, n in PLAN if (k := len(re.findall('asking again', logs(m, n))))}
+print('\n## Starts where the shared arena was asked for again\n\n' + (', '.join(f'{n}: {k}' for n, k in again.items()) or 'none') + f"; d11-skip, right after 1+2 with the file cache kept: {'started' if ok('quick', 'd11-skip') else 'not done'}")
 t = logs('ask', 'a-pw1')
 if t: print('\n## --pipeline-windows 1 on 1+1\n\n' + ('ready and answered' if ok('ask', 'a-pw1') else 'did not answer:\n' + '\n'.join([l for l in t.splitlines() if 'mixed split' in l or 'front stage' in l][-6:])))

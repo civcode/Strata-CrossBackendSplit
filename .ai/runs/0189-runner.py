@@ -5,8 +5,11 @@
     0189-runner.py run MODE NAME     one run: replay, quick, borrow (0189-borrow.py) or ask (one short question)
 
 A series stops at the first run that fails or whose after-run check is not normal.  Only the last one, a-pw1, may end without a server: a refusal to start
-is one of its two right results.  To stop after the current run: touch out/handoff-0189/stop"""
-import os, runpy, subprocess, sys, time
+is one of its two right results.  To stop after the current run: touch out/handoff-0189/stop
+
+Before each start the model files' pages are dropped from the file cache (posix_fadvise, reads nothing and needs no rights), so that the old engines find memory
+for 1+1's shared arena after a run of 1+2 (c11-old-1 did not).  Not before d11-skip: that start shows whether the new engines manage without it."""
+import json, os, runpy, subprocess, sys, time
 from pathlib import Path
 here = Path(__file__).resolve()
 R = here.parents[2]
@@ -23,11 +26,22 @@ def done(mode, name):
     s = (d / 'summary.md').read_text() if (d / 'summary.md').is_file() else ''
     return f'| {name} | 0 |' in s and '| normal |' in s
 
+def drop_cache(name):
+    sys.path.insert(0, str(R / 'serve'))
+    import cache_drop
+    a = json.loads((O / f'configs/{name}.json').read_text())['args']
+    paths = {str(Path(a[i + 1]).parent if k != '--pack' else a[i + 1]) for i, k in enumerate(a[:-1]) if k in ('--native', '--ple-gguf', '--pack')}
+    free = lambda: next(int(l.split()[1]) >> 10 for l in open('/proc/meminfo') if l.startswith('MemFree'))
+    before = free()
+    n = cache_drop.drop(sorted(paths))
+    print(f'{name}: file cache of {n} model files dropped, free RAM {before:,} -> {free():,} MiB', flush=True)
+
 def one(mode, name):
     sys.path.insert(0, str(R / 'mixed_split/tools'))
     import bench_set
     os.environ.update(HANDOFF='handoff-0189', QUICK_ARGS='--think --long 64k,128k --runs 1', RECORDING=str(REC),
                       REPLAY_ARGS='--start 110 --limit 73 --as-live --length own --sampling recorded')
+    if name != 'd11-skip': drop_cache(name)
     client = {'borrow': [bench_set.python(), str(here.with_name('0189-borrow.py')), '--url', '{url}', *(['--fresh'] if name.endswith('-fresh') else [])],
               'ask': [bench_set.python(), '-c', ASK, '{url}']}.get(mode)
     if client:

@@ -5,8 +5,10 @@ Lists of made-up entries with five-digit codes (report 0171); greedy, thinking o
     0189-borrow.py --url URL --out DIR [--fresh]     writes DIR/borrow.json; --fresh: only the last request, on a server that has read nothing else
     0189-borrow.py judge WARM/borrow.json FRESH/borrow.json
 
-A: a list of about 40K tokens.  X: another conversation, about 20K.  C: the first 60% of A's list, then new entries; so it starts with A up to a checkpoint
-that is not A's last.  C asks for codes from the shared part.  Right answer: the codes, and the fresh server's tokens (or .ai/RC.md's near-tie: the first
+A: a list of about 67K tokens; one card reads it in five equal chunks of 13,600, so its checkpoints are at about 27,200 and 54,400 (equal_cut_rule.hpp; with
+full chunks at 16,384 and so on).  X: another conversation, about 20K.  C: the first 2,000 of A's 3,400 entries (about 39K tokens), then new ones; so it starts
+with A up to a checkpoint that is not A's last.  C asks for codes from the first 900 entries, where the fault would have left X's cells.  Exit 4: C reused
+nothing, so the run says nothing (the first version shared 23K tokens, and A's first checkpoint was at 26,314).  Right answer: the codes, and the fresh server's tokens (or .ai/RC.md's near-tie: the first
 different token is among the fresh server's five best and at most 1.0 below)."""
 import argparse, json, random, re, sys, time, urllib.request
 from pathlib import Path
@@ -40,8 +42,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--url', required=True); ap.add_argument('--out', type=Path, required=True); ap.add_argument('--fresh', action='store_true')
     a = ap.parse_args()
-    A, X = entries(1, 2000), entries(2, 1000)
-    C = A[:1200] + entries(3, 100, first=1201)
+    A, X = entries(1, 3400), entries(2, 1000)
+    C = A[:2000] + entries(3, 100, first=2001)
     rows = {}
     def step(name, es, want):
         body = {'model': 'strata', 'messages': request(es, want), 'temperature': 0, 'max_tokens': 300, 'logprobs': True, 'top_logprobs': 5, 'chat_template_kwargs': {'enable_thinking': False}}
@@ -57,10 +59,11 @@ def main():
         print(f"{name}: {r['right']} of {r['of']} codes right, prompt {r['prompt_tokens']}, cached {r['cached_tokens']}, {len(lp)} tokens with probabilities, {r['seconds']} s", flush=True)
     if not a.fresh:
         step('A', A, spread(A)); step('X', X, spread(X))
-    step('C', C, spread(A[:700]))                         # (the shared checkpoint is at 16,384 tokens: about entry 800)
+    step('C', C, spread(A[:900]))
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / 'borrow.json').write_text(json.dumps(rows) + '\n')
-    return 0 if rows['C']['tokens'] else 3                # no probabilities: nothing to judge
+    if not rows['C']['tokens']: return 3                  # no probabilities: nothing to judge
+    return 0 if a.fresh or (rows['C']['cached_tokens'] or 0) >= 16000 else 4
 
 if __name__ == '__main__':
     if sys.argv[1:2] == ['judge']: print(judge(*sys.argv[2:4]))

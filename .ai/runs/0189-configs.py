@@ -11,6 +11,7 @@ SRC = {'12': R / 'out/handoff-0174/configs/b-late-12.json', '11-32': R / 'out/ha
 OLD = R / 'out/handoff-0176/clone'
 T, ALL, SPREAD = {'STRATA_SPLIT_TIMING': '1'}, {'STRATA_MIXED_DRAFT_ROWS_ALL': '1'}, ('--prompt-cache-spread',)
 #        mode      name             setup    engines  environment   options
+# the first eight ran on 2026-12-26 and are done (the four e runs shared too little to borrow: replaced by e2); the 20 others are the second part
 PLAN = [('borrow', 'e-old',         '11-32', 'old',   {},           ()),
         ('borrow', 'e-old-fresh',   '11-32', 'old',   {},           ()),
         ('borrow', 'e-new',         '11-32', 'new',   {},           ()),
@@ -19,9 +20,13 @@ PLAN = [('borrow', 'e-old',         '11-32', 'old',   {},           ()),
         ('replay', 'c12-old-1',     '12',    'old',   {},           ()),
         ('replay', 'c12-new',       '12',    'new',   {},           ()),
         ('replay', 'c12-old-2',     '12',    'old',   {},           ()),
-        ('replay', 'c11-old-1',     '11-32', 'old',   {},           ()),
+        ('borrow', 'e2-old',        '11-32', 'old',   {},           ()),
+        ('borrow', 'e2-old-fresh',  '11-32', 'old',   {},           ()),
+        ('borrow', 'e2-new',        '11-32', 'new',   {},           ()),
+        ('borrow', 'e2-new-fresh',  '11-32', 'new',   {},           ()),
+        ('replay', 'c11-old-a',     '11-32', 'old',   {},           ()),           # (c11-old-1 did not start: no memory for the arena)
         ('replay', 'c11-new',       '11-32', 'new',   {},           ()),
-        ('replay', 'c11-old-2',     '11-32', 'old',   {},           ()),
+        ('replay', 'c11-old-b',     '11-32', 'old',   {},           ()),
         ('replay', 't12-old',       '12',    'old',   T,            ()),
         ('replay', 't12-new',       '12',    'new',   T,            ())]
 PLAN += [('quick', f'd12-{k}-{n}',  '12',    'new',   e,            ()) for n in (1, 2, 3) for k, e in (('skip', {}), ('all', ALL))]

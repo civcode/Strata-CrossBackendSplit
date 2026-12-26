@@ -5,6 +5,23 @@
 ## Tier
 2
 
+## Second part (2026-12-26, after 8 of 24 runs): start here
+The first eight runs are done and stay valid. What stopped the series and what is different now, from the engine logs of `e-old` and `c11-old-1`:
+- **The borrow test shared too little.** Both conversations were kept, but the first one's first checkpoint was at token 26,314 (one card reads 39,470 tokens in three equal chunks), and the last request shared only about 23,000. The new test, `e2`, shares about 39,000 of 67,000 tokens. It fails with exit 4 if nothing is
+  reused, so it cannot pass without testing anything.
+- **`c11-old-1` did not get its RAM.** Linux refused the front stage the 40.9 GB shared arena with "Cannot allocate memory", and gave the same memory to the host in the same start. After the 1+2 runs the RAM was full of the model file's cache, and the system swapped (assumption: Linux ends such a request when it has to swap).
+  - The **new engines** ask again, up to five times, two seconds apart (`expert_source.cpp`, inside `STRATA_MIXED_SPLIT`).
+  - The **runner** drops the model files from the file cache before each start (`posix_fadvise`, read-only, no special rights), so the old engines start too. Only `d11-skip` starts without that, right after 1+2: it shows whether the new engines manage alone.
+
+**Do now:**
+1. `python3 -m pytest mixed_split/tests` (167) and `check_off_is_vanilla.py` (13 of 13).
+2. Build both engines again in the same two folders (one source file changed); the rest of task 2 as before.
+3. Task 3: `0189-configs.py`. The plan now has 28 lines: the 8 done runs, which the series skips, and 20 others: `e2` (4), `c11` (3), `t12` (2), `d12` (6), `d11` (2), `n12` (2), `a-pw1`.
+4. Tasks 4 and 6 as before; the folder of `c11-old-1` stays as it is.
+5. The report: complete `report-0189.md`; name the commits of both builds. `c12-new` and `b-spread` ran on the first build; the change since then only concerns the start.
+
+GPU time for this part: up to 100 minutes, expected about 75. Where the text below differs from this section, this section counts.
+
 ## Objective
 Build both engines from branch `fable/front-parts-sync`, and check and measure six changes on the cards:
 

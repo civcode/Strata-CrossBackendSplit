@@ -6258,6 +6258,19 @@ bool ArenaExpertSource::open(const std::string& pack_dir, int64_t n_layers, int6
                    : deferred ? new PinnedArena(want + (uint64_t) blob, bounds, PinnedArena::Deferred{})
                               : new PinnedArena(want + (uint64_t) blob, bounds, max_pinned_bytes,
                                                 shared_arena_file, pack_hash);
+#if defined(STRATA_MIXED_SPLIT)
+    // MIXED SPLIT (report 0189): both processes take the shared arena's pages at the start.  With the RAM full of file cache (a run
+    // with another model file or --mmap-experts just before) Linux may refuse one of them with ENOMEM although enough RAM can be
+    // had: it swapped instead of dropping the cache.  The refused call gave its pages back, and the other process may have taken
+    // them all by now, so it is asked again.  Too little RAM is another message (checked before the pages are taken): not repeated.
+    for (int again = 1; own_only && !a->valid() && again <= 5 && a->note.find(std::strerror(ENOMEM)) != std::string::npos; ++again) {
+        std::fprintf(stderr, "strata generate: mixed split: the system refused the shared expert arena's memory (%s); asking again (%d of 5)\n",
+                     a->note.c_str(), again);
+        delete a;
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        a = new PinnedArena(arena_bytes + (uint64_t) blob, PinnedArena::ByNeed{}, need_ranges, max_pinned_bytes, shared_arena_file, pack_hash);
+    }
+#endif
     if (!a->valid()) {
         const std::string why = a->note;
         delete a;

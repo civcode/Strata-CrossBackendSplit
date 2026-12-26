@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Chat AI and the Human User; report 0189 is partial** (branch `fable/front-parts-sync`, 8 of 24 runs). Nothing is running. The next runs wait for the Human User's word.
+Turn holder: **the Coding Agent, handoff 0189, second part** (Tier 2, branch `fable/front-parts-sync`), once the Human User starts it: 20 runs left of 28. After its report: Chat AI.
 
 **Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
@@ -15,9 +15,9 @@ Turn holder: **Chat AI and the Human User; report 0189 is partial** (branch `fab
 - **Report 0189 so far:** both engines build without a fix.
   - **Checkpoints (item 1) work on the cards:** 223 lists on 1+2 with the spread rule, the front stage held exactly the listed parts every time, 148 parts let go, none missing.
   - **1+2, agent-session slice, old / new / old:** thinking 93.8 / 94.7 / 95.0, tool calls 154.4 / 155.9 / 151.8 (unchanged); Prompts, average of all 1,050 / 1,089 / 1,046 tok/s, 25.5 / 24.6 / 25.6 s of reading: about 4% faster, one slice.
-  - **Borrowed prefix (item 6): not tested.** No engine borrowed or restored anything; request C reused 0 tokens. The test (Chat AI's) did not make sure that conversations are kept at all: with its experts in RAM, 1+1 leaves so little free that the conversation cache may be off or too small. To be read in the logs.
-  - **The old engines did not start on 1+1 right after the three 1+2 replays** (`c11-old-1`): the 40.9 GB shared expert arena got "Cannot allocate memory", swap peaked at 4.4 GB. The four 1+1 starts at the beginning of the series worked. Not caused by the changes.
-    Assumption, not shown: the model file's pages from the 1+2 runs still filled the RAM. It matters for handoff 0188, whose round 2 starts 1+1 right after 1+2.
+  - **Borrowed prefix (item 6): not tested yet.** Both conversations were kept, but the test (Chat AI's) shared 23,000 tokens and the first checkpoint was at 26,314. Corrected as `e2`.
+  - **The old engines did not start on 1+1 right after the three 1+2 replays** (`c11-old-1`): Linux refused the front stage the 40.9 GB shared arena with ENOMEM and gave it to the host in the same start. Not caused by the changes; it concerns anyone who switches from 1+2 to 1+1.
+    The new engines ask again; `d11-skip` tests it. Handoff 0188 (round 2 starts 1+1 right after 1+2) needs these engines or the runner's cache drop.
 - **The refused connections in the Human User's extreme documents run (2026-12-26)** were his own stop of Strata, not a crash.
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
