@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **the Coding Agent, handoff 0189** (Tier 2, on branch `fable/front-parts-sync`; the Human User's word, 2026-12-26: before handoff 0188). First start: both engines built, stopped before any GPU run by a wrong check in `0189-configs.py` (Chat AI's), corrected. After its report: Chat AI.
+Turn holder: **Chat AI and the Human User; report 0189 is partial** (branch `fable/front-parts-sync`, 8 of 24 runs). Nothing is running. The next runs wait for the Human User's word.
 
 **Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
@@ -12,6 +12,12 @@ Turn holder: **the Coding Agent, handoff 0189** (Tier 2, on branch `fable/front-
   parked conversation (`selected_prefix`) without the front stage restoring its K/V cells for it, so its layers would read another conversation's cells (handoff 0189, item 6).
   All of it but the chunk planner is written there now, the engine's part by Chat AI (Opus 5.6) on 2026-12-26 (`.ai/DIVERGENCE.md`, last entry); type-checked, no engine built. Handoff 0189 builds and measures it.
   The chunk planner is handoff 0190, a draft until report 0189.
+- **Report 0189 so far:** both engines build without a fix.
+  - **Checkpoints (item 1) work on the cards:** 223 lists on 1+2 with the spread rule, the front stage held exactly the listed parts every time, 148 parts let go, none missing.
+  - **1+2, agent-session slice, old / new / old:** thinking 93.8 / 94.7 / 95.0, tool calls 154.4 / 155.9 / 151.8 (unchanged); Prompts, average of all 1,050 / 1,089 / 1,046 tok/s, 25.5 / 24.6 / 25.6 s of reading: about 4% faster, one slice.
+  - **Borrowed prefix (item 6): not tested.** No engine borrowed or restored anything; request C reused 0 tokens. The test (Chat AI's) did not make sure that conversations are kept at all: with its experts in RAM, 1+1 leaves so little free that the conversation cache may be off or too small. To be read in the logs.
+  - **The old engines did not start on 1+1 right after the three 1+2 replays** (`c11-old-1`): the 40.9 GB shared expert arena got "Cannot allocate memory", swap peaked at 4.4 GB. The four 1+1 starts at the beginning of the series worked. Not caused by the changes.
+    Assumption, not shown: the model file's pages from the 1+2 runs still filled the RAM. It matters for handoff 0188, whose round 2 starts 1+1 right after 1+2.
 - **The refused connections in the Human User's extreme documents run (2026-12-26)** were his own stop of Strata, not a crash.
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
