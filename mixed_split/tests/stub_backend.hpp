@@ -177,6 +177,11 @@ struct BookBackend : StubBackend {
         state = text(book.history());
         return StubBackend::pl_undo(q, err);
     }
+    size_t kept_dropped = 0;   // parts the host's checkpoint chains let go (keep_parts)
+    bool keep_parts(const std::vector<int64_t>& lens, std::string&) override {
+        kept_dropped += book.keep_parts(lens.data(), lens.size());
+        return true;
+    }
     bool images(FrontImages& im, std::string& err) override {
         book.on_abandon();
         book.set_request_images(images_below(im.images, im.n));

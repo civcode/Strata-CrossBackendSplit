@@ -1,7 +1,26 @@
 # Status
 
-Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; not started as far as the repository shows). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
+Turn holder: **Chat AI, handoff 0190** (the Human User's word, 2026-12-26: 0190 is next, before handoff 0188). Report 0189's changes are in `release/mixed-split-preview`, without the skipped prompt rows.
 
+**Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
+
+- **Code review by Claude Fable 5.2 (2026-12-26, at `92cd7e5`), on branch `fable/front-parts-sync`, not merged:** one fault that can end the engine (the front stage
+  drops a checkpoint part the host still holds under `--prompt-cache-spread` or with a pinned prefix), two smaller ones (`--pipeline-windows 1` beside the front drafter does
+  not start; a `Drop` made the link forget a chunk read ahead), and three costs not in the record (the session book hashed the whole conversation once per part at every
+  checkpoint; the drafter's prompt rows are copied for chunks its window never reads; a prompt of one chunk never overlaps the cards, and `--prefill-pipe` does nothing beside
+  one AMD card). Found while writing it, from the code only: on 1+1 the host can borrow a prefix from a
+  parked conversation (`selected_prefix`) without the front stage restoring its K/V cells for it, so its layers would read another conversation's cells (handoff 0189, item 6).
+  All of it but the chunk planner is written there now, the engine's part by Chat AI (Opus 5.6) on 2026-12-26 (`.ai/DIVERGENCE.md`, last entry); type-checked, no engine built. Handoff 0189 builds and measures it.
+  The chunk planner is handoff 0190, a draft until report 0189.
+- **Report 0189 (2026-12-26), 28 starts, all after-run checks normal.** Old engines: report 0176's.
+  - **Cheaper checkpoints (item 2) are the only speed gain:** 10.2 instead of 19.2 ms per call. Prompts, average of all, old / new / old: 1+2 1,050 / 1,089 / 1,046 tok/s (25.5 / 24.6 / 25.6 s), 1+1 at 32 GB 754 / 776 / 750 (35.5 / 34.5 / 35.7 s): about one second in a slice of 73 requests. Thinking and tool calls: undecided, as expected.
+  - **Checkpoints (item 1):** 446 lists on 1+2, the front stage held exactly the listed parts every time, none missing.
+  - **Borrowed prefix (item 6): the old engines borrowed 27,014 tokens and still answered correctly,** the same 154 tokens as a fresh server; log probabilities off by at most 0.020 (new engines 0.005). No wrong answer was shown. The code reading stands (the front stage gets the checkpoint, not the K/V cells of its attention layers, 3 of the model's 12), but its effect
+    was small here. The test was a mild one: both conversations were lists of the same form, 76% of the words equal at the same place. The new engines restore the whole conversation.
+  - **Prompt rows (item 5): no gain, removed again** (the Human User, 2026-12-26; no part of handoff 0190 needs it). 64K 7,069 against 7,084 tok/s, 128K 7,551 against 7,542. The estimate of 2 to 5% was wrong. Drafts accepted in the quick benchmark were a little lower without the rows (1+2 73.0-76.8 against 75.0-78.8%, 1+1 63.7 against 68.2%, one start), in the replays not; within the scatter.
+  - **`--pipeline-windows 1` on 1+1 (item 3)** starts and answers.
+  - **The shared arena asked for again:** never needed in these runs, so not shown to work. Every start succeeded, also `d11-skip` right after 1+2 with the file cache kept.
+- **The refused connections in the Human User's extreme documents run (2026-12-26)** were his own stop of Strata, not a crash.
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
   after-run check).
@@ -84,9 +103,9 @@ Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; 
   72 contradictions and 14 traps; `check_key.py` checks the key. Recorded in handoff 0188 before round 1. Report 0186's figures belong to the first version.
 - **`pi-web` replaced (2026-12-26):** by the Human User's "pi-web small": three branches, 1,000 bookings, ten specifications with 69 numbered requirements, 74 worked scenarios. Reviewed by Chat AI: his key agrees with a second calculation written from the specifications alone. Changed: the page
   and the catalogue come before the difficult rules, and a specification is read with the step that needs it (his run: 74% of the tokens were thinking, no page after 15 minutes); real products, work for the counter today, longer queues. Recorded in handoff 0188. Report 0187's web figures belong to the first version.
-- **Handoffs 0189 and 0190** (the Human User, 2026-12-26, from a code review by Claude Fable 5.2): engine changes, to start after 0188 or on his word; 0190 is a draft until report 0189 is reviewed.
+- **Handoffs 0189 and 0190** (the Human User, 2026-12-26, from a code review by Claude Fable 5.2): engine changes. 0189 runs first, on his word; 0190 is a draft until report 0189 is reviewed.
 - **The Human User's own live runs (2026-12-26, 15 minutes each, his sampler, one run each; the configuration is not noted),** thinking / answering / tool calls in tok/s: documents 115.0 / 95.0 / 120.1 (this repository's version), 123.3 / 92.7 / 130.4 (his medium), 118.4 / 96.1 / 125.5
-  (his extreme; the metrics endpoint refused connections for a while, cause open); Python 109.2 / 93.9 / 153.6 (one week of data), 102.0 / - / 154.5 (his medium, 90 days); web 112.6 / 93.6 / 155.1 (his version). The documents task of this repository: all 14 results done, pi was checking them when the
+  (his extreme); Python 109.2 / 93.9 / 153.6 (one week of data), 102.0 / - / 154.5 (his medium, 90 days); web 112.6 / 93.6 / 155.1 (his version). The documents task of this repository: all 14 results done, pi was checking them when the
   15 minutes were over.
 - **To do after the benchmarks:** (1) documentation: per-phase figures instead of the overall decode value in README and `docs/MIXED_SPLIT.md`, quiet mode's energy row by the J/tok rule, the known issue about restores (report 0172: 307 without an error), what daily use
   `c3df14-32` has, a checklist and release text for preview 2; (2) setup writes `STRATA_HIP_ADAPT_KERNEL_COPY` for 1+2 where the cards do not hold every expert, after a test with a larger model; (3) old branches on GitHub: only the Human User can delete them.

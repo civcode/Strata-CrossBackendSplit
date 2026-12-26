@@ -182,6 +182,17 @@ public:
     /// Repeat a session operation on the front stage's session.
     virtual bool session(SessionOp op, int64_t a, int64_t b, std::string& err) = 0;
 
+    /// SessionOp::Snapshot with the host's checkpoint chain: `keep[0, count)` are the token counts of the checkpoints the
+    /// host holds on this conversation's chain, the one being saved (`n`) among them.  The front stage saves its part and
+    /// lets every other part of that chain go (FrontSessionBook::keep_parts), so it holds a part exactly while the host
+    /// holds the checkpoint, whatever the host's eviction policy.  The list may be one eviction behind (the front stage
+    /// then holds one part more); a checkpoint the host holds must never be missing from it.  No list (count 0): the
+    /// plain Snapshot, and the front stage keeps what its own store's rule keeps.
+    virtual bool snapshot(int64_t key, int64_t n, const int64_t* keep, size_t count, std::string& err) {
+        (void) keep; (void) count;
+        return session(SessionOp::Snapshot, key, n, err);
+    }
+
     /// The request's image positions, rows and keys (or none, for a text request).  Ends a window not committed.
     virtual bool images(FrontImages& im, std::string& err) = 0;
 

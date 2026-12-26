@@ -9,10 +9,13 @@
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
 #include "strata/mixed_split/worker_process.hpp"
+#include "strata/program/conv_cache.hpp"   // the host's checkpoint retention (vanilla, header only): test_session_retention
 
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
+#include <random>
 
 #include <cstdio>
 #include <cstring>
@@ -524,6 +527,307 @@ void test_session_ops() {
     CHECK(!front.session(SessionOp::Restore, token_key(conv.data(), 5), 5, err));          // evicted: refused
     CHECK(!front.session(SessionOp::Rollback, 0, 0, err));                                 // no call site: refused
     CHECK(!front.session(SessionOp::Truncate, 0, 0, err));
+    CHECK(!front.broken());
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+}
+
+// The book's constant-time key of a prefix (key_at, from the state kept after every token) is state_key of that prefix,
+// whatever changed the history: prompt chunks, windows, pipelined windows and their undo, a restore, a reset; with both
+// control-vector switches and with pictures.  The keys on the wire are state_key's, so they must be the same bits.
+void test_prefix_keys() {
+    std::mt19937 rng(20261226);
+    struct P { int a; };
+    FrontSessionBook<P, P> book(4, 2);
+    std::string err;
+    auto same = [&](const char* what) {
+        const std::vector<int32_t>& h = book.history();
+        bool ok = true;
+        for (int64_t n = 0; n <= (int64_t) h.size(); n += 1 + (int64_t) (rng() % 7))
+            ok = ok && book.key_at(n) == state_key(h.data(), n, book.steer(), book.images_held());
+        ok = ok && book.key_at((int64_t) h.size()) == state_key(h.data(), (int64_t) h.size(), book.steer(), book.images_held());
+        if (!ok) std::fprintf(stderr, "  prefix keys differ after %s (%zu tokens)\n", what, h.size());
+        CHECK(ok);
+    };
+    auto toks = [&](int n) {
+        std::vector<int32_t> v((size_t) n);
+        for (int32_t& t : v) t = (int32_t) (rng() % 250000) - 3;   // (a few negative ids too: the key takes their 32 bits)
+        return v;
+    };
+    same("nothing");
+    for (int round = 0; round < 3; ++round) {
+        std::vector<int32_t> c = toks(1 + (int) (rng() % 900));
+        CHECK(book.on_prefill(c.data(), (int64_t) c.size(), (int64_t) book.history().size(), err));
+        same("a prompt chunk");
+        c = toks(5);
+        CHECK(book.on_run(c.data(), 5, (int64_t) book.history().size(), err));
+        book.on_commit(3);
+        same("a window");
+        c = toks(4);
+        CHECK(book.on_pl_run(0, c.data(), 4, (int64_t) book.history().size(), err));
+        CHECK(book.on_pl_commit(0, 4, err));
+        same("a pipelined commit");
+        CHECK(book.on_pl_undo(0, err));
+        same("an undo");
+        CHECK(book.on_pl_commit(0, 2, err));
+        same("the commit replayed");
+        book.set_steer(round % 2 == 0);
+        same("the control-vector switch");
+    }
+    const std::vector<int32_t> full = book.history();
+    book.set_history(std::vector<int32_t>(full.begin(), full.begin() + (std::ptrdiff_t) (full.size() / 2)));
+    same("a restore");
+    CHECK(book.key_at((int64_t) book.history().size()) != state_key(full.data(), (int64_t) full.size(), book.steer(), book.images_held()));
+    // pictures: the keys below the first picture are the text's, the ones past it carry it
+    book.on_reset();
+    same("a reset");
+    book.set_request_images({ImageKey{10, 0xabcdefULL}, ImageKey{40, 0x1234ULL}});
+    std::vector<int32_t> c = toks(60);
+    CHECK(book.on_prefill(c.data(), 60, 0, err));
+    CHECK(book.images_held().size() == 2);
+    same("a prompt with pictures");
+    CHECK(book.key_at(10) == token_key(c.data(), 10));
+    CHECK(book.key_at(11) != token_key(c.data(), 11));
+    CHECK(book.check(state_key(c.data(), 60, true, book.images_held()), 60, "a checkpoint", err));
+}
+
+// The host decides which checkpoints of a conversation stay (program/conv_cache.hpp: least recently used, or
+// --prompt-cache-spread's thinning towards the root, never a pinned prefix), and the front stage must hold a part for
+// each of them: a restore the front stage cannot follow ends the engine ("no checkpoint at N tokens is kept here").
+// Its own rule (part_victim: least recently used, never the root or the newest) follows the first policy only: with the
+// spread policy and the default sizes it let a part go that the host still held (found 2026-12-26; `listed` false
+// shows it).  With the host's chain sent with each Snapshot (FrontStage::snapshot, keep_parts) it follows all of them.
+// Returns the turn at which the front stage lacked a part the host held (0: never).
+int retention_run(bool spread, bool pin, bool listed, size_t& most_parts) {
+    const int P = 6, S = 4;                                     // --prompt-cache 6, --conversation-cache-slots 4 (the defaults)
+    struct Part { std::vector<int32_t> ids; };
+    FrontSessionBook<Part, Part> book((size_t) P * (S + 1) + 2, (size_t) S + 1);   // generate.cpp: front_parts_cap
+    struct Ck { int64_t n; uint64_t used; bool pinned; };
+    std::vector<Ck> checks;                                     // the host's chain, shortest first
+    uint64_t clock = 0;
+    std::mt19937 rng(7);
+    std::string err;
+    int64_t pos = 0;
+    most_parts = 0;
+    for (int turn = 1; turn <= 120; ++turn) {
+        std::vector<int32_t> add((size_t) (1500 + rng() % 2000));   // a tool result
+        for (int32_t& t : add) t = (int32_t) (rng() % 150000);
+        if (!book.on_prefill(add.data(), (int64_t) add.size(), pos, err)) return -1;
+        pos += (int64_t) add.size();
+        // the host's checkpoint_at: the save, the front stage's part with it, then the eviction down to P
+        std::vector<int64_t> keep;
+        for (const Ck& c : checks) keep.push_back(c.n);
+        keep.push_back(pos);
+        const int64_t key = state_key(book.history().data(), pos, true, std::vector<ImageKey>{});
+        if (!book.check(key, pos, "a checkpoint", err)) return -1;
+        book.put_part(key, pos, Part{book.history()});
+        if (listed) book.keep_parts(keep.data(), keep.size());
+        checks.push_back(Ck{pos, ++clock, pin && turn == 3});   // (a pin=N prefix early in the conversation)
+        while ((int) checks.size() > P) {
+            std::vector<int64_t> lens;
+            std::vector<uint64_t> stamps;
+            std::unique_ptr<bool[]> pinned(new bool[checks.size()]);
+            for (size_t i = 0; i < checks.size(); ++i) { lens.push_back(checks[i].n); stamps.push_back(checks[i].used); pinned[i] = checks[i].pinned; }
+            using namespace strata::program::conv_cache;
+            const size_t v = spread ? spread_victim(lens.data(), stamps.data(), stamps.size(), P, nullptr, pinned.get())
+                                    : eviction_victim(stamps.data(), stamps.size(), P, nullptr, pinned.get());
+            checks.erase(checks.begin() + (std::ptrdiff_t) v);
+        }
+        most_parts = std::max(most_parts, book.parts());
+        for (const Ck& c : checks) {                            // a restore of each checkpoint the host holds would find its part
+            FrontSessionBook<Part, Part> probe = book;          // (find_part moves it up in the use order: ask a copy)
+            if (probe.find_part(book.key_at(c.n), c.n) == nullptr) return turn;
+        }
+    }
+    return 0;
+}
+
+void test_session_retention() {
+    size_t most = 0;
+    CHECK(retention_run(false, false, false, most) == 0);       // least recently used: the front stage's own rule follows it
+    CHECK(retention_run(true, false, false, most) > 0);         // the spread policy: its own rule loses a part the host holds
+    for (int spread = 0; spread < 2; ++spread)
+        for (int pin = 0; pin < 2; ++pin) {
+            const int lost = retention_run(spread != 0, pin != 0, true, most);
+            if (lost != 0) std::fprintf(stderr, "  retention (spread %d, pin %d): a part the host holds is gone at turn %d\n", spread, pin, lost);
+            CHECK(lost == 0);
+            CHECK(most <= 7);                                   // the host's 6 and the one it evicts next
+        }
+}
+
+// Several host cards: the first card asks for the front part of a prompt checkpoint while the last one has yet to store the
+// checkpoints before it (it runs `lag` checkpoints behind) and evicts on its own thread.  The list each Snapshot carries
+// (HostCheckpoints) must still name every checkpoint the host ends up holding.  `naive`: the list a host would send that
+// reads only what it has stored.  Returns the number of checkpoints stored without a front part.
+int pipelined_retention(int lag, bool naive) {
+    struct Part {};
+    FrontSessionBook<Part, Part> book(32, 1);
+    HostCheckpoints list;
+    std::vector<int64_t> checks, on_the_way;
+    std::string err;
+    int bad = 0;
+    int64_t pos = 0;
+    list.hold(checks);
+    auto store = [&]() {                                        // the last card: checkpoint_at for the oldest one on its way
+        const int64_t n = on_the_way.front();
+        on_the_way.erase(on_the_way.begin());
+        checks.push_back(n);
+        if (checks.size() > 6) checks.erase(checks.begin() + 1);
+        list.hold(checks, n);
+        bad += book.first_missing(checks.data(), checks.size()) >= 0;
+    };
+    for (int k = 0; k < 40; ++k) {
+        const std::vector<int32_t> add(100, k);
+        if (!book.on_prefill(add.data(), 100, pos, err)) return -1;
+        pos += 100;
+        book.put_part(book.key_at(pos), pos, Part{});           // the first card at this checkpoint
+        std::vector<int64_t> keep = checks;
+        keep.push_back(pos);
+        if (!naive) keep = list.ask(pos);
+        book.keep_parts(keep.data(), keep.size());
+        on_the_way.push_back(pos);
+        if ((int) on_the_way.size() > lag) store();
+    }
+    while (!on_the_way.empty()) store();
+    if (!naive && book.live_parts() > checks.size() + (size_t) lag + 1) return -2;
+    return bad;
+}
+
+void test_host_checkpoints() {
+    HostCheckpoints l;
+    CHECK(l.ask(10) == std::vector<int64_t>({10}));
+    l.hold({4, 10}, 10);
+    CHECK(l.ask(30) == std::vector<int64_t>({4, 10, 30}));
+    CHECK(l.ask(20) == std::vector<int64_t>({4, 10, 20, 30}));
+    l.hold({4, 20}, 20);                                        // 10 evicted, 20 stored, 30 still on its way
+    CHECK(l.ask(40) == std::vector<int64_t>({4, 20, 30, 40}));
+    l.hold({4});                                                // a new prompt: nothing on its way
+    CHECK(l.ask(8) == std::vector<int64_t>({4, 8}));
+    CHECK(pipelined_retention(0, false) == 0);
+    CHECK(pipelined_retention(1, false) == 0);
+    CHECK(pipelined_retention(3, false) == 0);
+    CHECK(pipelined_retention(1, true) > 0);                    // (what the list of stored checkpoints alone would lose)
+    // two threads, as the cards' are: one asks, one stores
+    HostCheckpoints two;
+    std::atomic<int64_t> asked{0};
+    std::atomic<bool> bad{false};
+    std::thread last([&] {
+        for (int64_t n = 1; n <= 20000; ++n) {
+            while (asked.load() < n) std::this_thread::yield();
+            two.hold({n - 1, n}, n);
+        }
+    });
+    for (int64_t n = 1; n <= 20000; ++n) {
+        const std::vector<int64_t> v = two.ask(n);
+        if (v.empty() || v.back() != n) bad = true;
+        asked.store(n);
+    }
+    last.join();
+    CHECK(!bad);
+}
+
+// The list across the link: a Snapshot carries the host's chain, the front stage saves its part and lets the parts of
+// that chain the host no longer holds go; a part of another conversation stays; a list on another operation is refused.
+void test_snapshot_keep_link() {
+    Pair s;
+    test::BookBackend backend;   // (its own rule keeps 3 parts)
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;
+    CHECK(make_region(region));
+    RemoteFrontStage front(s.host, 5000);
+    std::string err;
+    CHECK(front.hello(test_identity(), region, err));
+    CHECK(front.session(SessionOp::Reset, 0, 0, err));
+    const int32_t other[2] = {90, 91};                                                // another conversation's checkpoint
+    CHECK(front.prefill(other, 2, 0, true, err));
+    CHECK(front.session(SessionOp::Snapshot, token_key(other, 2), 2, err));
+    CHECK(front.session(SessionOp::Reset, 0, 0, err));
+    std::vector<int32_t> a;
+    auto grow = [&](int32_t t) {
+        CHECK(front.prefill(&t, 1, (int64_t) a.size(), true, err));
+        a.push_back(t);
+    };
+    grow(1);
+    const int64_t k1[1] = {1};
+    CHECK(front.snapshot(token_key(a.data(), 1), 1, k1, 1, err));                     // the host holds {1}
+    grow(2);
+    const int64_t k2[2] = {1, 2};
+    CHECK(front.snapshot(token_key(a.data(), 2), 2, k2, 2, err));                     // {1, 2}
+    CHECK(backend.book.parts() == 3 && backend.kept_dropped == 0);                    // (the other conversation's is not the list's)
+    grow(3);
+    const int64_t k3[2] = {1, 3};                                                     // the host let 2 go (not the oldest)
+    CHECK(front.snapshot(token_key(a.data(), 3), 3, k3, 2, err));
+    CHECK(backend.kept_dropped == 1);
+    CHECK(!front.session(SessionOp::Restore, token_key(a.data(), 2), 2, err));        // gone here as on the host
+    CHECK(front.session(SessionOp::Restore, token_key(a.data(), 1), 1, err));         // kept as on the host
+    CHECK(front.session(SessionOp::Restore, token_key(a.data(), 3), 3, err));
+    const int64_t wrong[1] = {1};
+    CHECK(!front.snapshot(token_key(a.data(), 2), 2, wrong, 1, err));                 // a Snapshot the session does not hold:
+    CHECK(backend.kept_dropped == 1);                                                 // refused, and its list is not applied
+    CHECK(front.session(SessionOp::Snapshot, token_key(a.data(), 3), 3, err));        // without a list: nothing goes
+    CHECK(backend.kept_dropped == 1);
+    {   // a list on any other operation is refused (raw frames)
+        Pair r;
+        StubBackend sb;
+        int rc2 = -1;
+        std::string e2;
+        std::thread w2([&] { rc2 = serve_front(r.worker, sb, e2); });
+        RemoteFrontStage f2(r.host, 5000);
+        CHECK(f2.hello(test_identity(), region, err));
+        Frame f;
+        f.op = Op::Session;
+        f.seq = 77;
+        f.a = (int64_t) SessionOp::Restore;
+        f.payload.resize(8);
+        CHECK(send_frame(r.host, f, -1, 5000, err));
+        Frame rep;
+        CHECK(recv_frame(r.host, rep, nullptr, 5000, err) == Recv::Ok);
+        CHECK(rep.a != 0 && std::string(rep.payload.begin(), rep.payload.end()) == "bad session operation");
+        f.a = (int64_t) SessionOp::Snapshot;
+        f.payload.resize(12);                                                         // not whole token counts
+        CHECK(send_frame(r.host, f, -1, 5000, err));
+        CHECK(recv_frame(r.host, rep, nullptr, 5000, err) == Recv::Ok);
+        CHECK(rep.a != 0);
+        r.close_host();
+        w2.join();
+        CHECK(rc2 == 0);
+    }
+    CHECK(!front.broken());
+    CHECK(front.shutdown(err));
+    worker.join();
+    CHECK(rc == 0);
+}
+
+// A Drop beside a prompt chunk read ahead: the host's conversation cache may let a parked copy go at any time, and the
+// front stage does not wait for the chunk then.  The PfWait that follows still finds its chunk (until 2026-12-26 the
+// link forgot it at every session operation: "no prompt chunk in flight in that buffer").
+void test_drop_beside_chunk() {
+    Pair s;
+    test::BookBackend backend;
+    int rc = -1;
+    std::string serr;
+    std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
+    SharedRegion region;
+    std::string err;
+    CHECK(SharedRegion::create({8 * sizeof(float) * 16, 64, 4096, 8 * sizeof(float) * 16, 64, 4096}, region, err));
+    RemoteFrontStage front(s.host, 5000);
+    CHECK(front.hello(test_identity(), region, err));
+    CHECK(front.session(SessionOp::Reset, 0, 0, err));
+    const int32_t p[2] = {70, 71};
+    CHECK(front.prefill(p, 2, 0, true, err));
+    CHECK(front.session(SessionOp::Park, token_key(p, 2), 2, err));
+    CHECK(front.session(SessionOp::Reset, 0, 0, err));
+    const int32_t c0[3] = {1, 2, 3};
+    CHECK(front.prefill_start(c0, 3, 0, 0, err));
+    CHECK(front.session(SessionOp::Drop, token_key(p, 2), 2, err));                    // the cache lets the parked copy go
+    CHECK(backend.book.images() == 0);
+    CHECK(front.prefill_wait(0, err));                                                 // the chunk is still the link's
+    CHECK(front.prefill_start(c0, 3, 3, 1, err));
+    CHECK(front.session(SessionOp::Abandon, 0, 0, err));                               // an operation that ends a window ends it
+    CHECK(!front.prefill_wait(1, err));
     CHECK(!front.broken());
     CHECK(front.shutdown(err));
     worker.join();
@@ -1183,6 +1487,11 @@ int main(int argc, char** argv) {
 
     test_session_root_kept();
     test_session_drop();
+    test_prefix_keys();
+    test_session_retention();
+    test_host_checkpoints();
+    test_snapshot_keep_link();
+    test_drop_beside_chunk();
     test_session_steer();
     test_image_key();
     test_images_link();

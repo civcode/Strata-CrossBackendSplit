@@ -13,7 +13,7 @@ A study with a working switch: prompts of one chunk are read in several smaller 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- **Start:** branch `feat/front-parts-sync` as report 0189 left it (or the release branch, if it was merged), on a new branch `feat/front-prompt-plan`. Not merged by the agent.
+- **Start:** branch `fable/front-parts-sync` as report 0189 left it (or the release branch, if it was merged), on a new branch `feat/front-prompt-plan`. Not merged by the agent.
 - **Nothing here is built or run.** Line numbers are those of `92cd7e5`.
 - **What happens today.** A prompt of one chunk passes the cards one after the other: the front stage reads all of it, then each host card. The read ahead across the link (report 0078) only works from the second chunk on. Agent prompts are almost all below one chunk (8K on 1+2, 16K on 1+1; the largest new read in report 0123 was 11.6K), so while they are read at most one card works.
 - **Why vanilla's option does not help.** `--prefill-pipe R` plans smaller chunks for a layer split (`Prefill::pipeline_chunk`, `prefill.cpp:3475`), but:

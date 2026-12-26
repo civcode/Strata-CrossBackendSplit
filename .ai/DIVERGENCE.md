@@ -348,3 +348,18 @@ after each batch (`kSpinBeforeSleep`), so with work in both pools two spinning t
   (`mixed_reader`, one marked hook in `main()`) and on demand (vanilla's `"elastic": true`).
 - `setup.py` (2026-12-25, the Human User: `c3df14-32` is the default): beside two 32 GB AMD cards, with the tested model, 14 layers and no display on the NVIDIA card, setup writes
   `"layer_split": "32"` instead of `"auto"` (`mixed_pair_split`). `--layer-split` wins; everything else stays on auto; a run that does not ask keeps the split.
+
+- `mixed_split/` and `generate.cpp` (2026-12-26, branch `fable/front-parts-sync`; CPU-tested and type-checked, no engine built with it yet), link protocol 8:
+  - `FrontSessionBook::key_at`: the key of any prefix of the front stage's history from the key state kept after every token, instead of hashing the
+    tokens again for every part at every checkpoint (36 ms a checkpoint at 242K tokens and 32 parts, 0.1 ms now; timed with the header alone).
+  - `FrontStage::snapshot` / `FrontBackend::keep_parts` / `FrontSessionBook::keep_parts`: a Snapshot may carry the token counts of the host's
+    checkpoint chain, and the front stage lets every other part of that chain go. Its own rule (`part_victim`) follows the host's least-recently-used
+    policy only: with `--prompt-cache-spread` or a pinned prefix it dropped a part the host still held, and the restore then ended the engine
+    (`test_session_retention`). `MixedSplitHost::at` sends the list with every Snapshot, `MixedSplitFrontBackend::keep_parts` uses it. `HostCheckpoints` holds it under a lock and
+    names the checkpoints on their way through the host's cards too: with several cards the first one's thread asks while the last one's stores and evicts.
+  - A `Drop` no longer makes the link forget a prompt chunk read ahead (`test_drop_beside_chunk`; no `Drop` fell there so far).
+  - **No borrowed prefix beside a front stage** (`selected_prefix` in `generate.cpp`, one AMD card only): vanilla may start a request from a checkpoint inside a parked conversation that stays parked; no call told the
+    front stage, whose K/V below that checkpoint then stayed another conversation's. The parked conversation is taken whole instead, which `Unpark` follows.
+  - `expert_source.cpp`: a shared expert arena refused with ENOMEM is asked for again, up to five times, two seconds apart (report 0189: with the RAM full of file cache Linux refused one of the two processes and served the other moments later;
+    the start then ended). A real lack of RAM has another message and is not repeated.
+  - The front stage loads the drafter by the host's rule: 8 rows and the chain graphs only for `--pipeline-windows 2` (`front_chains`); with 1 the two sides disagreed and the start ended.
