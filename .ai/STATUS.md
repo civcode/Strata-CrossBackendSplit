@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **Coding Agent, from 2026-12-26** (handoff 0188, open: a fresh installation, the quick benchmark up to 256K, and three rounds of four agent tasks on five setups, for the published figures). Then, in this order: the documentation once with the new figures, the preview candidate, `main` and the tag on the Human User's word.
+Turn holder: **the Human User; handoff 0188 is on hold** (his word, 2026-12-26; not started as far as the repository shows). It would be: a fresh installation, the quick benchmark up to 256K, the recording of the new documents task, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
 - **Milestone:** preview 1 published (tag `mixed-split-0.2.15-preview-1`); work continues on `release/mixed-split-preview`,
   merged to `main` on the Human User's request. Workflow 1.6 adopted 2026-12-17 (`.ai/PROJECT.md`: storage, the
@@ -82,6 +82,9 @@ Turn holder: **Coding Agent, from 2026-12-26** (handoff 0188, open: a fresh inst
   `c3df14-32` without them: it swaps nothing, and `STRATA_MIXED_RES_PATCH` switches itself off with more than one AMD card.
 - **`pi-documents` replaced (2026-12-26):** the Human User found the first version too small ("a toy dataset") and made larger variants. His medium one was reviewed: 18 good new contradictions, but 90% of the added words were repeated filler. The new version has 31,000 words without it,
   72 contradictions and 14 traps; `check_key.py` checks the key. Recorded in handoff 0188 before round 1. Report 0186's figures belong to the first version.
+- **The Human User's own live runs (2026-12-26, 15 minutes each, his sampler, one run each; the configuration is not noted),** thinking / answering / tool calls in tok/s: documents 115.0 / 95.0 / 120.1 (this repository's version), 123.3 / 92.7 / 130.4 (his medium), 118.4 / 96.1 / 125.5
+  (his extreme; the metrics endpoint refused connections for a while, cause open); Python 109.2 / 93.9 / 153.6 (one week of data), 102.0 / - / 154.5 (his medium, 90 days); web 112.6 / 93.6 / 155.1 (his version). The documents task of this repository: all 14 results done, pi was checking them when the
+  15 minutes were over.
 - **To do after the benchmarks:** (1) documentation: per-phase figures instead of the overall decode value in README and `docs/MIXED_SPLIT.md`, quiet mode's energy row by the J/tok rule, the known issue about restores (report 0172: 307 without an error), what daily use
   `c3df14-32` has, a checklist and release text for preview 2; (2) setup writes `STRATA_HIP_ADAPT_KERNEL_COPY` for 1+2 where the cards do not hold every expert, after a test with a larger model; (3) old branches on GitHub: only the Human User can delete them.
 - **The Human User's own live run with `c3df14-32` (2026-12-25, 30 minutes, his phase script; the task is not noted):** first / second 15 minutes, tok/s: thinking 108.5 / 104.4, tool calls 158.2 / 152.6, answering 98.3 / 96.0 (3,061 and 4,558 tokens).
