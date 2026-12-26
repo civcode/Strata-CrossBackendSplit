@@ -226,6 +226,8 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
 #include "strata/mixed_split/front_session.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/worker_process.hpp"
+#include "strata/mixed_split/prompt_plan.hpp"
+#include "strata/mixed_split/finite_check.hpp"
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -1924,6 +1926,7 @@ struct MixedSplitHost {
     const float* pf_rows[2] = {nullptr, nullptr};
     size_t pf_row_bytes = 0;             ///< one token's rows (STRATA_MIXED_ROWS_CHECK)
     strata::mixed_split::RowCheck pf_check;
+    strata::mixed_split::RowsSeen pf_seen[2];   ///< what each prompt row buffer holds (handoff 0191's check)
     void rows_read() {                   ///< the first stage has read the chunk's rows and nobody has written there since
         const int64_t pos = pf_check.pos, n = pf_check.n;
         uint64_t now = 0;
@@ -1979,6 +1982,7 @@ struct MixedSplitHost {
             if (!pf_start(tokens, n, pos0, b, err)) { err = "mixed split: the front stage: " + err; return nullptr; }
         }
         if (!timed(kTPrefill, [&] { return link->prefill_wait(b, err); })) { err = "mixed split: the front stage: " + err; return nullptr; }
+        pf_seen[b] = {pf_rows[b], pos0, n};
         pf_next = 1 - b;
         pf_used = b;   // (free again once the first stage has read it: the drafter's prompt rows may go there)
         bool ahead = next_n > 0 && pf_ahead();
@@ -2095,6 +2099,7 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
     float* rows_h = nullptr;                                   ///< slot 6
     float* prompt_rows_h = nullptr;                            ///< slot 8 (several host cards), else null
     int64_t prompt_rows_cap = 0;                               ///< its rows
+    strata::mixed_split::RowsSeen prompt_seen;                 ///< what slot 8 holds (handoff 0191's check)
     strata::mixed_split::DraftChainSlot* chain = nullptr;      ///< slot 7
     int64_t row_floats = 0;                                    ///< hc * n_embd
     int max_t = 0;
@@ -2150,6 +2155,7 @@ struct MixedSplitDrafter final : strata::core::MtpDrafter::Remote {
             src = 1 + b;
         }
         if (!copy_rows(R_rows, n, dst, err)) return false;
+        if (src == 3) prompt_seen = {dst, cell0, n};
         if (host->timed(MixedSplitHost::kTMtpPrefill, [&] { return host->link->mtp_prefill(src, n, cell0, prompt_len, next_tokens, err); })) return true;
         err = "mixed split: the front stage's drafter: " + err;
         return false;
@@ -15013,6 +15019,40 @@ int main(int argc, char** argv) {
         // #879: this request met a window whose head logits were not all finite (nonfinite_hit): it ends with
         // DONE ... nonfinite, emitting none of that window's tokens
         bool nf_hit = false;
+#if defined(STRATA_MIXED_SPLIT)
+        // MIXED SPLIT, handoff 0191: where the bad values are when the guard fires.  Host memory only, nothing before the event
+        auto nf_report = [&](const char* when) {
+            auto one = [&](const std::string& what, const void* data, size_t bytes, int64_t groups, const char* group) {
+                const strata::mixed_split::NonFinite f = strata::mixed_split::count_nonfinite(data, bytes);
+                char b[96] = "";
+                if (f.bad > 0 && groups > 0 && f.values >= (size_t) groups)
+                    std::snprintf(b, sizeof b, ", the first in %s %lld of %lld", group, (long long) (f.first / (f.values / (size_t) groups)), (long long) groups);
+                std::fprintf(stderr, "strata serve: finite check (%s): %s: %zu of %zu values not finite%s\n", when, what.c_str(), f.bad, f.values, b);
+            };
+            for (const ConvCheckpoint& c : checks)
+                for (size_t k = 0; k <= c.stage_parts.size(); ++k) {
+                    const ConvCheckpoint& p = k == 0 ? c : c.stage_parts[k - 1];
+                    const strata::core::SessionState& s = k == 0 || k > stages.size() ? ss : stages[k - 1]->ss;
+                    const std::string at = "checkpoint at " + std::to_string(c.ids.size()) + (c.pinned ? " (pinned)" : "") + ", local stage " + std::to_string(k);
+                    one(at + ", GDN state", p.gdn.data(), p.gdn.size(), s.gdn_alloc, "its GDN layer");
+                    if (!p.ple.empty()) one(at + ", PLE history", p.ple.data(), p.ple.size(), 0, "");
+                    one(at + ", QSA tails", p.tails.data(), p.tails.size(), s.qsa_alloc, "its QSA layer");
+                    one(at + ", QSA dead rows", p.dead.data(), p.dead.size(), s.qsa_alloc, "its QSA layer");
+                }
+            if (mixed_host.on() && mixed_host.pf_row_bytes > 0) {
+                auto rows = [&](const char* what, const strata::mixed_split::RowsSeen& r) {
+                    if (r.rows == nullptr || r.n <= 0) return;
+                    one(std::string(what) + ", tokens " + std::to_string(r.pos) + " +" + std::to_string(r.n), r.rows, (size_t) r.n * mixed_host.pf_row_bytes, r.n, "row");
+                };
+                rows("rows from the front stage, buffer 0", mixed_host.pf_seen[0]);
+                rows("rows from the front stage, buffer 1", mixed_host.pf_seen[1]);
+                rows("final rows for the drafter", mixed_drafter.prompt_seen);
+            }
+            std::fflush(stderr);
+        };
+        // STRATA_MIXED_NF_CHECK=N: the same once after the Nth prompt, to see that a healthy state shows none
+        int nf_check_in = [] { const char* v = std::getenv("STRATA_MIXED_NF_CHECK"); return v != nullptr ? std::atoi(v) : 0; }();
+#endif
         auto nonfinite_hit = [&](const strata::core::Verifier& v, const char* what) -> bool {
             const int row = v.nonfinite_row();
             if (row < 0) return false;
@@ -15023,6 +15063,9 @@ int main(int argc, char** argv) {
             nf_hit = true;
             nan_flush = true;
             if (std::strcmp(what, "prompt") == 0) nf_prompt_windows = true;
+#if defined(STRATA_MIXED_SPLIT)
+            nf_report("event");
+#endif
             return true;
         };
         auto imgs_below = [&](const std::vector<ImgKey>& all, int64_t L) {
@@ -20952,6 +20995,19 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "strata batch: CPU share for this read: %s (%d slot(s) decoding)\n", busy > 0 ? "off" : "on", busy);
                 }
             };
+#if defined(STRATA_MIXED_SPLIT)
+            // MIXED SPLIT, STRATA_MIXED_PF_PLAN=R (handoff 0190, off by default): a segment of at most one chunk is read in smaller ones
+            // when vanilla's rule finds that faster with the front stage counted as a stage.  Longer segments read as before, and
+            // --prefill-pipe is another option (with it set, this one is off).  0: read as before
+            const double front_plan_r = mixed_host.on() && o.batch <= 0 && !(strata::prefill::Prefill::pipe_setting() > 0.0)
+                                            ? strata::mixed_split::prompt_plan_ratio(std::getenv("STRATA_MIXED_PF_PLAN")) : 0.0;
+            auto front_plan = [&](int64_t tokens, int64_t cap) -> int64_t {
+                if (front_plan_r <= 0.0 || tokens <= 0 || tokens > cap) return 0;
+                const int64_t c = strata::prefill::Prefill::pipeline_chunk(tokens, cap, (int) stages.size() + 2, front_plan_r);
+                return c < tokens ? c : 0;
+            };
+            int64_t front_plan_c = 0;   // one local stage: the chunk its buffers were lent for (the cut loop, before read_part)
+#endif
             auto read_part = [&](int64_t a0, int64_t b0, std::string& e) -> bool {
                 // --prefill-pipe on a layer split: the segment's chunk is planned ONCE, on its whole length (or taken
                 // from the read it goes on from: resume_plan), and every run of it reads in that chunk (force_chunk) -
@@ -20986,6 +21042,22 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+#if defined(STRATA_MIXED_SPLIT)
+                bool front_planned = false;
+                if (plan.chunk <= 0 && front_plan_r > 0.0) {
+                    const int64_t c = stages.empty() ? front_plan_c : front_plan(b0 - a0, sp.chunk());
+                    if (c > 0 && strata::mixed_split::layout_reads_in(b0 - a0, c, sp.chunk(), sp.tail_room(), strata::prefill::Prefill::stream_all_min_tokens())) {
+                        plan.chunk = c;
+                        plan.from = a0;
+                        plan.to = b0;
+                        // several local stages: no CPU share, as for a read vanilla's pipe chunked.  One: nothing else here asks the pool
+                        plan.chunked = !stages.empty();
+                        front_planned = true;
+                        std::fprintf(stderr, "strata serve: mixed split: %lld prompt tokens in %lld-token chunks (STRATA_MIXED_PF_PLAN %.0f)\n",
+                                     (long long) (b0 - a0), (long long) c, front_plan_r);
+                    }
+                }
+#endif
                 const bool planned = plan.chunk > 0;
                 const bool plan_single = planned && plan.single;
                 if (b0 - a0 > req_chunk_len) {
@@ -20993,6 +21065,9 @@ int main(int argc, char** argv) {
                     req_chunk = planned ? std::min(plan.chunk, b0 - a0) : std::min(sp.chunk(), b0 - a0);
                 }
                 seg_plan = plan;   // the checkpoints taken inside it keep it; cleared when the segment is done
+#if defined(STRATA_MIXED_SPLIT)
+                if (front_planned) seg_plan = {};   // (MIXED SPLIT: what goes on from a checkpoint inside is planned on its own length)
+#endif
                 struct SegPlanScope {
                     ConvCheckpoint::PromptPlan& p;
                     ~SegPlanScope() { p = {}; }
@@ -21757,7 +21832,14 @@ int main(int argc, char** argv) {
                 // another, and the loan decides which experts are read in place: bits)
                 const int64_t plan_lend = resume_plan.chunk > 0 && at == resume_plan_at && to == resume_plan_end
                                               ? resume_plan.lend : 0;
+#if defined(STRATA_MIXED_SPLIT)
+                // MIXED SPLIT, one local stage: the buffers are lent for the planned chunk, so a layout sized for the whole
+                // segment (with no room for chunks below the stream floor) is not in the way, and fewer slots are lent
+                front_plan_c = !win && plan_lend == 0 && stages.empty() ? front_plan(to - at, o.prefill_chunk) : 0;
+                if (!win && !lend(to - at, err, front_plan_c > 0 ? front_plan_c : plan_lend)) {
+#else
                 if (!win && !lend(to - at, err, plan_lend)) {
+#endif
                     std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
                     return 1;
                 }
@@ -21826,6 +21908,9 @@ int main(int argc, char** argv) {
             if (mtp_room_open && room_close("prompt done") != 0) return 1;
             if (head_restore() != 0) return 1;
             tr("prompt done (slots refilled)");
+#if defined(STRATA_MIXED_SPLIT)
+            if (nf_check_in > 0 && !cancelled && --nf_check_in == 0) nf_report("test, no event");
+#endif
             if (il_parts > 0)
                 std::fprintf(stderr, "strata batch: the prompt was read in %lld parts, the slots decoding %.0f ms between "
                                      "them\n", (long long) il_parts + 1, il_ms);
