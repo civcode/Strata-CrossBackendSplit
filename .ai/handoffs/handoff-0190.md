@@ -54,6 +54,7 @@ Only a segment of at most one chunk is planned.
 
 ## Reporting
 - Per setup the probe's table: seconds per size and variant with range, codes right, answers equal to today's, the chunks used, the choice. Smaller chunks change rounding, so an answer may differ; a wrong code that today's reading has right is a fault and comes first in the report.
+- **Power (the Human User, 2026-12-26: "if the results are close i would inspect power/engery. we are aiming at higher utilization so we want higher power draw"):** the tables give W and J for the same texts, by card, and W and J per 1,000 new tokens in the replays' longer reads. Where the times are within 3%, say what the power shows: more W at the same J means the cards wait less, more W with as much more J means extra work and not a faster read. The choice of the ratio stays the script's, by time.
 - The replays: "Prompts, average of all, tok/s" with the reading seconds, the reads by size, thinking and tool calls (they should not move), never one overall decode value. A difference within about 3% is undecided.
 - A recommendation per setup: on with which R, or off.
 - Compile fixes, prompt mismatches, failed requests, checkpoint errors, non-finite events, pauses, after-run checks.

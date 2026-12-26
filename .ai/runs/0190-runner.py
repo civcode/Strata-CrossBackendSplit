@@ -97,6 +97,43 @@ def series():
         if not ok: sys.exit(1)
     print('all done', flush=True)
 
+def watts(name, spans):
+    """[(seconds, joules, {card: joules}, {card: busy % x seconds})] of each span (from, to), the cards in use and the CPU package, from the run's system probe.
+    A sample covers the dt before its time; the cards' firmware averages over about a second, so a short span takes some of its neighbours' power."""
+    import system_probe as sp
+    (f,) = folder(name).glob('system-*.jsonl')
+    rows, vram = [r for r in sp.load(f)[1] if r.get('cpu_w') is not None and r.get('dt')], {}
+    for r in rows:
+        for g in r['gpu']: vram[g['name']] = max(vram.get(g['name'], 0), g.get('vram_mib') or 0)
+    out = []
+    for a, b in spans:
+        sec, j, busy = 0.0, {}, {}
+        for r in rows:
+            d = min(b, r['t']) - max(a, r['t'] - r['dt'])
+            if d <= 0: continue
+            sec += d; j['CPU'] = j.get('CPU', 0) + r['cpu_w'] * d
+            for g in r['gpu']:
+                if vram[g['name']] < sp.IN_USE_MIB: continue
+                j[g['name']] = j.get(g['name'], 0) + (g.get('w') or 0) * d
+                busy[g['name']] = busy.get(g['name'], 0) + (g.get('busy') or 0) * d
+        out.append((sec, sum(j.values()), j, busy))
+    return out
+
+def probe_power(name):
+    """One block = one ratio's requests of one round: the same texts and questions for every ratio."""
+    import statistics as S
+    rows = [r for r in json.loads(answers(name[6:]).read_text()) if r['round'] > 0]
+    if not all('t0' in r for r in rows): print('\npower: the probe did not note its times'); return
+    print('\n| power, median (range) of four blocks with the same texts | block, s | W, all | J | ' + 'W by card (busy %) |\n|---|---:|---:|---:|---|')
+    for q in probe['RATIOS']:
+        block = {}
+        for r in rows:
+            if r['ratio'] == q: block.setdefault(r['round'], []).append(r)
+        v = watts(name, [(min(r['t0'] for r in b), max(r['t1'] for r in b)) for b in block.values()])
+        cell = lambda x, d=0: f'{S.median(x):,.{d}f} ({min(x):,.{d}f}-{max(x):,.{d}f})'
+        cards = '; '.join(f"{c} {S.median([j[c] / s for s, _, j, _ in v]):.0f}" + (f" ({S.median([b[c] / s for s, _, _, b in v]):.0f}%)" if c != 'CPU' else '') for c in sorted(v[0][2]))
+        print(f"| {'as today' if q == 0 else f'ratio {q}'} | {cell([x[0] for x in v], 1)} | {cell([x[1] / x[0] for x in v])} | {cell([x[1] for x in v])} | {cards} |")
+
 def tables():
     import phase_tps, statistics as S
     log = lambda n: ''.join(p.read_text(errors='replace') for p in (folder(n) / f'run-state/{n}/engine.log', folder(n) / f'results/{n}-server.log') if p.is_file())
@@ -106,7 +143,8 @@ def tables():
             probe['show'](answers(setup))
             cut = sorted({(int(q), int(c)) for _, c, q in re.findall(r'mixed split: (\d+) prompt tokens in (\d+)-token chunks \(STRATA_MIXED_PF_PLAN (\d+)\)', log(f'probe-{setup}'))})
             print('chunks used:', '; '.join(f"ratio {q}: {', '.join(str(c) for r, c in cut if r == q)}" for q in sorted({q for q, _ in cut})) or 'none')
-    rows, reads = [], []
+            probe_power(f'probe-{setup}')
+    rows, reads, power = [], [], []
     for name in PLAN[3:]:
         q = folder(name) / f'results/{name}/replay'
         if not done(name) or not (q / 'requests.jsonl').is_file(): continue
@@ -119,12 +157,18 @@ def tables():
         rows.append([name, f"{n / ms * 1000:,.0f}", f'{ms / 1000:.1f}', f'{n:,}', ph('thinking'), ph('writing tool calls'), len(re.findall('STRATA_MIXED_PF_PLAN', t)),
                      sum(x.get('prompt_matches') is False for x in r), f'{len(pause)} / {sum(pause) / 1000:.1f} s', len(re.findall('(?i)non-finite|window never finished|link error', t))])
         band = lambda a, b: [x['prompt_ms'] / 1000 for x in r if a <= (x['prompt_n'] or 0) < b]
+        long = [x for x in r if (x['prompt_n'] or 0) >= 1000 and x.get('t_start')]
+        v = watts(name, [(x['t_start'], x['t_start'] + x['prompt_ms'] / 1000) for x in long])
+        s, k = sum(x[0] for x in v), sum(x['prompt_n'] for x in long)
+        if s: power.append([name, len(v), f'{s:.1f}', f'{sum(x[1] for x in v) / s:.0f}', f'{sum(x[1] for x in v) / k * 1000:.0f}',
+                            '; '.join(f'{c} {sum(x[2].get(c, 0) for x in v) / s:.0f}' + (f' ({sum(x[3].get(c, 0) for x in v) / s:.0f}%)' if c != 'CPU' else '') for c in sorted(v[0][2]))])
         reads.append([name, *(f'{len(v)}: {sum(v):.1f} s, median {S.median(v):.2f}' if v else '-' for v in (band(0, 1000), band(1000, 4000), band(4000, 10 ** 9)))])
     table = lambda head, body: print('\n| ' + ' | '.join(head) + ' |\n|---|' + '---:|' * (len(head) - 1) + ''.join('\n| ' + ' | '.join(map(str, b)) + ' |' for b in body))
     if rows:
         print('\n## Replays of the first live C++ session')
         table(['run', 'Prompts, average of all, tok/s', 'reading, s', 'new tokens', 'thinking, tok/s', 'tool calls, tok/s', 'planned reads', 'prompt mismatches', 'pauses', 'errors in the log'], rows)
         table(['reads by new tokens', 'under 1,000', '1,000 to 4,000', '4,000 and more'], reads)
+        table(['power while reading 1,000 new tokens and more', 'reads', 's', 'W, all', 'J per 1,000 new tokens', 'W by card (busy %)'], power)
 
 if __name__ == '__main__':
     a = sys.argv[1:]
