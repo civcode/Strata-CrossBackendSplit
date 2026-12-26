@@ -3,7 +3,7 @@
 ones.  Writes configs/, plan.txt (MODE NAME, in order) and prints what each run changes; exit 3 where a source is not the tested configuration.
 
     0189-configs.py HIP CUDA         the two new strata binaries (out/handoff-0189/...)"""
-import copy, json, sys
+import copy, json, os, re, subprocess, sys
 from pathlib import Path
 R = Path(__file__).resolve().parents[2]
 O = R / 'out/handoff-0189'
@@ -40,7 +40,10 @@ def host(a, key):
 def wrong(setup, c):
     a, e, bad = c['args'], c['env'], []
     value = lambda k: None if host(a, k) is None else a[host(a, k) + 1]
-    want = {'HSA_ENABLE_SDMA': '0', 'STRATA_MIXED_FRONT_DRAFTER': '1'}
+    want = {'HSA_ENABLE_SDMA': '0'}
+    # the drafter on the 4070: with one AMD card STRATA_MTP_STAGE0=1 says the same (front_drafter_wanted in generate.cpp); report 0174's 1+1 has it, setup writes the other (report 0175)
+    if e.get('STRATA_MIXED_FRONT_DRAFTER') != '1' and not (setup == '11-32' and 'STRATA_MIXED_FRONT_DRAFTER' not in e and e.get('STRATA_MTP_STAGE0') == '1'):
+        bad.append(f"the drafter is not on the 4070: STRATA_MIXED_FRONT_DRAFTER={e.get('STRATA_MIXED_FRONT_DRAFTER')}, STRATA_MTP_STAGE0={e.get('STRATA_MTP_STAGE0')}")
     want |= {'STRATA_MIXED_C3': '1', 'STRATA_MIXED_CHAIN_GATE': '1', 'STRATA_MIXED_FRONT_PRIO': '1'} if setup == '12' else {'STRATA_MIXED_RES_PATCH': '1', 'STRATA_HIP_ADAPT_KERNEL_COPY': '1'}
     bad += [f'{k}={e.get(k)}' for k, v in want.items() if e.get(k) != v]
     bad += [f'{k} {value(k)}' for k, v in {'--max-context': '262144', '--pipeline-windows': '2' if setup == '12' else '0'}.items() if value(k) != v]
@@ -49,6 +52,13 @@ def wrong(setup, c):
     if host(a, '--prompt-cache-spread') is not None: bad.append('--prompt-cache-spread is there already')
     if c['drafting'] != 'mtp': bad.append(f"drafting {c['drafting']}")
     return bad
+
+def libraries(exe, dirs):
+    """{library: file} as the loader finds them for this engine with the configuration's lib_dirs (as serve/server.py sets them), without the engine's own"""
+    env = {**os.environ, 'LD_LIBRARY_PATH': ':'.join([d for d in dirs if Path(d).is_dir()] + ([os.environ['LD_LIBRARY_PATH']] if os.environ.get('LD_LIBRARY_PATH') else []))}
+    text = subprocess.run(['ldd', str(exe)], env=env, capture_output=True, text=True).stdout
+    found = {n: f for n, f in re.findall(r'^\s*(\S+) => (not found|\S+)', text, re.M)}
+    return {n: f if f == 'not found' else os.path.realpath(f) for n, f in found.items() if not f.startswith(str(exe.parent))}
 
 if __name__ == '__main__':
     if len(sys.argv) != 3: raise SystemExit(__doc__)
@@ -62,6 +72,13 @@ if __name__ == '__main__':
         if bad := wrong(setup, c):
             print(f'{setup} is not the tested configuration:', ', '.join(bad)); sys.exit(3)
         print(f'{setup}: from {src.relative_to(R)}, --prefill', c['args'][host(c['args'], '--prefill') + 1], '--mtp-window', c['args'][host(c['args'], '--mtp-window') + 1] if host(c['args'], '--mtp-window') is not None else 'not given')
+    # old and new engines have to run on the same GPU libraries (the new HIP build has a search path of its own)
+    dirs = json.loads(SRC['12'].read_text()).get('lib_dirs') or []
+    for i, card in enumerate(('HIP', 'CUDA')):
+        a, b = (libraries(exe[k][i], dirs) for k in ('old', 'new'))
+        diff = {n: (a.get(n), b.get(n)) for n in sorted(set(a) | set(b)) if a.get(n) != b.get(n) or a.get(n) == 'not found'}
+        print(f'{card} engines: {len(b)} libraries,', 'the same files' if not diff else 'NOT THE SAME: ' + '; '.join(f'{n}: old {x}, new {y}' for n, (x, y) in diff.items()))
+        if diff: sys.exit(3)
     for mode, name, setup, which, env, opts in PLAN:
         c = copy.deepcopy(json.loads(SRC[setup].read_text()))
         a, e = c['args'], c['env']

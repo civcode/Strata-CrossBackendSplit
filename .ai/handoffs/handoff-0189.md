@@ -37,6 +37,10 @@ Build both engines from branch `fable/front-parts-sync`, and check and measure s
 1. **The CPU checks here:** `cmake -S mixed_split -B out/handoff-0189/ms -DCMAKE_BUILD_TYPE=Release`, build, `ctest`; `python3 -m pytest mixed_split/tests` (167); `python3 mixed_split/tools/check_off_is_vanilla.py`.
 2. **Build both engines** into `out/handoff-0189/hip` and `out/handoff-0189/cuda` with the options of `docs/MIXED_SPLIT.md`, the same ones as in the `CMakeCache.txt` files of the old engines; name any difference. A compile error in the changed lines may be fixed if the fix does not change what the code does; name it in the report. Anything else: stop and report.
 3. `python3 .ai/runs/0189-configs.py out/handoff-0189/hip/strata out/handoff-0189/cuda/strata` writes the configurations and `plan.txt` (24 runs) and prints them. Exit 3: stop and report.
+   - **Second start (2026-12-26).** The first one stopped here before any GPU run: the script asked for `STRATA_MIXED_FRONT_DRAFTER=1` in report 0174's 1+1 file, which has `STRATA_MTP_STAGE0=1` instead. With one AMD card both put the drafter on the 4070 (report 0175 lists the difference). The file was right, the check was wrong;
+     it accepts both now. The runs use the tested file as it is.
+   - **Tasks 1 and 2 are done and stay valid:** the engine source did not change since. Do not build again.
+   - The script also compares which library files the old and the new engines load, because the new HIP build has a search path of its own (`CMAKE_BUILD_RPATH`). If they differ, it stops with exit 3 and names them.
 4. **The runs,** detached in a transient user service with the user's `PATH`: `python3 .ai/runs/0189-runner.py series`. The service must not be stopped with `systemctl stop`; `touch out/handoff-0189/stop` ends the series after the current run. In this order:
    - **e** (4 starts of `11-32`, `0189-borrow.py`): conversation A, conversation X, then a request that begins with A up to a checkpoint that is not its last; the same request on a fresh server. Old and new engines.
    - **b** (`12` with `--prompt-cache-spread`, traced): one replay; the front stage's parts beside the host's list.

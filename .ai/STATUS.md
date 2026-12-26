@@ -1,6 +1,6 @@
 # Status
 
-Turn holder: **the Coding Agent, handoff 0189** (Tier 2, on branch `fable/front-parts-sync`; the Human User's word, 2026-12-26: before handoff 0188). After its report: Chat AI.
+Turn holder: **the Coding Agent, handoff 0189** (Tier 2, on branch `fable/front-parts-sync`; the Human User's word, 2026-12-26: before handoff 0188). First start: both engines built, stopped before any GPU run by a wrong check in `0189-configs.py` (Chat AI's), corrected. After its report: Chat AI.
 
 **Handoff 0188 stays on hold** (the Human User, 2026-12-26). It would be: a fresh installation, the quick benchmark up to 256K, the recordings of the new documents and web tasks, and three rounds of four agent tasks on five setups. Then the documentation once, the preview candidate, `main` and the tag on his word.
 
