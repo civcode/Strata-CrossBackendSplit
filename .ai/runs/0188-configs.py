@@ -61,7 +61,7 @@ def make(name, src):
 def wrong(name, c):
     o, e, (args, env, keys) = options(c['args']), c['env'], WANT[name]
     bad = [f'{k}: {o.get(k)}, agreed {v}' for k, v in args.items() if o.get(k) != v]
-    bad += [f'{k}: {e.get(k)}, agreed {v}' for k, v in {**env, 'HSA_ENABLE_SDMA': '0'}.items() if e.get(k) != v]
+    bad += [f'{k}: {e.get(k)}, agreed {v}' for k, v in {**env, 'HSA_ENABLE_SDMA': '0', 'STRATA_MIXED_PF_PLAN': None}.items() if e.get(k) != v]
     bad += [f'{k}: {c.get(k)}, agreed {v}' for k, v in {**keys, 'drafting': 'mtp'}.items() if c.get(k) != v]
     if (c.get('parallel') or 1) != 1: bad.append(f"parallel: {c['parallel']}")
     return bad

@@ -4,12 +4,12 @@
 1
 
 ## Objective
-The figures for the publication: a fresh installation, the quick benchmark with prompts up to 256K, and three rounds of the four agent tasks, on five setups. 1+2 is `c3df14-32`, as setup writes it. Agreed with the Human User on 2026-12-25.
+The figures for the publication: a fresh installation, the quick benchmark with prompts up to 256K, and three rounds of the four agent tasks, on five setups. 1+2 is `c3df14-32`, as setup writes it. Agreed with the Human User on 2026-12-25; on the engines with reports 0189 to 0191 since 2026-12-26.
 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- **The installation comes first:** if it has a fault, the benchmarks would measure a version that is not published. Engine and server are unchanged since report 0176's build. New is setup's `"layer_split": "32"` for the tested 1+2, tested without GPUs only.
+- **The installation comes first:** if it has a fault, the benchmarks would measure a version that is not published. New since report 0176's build: report 0189's cheaper checkpoints and the second try for the shared expert memory after a failed start; an option to read prompts in smaller pieces (`STRATA_MIXED_PF_PLAN`, report 0190), **off, and it stays off in every run here** (`0188-configs.py` checks it); a check that speaks up only after non-finite logits (report 0191); and setup's `"layer_split": "32"` for the tested 1+2, tested without GPUs only. Figures of earlier reports come from the engines before these changes.
 - **The five setups** (`0188-configs.py` makes them from what setup writes in the clone, prints every option and exits with 3 if one is not as agreed):
 
   | Name | Setup | From |
@@ -53,10 +53,11 @@ Installation 15 minutes (the build not counted), quick benchmarks 90, the two re
 - **The new documents task:** did pi read all 18 files to their end, was it still working when it was stopped, how far did it come? Its context (median, largest), new tokens and drafts accepted beside report 0186's. How many of the 72 contradictions in `key.md` it names, if `contradictions.md` is finished.
 - **The new web task:** was pi still working when it was stopped, which of the 18 steps did it reach, and does `index.html` exist with its catalogue? Its context, new tokens, drafts accepted and the share of thinking in the tokens beside report 0187's web session. If it wrote `audit-output.json`:
   what `python3 .ai/runs/pi-web/evaluation/evaluate.py FILE` prints.
+- **Both new recordings through `python3 .ai/runs/what-changed.py FILE`** (it prints no text): how many requests go on where the last one ended, and the median read again. An extension of pi can put a changing note into the last tool result, and then most requests read thousands of tokens again (found in the Human User's own sessions, 2026-12-26; his setting is changed, and the `pi-agent` copy takes it over). If the median is above 100 tokens, say so before round 1.
 - **The tables of `0188-compare.py`.** Thinking, tool calls and answering are never put together into one speed. The quick benchmark's decode figures carry the note that they come from very short answers.
 - In a few sentences per task: each setup against the 4070 alone, and whether the rounds agree.
 - **1+2 against its live sessions:** are thinking, tool calls and reading within 5%? This is the first check of the replay method on documents, Python and web.
 - Expert slots held of slots needed and VRAM free per card, per setup, from one start; the K/V window the log names for `nv` and `r9700`.
 - J/tok with its footnote; sound (median, L90, loudest), power, fans, temperatures. The distance of the sound level meter, if the Human User gives it.
-- Prompt mismatches, failed requests, pauses, non-finite events, window failures, link errors, MemAvailable, after-run checks, skipped runs.
+- Prompt mismatches, failed requests, pauses, non-finite events (with the "finite check" lines that follow one), window failures, link errors, MemAvailable, after-run checks, skipped runs.
 - Numbers only; recordings stay in `out/`. No home paths, host or user names.
