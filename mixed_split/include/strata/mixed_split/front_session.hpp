@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <list>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -93,6 +94,36 @@ inline std::vector<ImageKey> images_below(const std::vector<K>& imgs, int64_t n)
         if (im.start < n) v.push_back(ImageKey{im.start, im.hash});
     return v;
 }
+
+/// The host's side of the list a Snapshot carries (FrontStage::snapshot): the token counts of the checkpoints it holds, and of
+/// those whose front part is saved while the host has not stored them yet.  With several host cards the first card's thread
+/// asks for the front part of a prompt checkpoint while the last card's thread still stores, and evicts, earlier ones: the
+/// list is kept here under a lock of its own (the host's checkpoints are not that thread's to read), and a checkpoint on its
+/// way through the cards stays on it, else the front stage would let its part go before the host holds it.
+class HostCheckpoints {
+public:
+    /// The checkpoints the host holds now, called by the thread that changes them.  `upto`: the front parts asked for up to
+    /// that many tokens are settled (stored, or skipped); -1: all of them (a new prompt, nothing on its way).
+    void hold(std::vector<int64_t> lens, int64_t upto = -1) {
+        std::lock_guard<std::mutex> lk(mu_);
+        held_ = std::move(lens);
+        if (upto < 0) asked_.clear();
+        else asked_.erase(std::remove_if(asked_.begin(), asked_.end(), [&](int64_t n) { return n <= upto; }), asked_.end());
+    }
+    /// The list for a Snapshot at `n` tokens: ascending, `n` among them.
+    std::vector<int64_t> ask(int64_t n) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (std::find(asked_.begin(), asked_.end(), n) == asked_.end()) asked_.push_back(n);
+        std::vector<int64_t> v = held_;
+        v.insert(v.end(), asked_.begin(), asked_.end());
+        std::sort(v.begin(), v.end());
+        v.erase(std::unique(v.begin(), v.end()), v.end());
+        return v;
+    }
+private:
+    std::mutex mu_;
+    std::vector<int64_t> held_, asked_;
+};
 
 template <class Part, class Image>
 class FrontSessionBook {
@@ -239,6 +270,17 @@ public:
             return on_live_chain(e) && std::find(lens, lens + count, e.n) == lens + count;
         });
         return before - parts_.size();
+    }
+    /// The parts on the live session's chain (STRATA_SPLIT_TIMING), and the first of the host's `lens` without one here
+    /// (-1: none): a restore of that checkpoint would end the engine, so it is said when it is found.
+    size_t live_parts() const {
+        return (size_t) std::count_if(parts_.begin(), parts_.end(), [&](const Entry<Part>& e) { return on_live_chain(e); });
+    }
+    int64_t first_missing(const int64_t* lens, size_t count) const {
+        for (size_t i = 0; i < count; ++i)
+            if (std::none_of(parts_.begin(), parts_.end(), [&](const Entry<Part>& e) { return e.n == lens[i] && on_live_chain(e); }))
+                return lens[i];
+        return -1;
     }
 
     // ---- parked copies (vanilla's conversation cache): put when the host parks, taken when it restores

@@ -656,6 +656,89 @@ void test_session_retention() {
         }
 }
 
+// Several host cards: the first card asks for the front part of a prompt checkpoint while the last one has yet to store the
+// checkpoints before it (it runs `lag` checkpoints behind) and evicts on its own thread.  The list each Snapshot carries
+// (HostCheckpoints) must still name every checkpoint the host ends up holding.  `naive`: the list a host would send that
+// reads only what it has stored.  Returns the number of checkpoints stored without a front part.
+int pipelined_retention(int lag, bool naive) {
+    struct Part {};
+    FrontSessionBook<Part, Part> book(32, 1);
+    HostCheckpoints list;
+    std::vector<int64_t> checks, on_the_way;
+    std::string err;
+    int bad = 0;
+    int64_t pos = 0;
+    list.hold(checks);
+    auto store = [&]() {                                        // the last card: checkpoint_at for the oldest one on its way
+        const int64_t n = on_the_way.front();
+        on_the_way.erase(on_the_way.begin());
+        checks.push_back(n);
+        if (checks.size() > 6) checks.erase(checks.begin() + 1);
+        list.hold(checks, n);
+        bad += book.first_missing(checks.data(), checks.size()) >= 0;
+    };
+    for (int k = 0; k < 40; ++k) {
+        const std::vector<int32_t> add(100, k);
+        if (!book.on_prefill(add.data(), 100, pos, err)) return -1;
+        pos += 100;
+        book.put_part(book.key_at(pos), pos, Part{});           // the first card at this checkpoint
+        std::vector<int64_t> keep = checks;
+        keep.push_back(pos);
+        if (!naive) keep = list.ask(pos);
+        book.keep_parts(keep.data(), keep.size());
+        on_the_way.push_back(pos);
+        if ((int) on_the_way.size() > lag) store();
+    }
+    while (!on_the_way.empty()) store();
+    if (!naive && book.live_parts() > checks.size() + (size_t) lag + 1) return -2;
+    return bad;
+}
+
+void test_host_checkpoints() {
+    HostCheckpoints l;
+    CHECK(l.ask(10) == std::vector<int64_t>({10}));
+    l.hold({4, 10}, 10);
+    CHECK(l.ask(30) == std::vector<int64_t>({4, 10, 30}));
+    CHECK(l.ask(20) == std::vector<int64_t>({4, 10, 20, 30}));
+    l.hold({4, 20}, 20);                                        // 10 evicted, 20 stored, 30 still on its way
+    CHECK(l.ask(40) == std::vector<int64_t>({4, 20, 30, 40}));
+    l.hold({4});                                                // a new prompt: nothing on its way
+    CHECK(l.ask(8) == std::vector<int64_t>({4, 8}));
+    CHECK(pipelined_retention(0, false) == 0);
+    CHECK(pipelined_retention(1, false) == 0);
+    CHECK(pipelined_retention(3, false) == 0);
+    CHECK(pipelined_retention(1, true) > 0);                    // (what the list of stored checkpoints alone would lose)
+    // two threads, as the cards' are: one asks, one stores
+    HostCheckpoints two;
+    std::atomic<int64_t> asked{0};
+    std::atomic<bool> bad{false};
+    std::thread last([&] {
+        for (int64_t n = 1; n <= 20000; ++n) {
+            while (asked.load() < n) std::this_thread::yield();
+            two.hold({n - 1, n}, n);
+        }
+    });
+    for (int64_t n = 1; n <= 20000; ++n) {
+        const std::vector<int64_t> v = two.ask(n);
+        if (v.empty() || v.back() != n) bad = true;
+        asked.store(n);
+    }
+    last.join();
+    CHECK(!bad);
+}
+
+// The prompt chunks whose rows the drafter never reads: its own pass skips a group of cells that ends at or below
+// first_needed() = prompt - window - 64 (MtpDrafter::prefill, Prefill::draft_kv).
+void test_draft_rows_unread() {
+    int sent = 0;
+    for (int64_t c = 0; c < 131072; c += 8192) sent += !draft_rows_unread(c, 8192, 131072, 16384);
+    CHECK(sent == 3);                                           // 16 chunks of a 128K prompt, --mtp-window 16384
+    CHECK(draft_rows_unread(0, 100, 100 + 500 + 64, 500));      // ends right where the window begins
+    CHECK(!draft_rows_unread(0, 101, 100 + 500 + 64, 500));     // one cell inside
+    CHECK(!draft_rows_unread(0, 100, 1000000, 0));              // no window: every cell is read
+    CHECK(!draft_rows_unread(0, 100, 0, 500));                  // no prompt length: send it
+}
+
 // The list across the link: a Snapshot carries the host's chain, the front stage saves its part and lets the parts of
 // that chain the host no longer holds go; a part of another conversation stays; a list on another operation is refused.
 void test_snapshot_keep_link() {
@@ -1381,15 +1464,16 @@ void test_drafter_link() {
         bool loaded = false;
         int max_t = 0;
         std::string why;
-        CHECK(send_drafter_status(t.worker, true, 8, "", err));
-        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && loaded && max_t == 8);
-        CHECK(send_drafter_status(t.worker, false, 0, "short of VRAM", err));
-        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, why, err) && !loaded && why == "short of VRAM");
+        int64_t window = -1;
+        CHECK(send_drafter_status(t.worker, true, 8, 16384, "", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, window, why, err) && loaded && max_t == 8 && window == 16384 && why.empty());
+        CHECK(send_drafter_status(t.worker, false, 0, 0, "short of VRAM", err));
+        CHECK(recv_drafter_status(t.host, 1000, loaded, max_t, window, why, err) && !loaded && window == 0 && why == "short of VRAM");
         Frame f;   // anything else first is refused
         f.op = Op::Reply;
         CHECK(send_frame(t.worker, f, -1, 1000, err));
-        CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, why, err));
-        CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, why, err));   // nothing sent: a timeout
+        CHECK(!recv_drafter_status(t.host, 1000, loaded, max_t, window, why, err));
+        CHECK(!recv_drafter_status(t.host, 50, loaded, max_t, window, why, err));   // nothing sent: a timeout
     }
     bool cleared = false;   // the floor: fresh after an unpark, from 0 on a new sequence, kept otherwise
     CHECK(drafter_floor_after(SessionOp::Unpark, 900, 0, cleared) == 900 && cleared);
@@ -1418,6 +1502,8 @@ int main(int argc, char** argv) {
     test_session_drop();
     test_prefix_keys();
     test_session_retention();
+    test_host_checkpoints();
+    test_draft_rows_unread();
     test_snapshot_keep_link();
     test_drop_beside_chunk();
     test_session_steer();
