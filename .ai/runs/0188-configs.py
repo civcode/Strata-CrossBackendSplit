@@ -49,11 +49,12 @@ def make(name, src):
     if name == '11-16':
         i = a.index('--front-exe')
         a[i:i] = ['--vram-reserve-mib', '16950']                     # 700 (the engine's default) + 16,250
+        c['env'].pop('STRATA_MIXED_PF_PLAN', None)                   # setup writes it for a 32 GB card, not for a 16 GB one
     if name == 'r9700':
         a = c['args'] = without_front(a)
         a[a.index('--prefill') + 1] = 'auto'                         # auto:16384 is for reading beside a 4070
         a += ['--kv-resident', '32768']
-        c['env'].pop('STRATA_MIXED_FRONT_DRAFTER')
+        c['env'].pop('STRATA_MIXED_FRONT_DRAFTER'); c['env'].pop('STRATA_MIXED_PF_PLAN', None)
     if name == 'nv':
         c['env'].pop('STRATA_MIXED_CKPT_AHEAD', None)
     return c
@@ -61,7 +62,7 @@ def make(name, src):
 def wrong(name, c):
     o, e, (args, env, keys) = options(c['args']), c['env'], WANT[name]
     bad = [f'{k}: {o.get(k)}, agreed {v}' for k, v in args.items() if o.get(k) != v]
-    bad += [f'{k}: {e.get(k)}, agreed {v}' for k, v in {**env, 'HSA_ENABLE_SDMA': '0', 'STRATA_MIXED_PF_PLAN': None}.items() if e.get(k) != v]
+    bad += [f'{k}: {e.get(k)}, agreed {v}' for k, v in {**env, 'HSA_ENABLE_SDMA': '0', 'STRATA_MIXED_PF_PLAN': '700' if name in ('11-32', '12') else None}.items() if e.get(k) != v]
     bad += [f'{k}: {c.get(k)}, agreed {v}' for k, v in {**keys, 'drafting': 'mtp'}.items() if c.get(k) != v]
     if (c.get('parallel') or 1) != 1: bad.append(f"parallel: {c['parallel']}")
     return bad

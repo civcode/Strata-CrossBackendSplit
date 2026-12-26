@@ -38,6 +38,7 @@ def production_cfg():
 
 PIPELINED_ENV = {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
                  "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}
+PLAN = "STRATA_MIXED_PF_PLAN"          # only on the tested cards
 
 
 def draft(cfg):
@@ -284,6 +285,30 @@ class Config(Base):
         self.assertNotIn("STRATA_HIP_ADAPT_KERNEL_COPY", two["env"])
         self.assertNotIn("STRATA_MIXED_RES_PATCH", two["env"])
 
+    def test_prompts_in_smaller_chunks_only_on_the_tested_cards(self):   # report 0190
+        def env(cards, gb, own=None, model=None, windows=None):
+            self.pick(display=False, **({"gpus": "0"} if cards == 0 else {}))
+            setup.MIXED_HOST_GB = gb
+            cfg = {**generated(cards), "env": dict(own or {})}
+            if model: cfg["model_name"] = model
+            if windows: cfg["args"] += ["--pipeline-windows", windows]
+            setup.mixed_split_config(cfg)
+            return cfg["env"].get(PLAN)
+        self.assertEqual(env([0, 1], 64.0), "700")                     # 1+2
+        self.assertEqual(env(0, 32.0), "700")                          # 1+1, 32 GB
+        self.assertIsNone(env(0, 16.0))                                # slower there
+        self.assertIsNone(env(0, 24.0))                                # not tested
+        self.assertIsNone(env([0, 1], 64.0, windows="0"))              # quiet mode: not tested
+        self.assertIsNone(env([0, 1], 64.0, model="qwen3.8-flash-next-q4_k_xl"))
+        self.assertEqual(env([0, 1], 64.0, own={PLAN: "0"}), "0")      # a person's own value stays
+        self.assertEqual(env(0, 16.0, own={PLAN: "300"}), "300")
+        self.assertIsNone(env(0, 16.0, own={PLAN: "700"}))             # setup's value from a larger card goes
+        setup.MIXED_CHOICE = None                                      # a run that did not ask adds nothing
+        cfg = {**generated([0, 1]), "env": {}}
+        cfg["args"] = cfg["args"] + ["--pipeline-windows", "2", "--front-exe", "/f/strata", "--front-layers", "14"]
+        setup.mixed_split_config(cfg)
+        self.assertNotIn(PLAN, cfg["env"])
+
     def test_the_tested_settings_of_1_plus_2(self):                   # report 0174's 12
         self.pick(display=False)
         cfg = generated([0, 1])
@@ -293,7 +318,7 @@ class Config(Base):
         self.assertEqual(setup.front_options(cfg["args"])["args"], ["--vram-reserve-mib", "300", "--expert-cache", "7168"])
         self.assertEqual(setup.front_options(cfg["args"])["layers"], "14")
         self.assertEqual(setup.flag_value(cfg["args"], "--expert-cache"), "auto")   # the AMD cards'
-        self.assertEqual(cfg["env"], PIPELINED_ENV)
+        self.assertEqual(cfg["env"], {**PIPELINED_ENV, PLAN: "700"})
         self.assertEqual(cfg["args"].count("--mmap-experts"), 1)       # the cards hold every expert: no 41 GB copy in RAM
         self.assertNotIn("--kv-resident", cfg["args"])                 # and the whole context's K/V (report 0176)
         own = {**generated([0, 1]), "user_args": ["--kv-resident", "32768"]}

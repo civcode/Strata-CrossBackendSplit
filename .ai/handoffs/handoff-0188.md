@@ -1,5 +1,7 @@
 # Handoff 0188
 
+**ON HOLD (the Human User, 2026-12-26). Do not start it without his word.**
+
 ## Tier
 1
 
@@ -9,7 +11,7 @@ The figures for the publication: a fresh installation, the quick benchmark with 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- **The installation comes first:** if it has a fault, the benchmarks would measure a version that is not published. New since report 0176's build: report 0189's cheaper checkpoints and the second try for the shared expert memory after a failed start; an option to read prompts in smaller pieces (`STRATA_MIXED_PF_PLAN`, report 0190), **off, and it stays off in every run here** (`0188-configs.py` checks it); a check that speaks up only after non-finite logits (report 0191); and setup's `"layer_split": "32"` for the tested 1+2, tested without GPUs only. Figures of earlier reports come from the engines before these changes.
+- **The installation comes first:** if it has a fault, the benchmarks would measure a version that is not published. New since report 0176's build: report 0189's cheaper checkpoints and the second try for the shared expert memory after a failed start; prompts read in smaller pieces (`STRATA_MIXED_PF_PLAN=700`, report 0190), **which setup now writes for 1+2 and for 1+1 with 32 GB** (the Human User, 2026-12-26), so `12` and `11-32` run with it and `11-16`, `r9700` and `nv` without (`0188-configs.py` checks it); a check that speaks up only after non-finite logits (report 0191); and setup's `"layer_split": "32"` for the tested 1+2, tested without GPUs only. Figures of earlier reports come from the engines before these changes.
 - **The five setups** (`0188-configs.py` makes them from what setup writes in the clone, prints every option and exits with 3 if one is not as agreed):
 
   | Name | Setup | From |
@@ -27,7 +29,7 @@ The figures for the publication: a fresh installation, the quick benchmark with 
 - **Fixed plan:** no cool-downs, no run added or repeated because of a result.
 
 ## Tasks
-1. **Before:** `python3 -m pytest mixed_split/tests` (167); `python3 .ai/runs/0188-runner.py plan` lists 5 quick benchmarks and 60 replays. No other Strata server is running, and no other program has memory on the three cards beyond the desktop. Start the sound level
+1. **Before:** `python3 -m pytest mixed_split/tests` (168); `python3 .ai/runs/0188-runner.py plan` lists 5 quick benchmarks and 60 replays. No other Strata server is running, and no other program has memory on the three cards beyond the desktop. Start the sound level
    meter's service as in report 0181; `slm read` gives a level.
 2. **A fresh clone** at this handoff's commit in `out/handoff-0188/clone/`; there `python3 -m pytest mixed_split/tests` and `check_off_is_vanilla.py`.
 3. **Setup in the clone,** as in handoff 0175 (task 2: the same options, environment and limits on `Strata-data`): first with every AMD card, move the config to `out/handoff-0188/setup/s12.json`; then with `--gpu 0`, copy it to `out/handoff-0188/setup/s11.json`.
@@ -59,5 +61,7 @@ Installation 15 minutes (the build not counted), quick benchmarks 90, the two re
 - **1+2 against its live sessions:** are thinking, tool calls and reading within 5%? This is the first check of the replay method on documents, Python and web.
 - Expert slots held of slots needed and VRAM free per card, per setup, from one start; the K/V window the log names for `nv` and `r9700`.
 - J/tok with its footnote; sound (median, L90, loudest), power, fans, temperatures. The distance of the sound level meter, if the Human User gives it.
-- Prompt mismatches, failed requests, pauses, non-finite events (with the "finite check" lines that follow one), window failures, link errors, MemAvailable, after-run checks, skipped runs.
+- **Non-finite events: how many per setup,** each with its request's new tokens, whether that read was cut ("mixed split: N prompt tokens in C-token chunks") and the "finite check" lines that follow it. The Human User decides after round 1 whether `STRATA_MIXED_PF_PLAN` stays on. A run with such an event is kept and marked; its reading figures contain a second reading of the prompt.
+- The number of cut reads per run of `12` and `11-32`.
+- Prompt mismatches, failed requests, pauses, window failures, link errors, MemAvailable, after-run checks, skipped runs.
 - Numbers only; recordings stay in `out/`. No home paths, host or user names.

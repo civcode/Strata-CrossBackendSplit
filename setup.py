@@ -5296,7 +5296,9 @@ MIXED_ENV_PIPELINED = {"STRATA_MIXED_FRONT_DRAFTER": "1",      # two or more AMD
                        "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}
 MIXED_ENV_SERIAL = {"STRATA_MIXED_FRONT_DRAFTER": "1"}
 MIXED_ENV_ONE_AMD = {"STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"}      # expert swaps: reports 0168, 0169
-MIXED_ENV = {**MIXED_ENV_PIPELINED, **MIXED_ENV_ONE_AMD, "STRATA_MTP_STAGE0": "0"}            # all of it, to take out again
+MIXED_ENV_PLAN = {"STRATA_MIXED_PF_PLAN": "700"}      # prompts of one chunk in smaller ones, so the cards read at the same time (report 0190)
+MIXED_PLAN_HOST_GB = 30                # one AMD card from here on: a simulated 16 GB card read up to 27% slower with it
+MIXED_ENV = {**MIXED_ENV_PIPELINED, **MIXED_ENV_ONE_AMD, **MIXED_ENV_PLAN, "STRATA_MTP_STAGE0": "0"}      # all of it, to take out again
 
 
 def mixed_split_available() -> bool:
@@ -5553,6 +5555,15 @@ def mixed_kv_in_vram(name: str, n_amd: int) -> bool:
     return MIXED_CHOICE is True and bool(mixed_front_slots({"model_name": name}, n_amd)) and (n_amd == 1 or MIXED_HOST_GB >= 60)
 
 
+def mixed_plans_prompts(name: str, n_amd: int) -> bool:
+    """This run's cards read prompts of about 2,000 to 8,000 tokens faster in smaller chunks (report 0190: 23 to 41% beside two AMD cards that hold
+    every expert, 9 to 20% from 4,000 tokens on beside one of 32 GB).  Where the AMD card holds few experts each chunk loads them again: slower."""
+    name = str(name or "").lower()
+    if MIXED_CHOICE is not True or "qwen3.8-flash-next" not in name or "iq3_xxs" not in name:
+        return False
+    return mixed_holds_all(name, n_amd) if n_amd > 1 else MIXED_HOST_GB >= MIXED_PLAN_HOST_GB
+
+
 def mixed_pair_split(cfg: dict, old: dict | None, n_amd: int) -> None:
     """The layer split of the tested 1+2 instead of auto (which chose 31, equally fast: reports 0160, 0176; the Human User, 2026-12-25: c3df14-32 is
     the default): only in the case that was tested.  A --layer-split of the person stays; a run that did not ask keeps the split of the config it rewrites."""
@@ -5697,6 +5708,13 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         # 16 GB), and so does sending only the changed residency entries (report 0169: +5 to 6%).  A value the person set stays
         for k, v in MIXED_ENV_ONE_AMD.items():
             env.setdefault(k, v)
+    if mixed_plans_prompts(cfg.get("model_name"), n_amd) and (n_amd == 1 or pipelined):
+        for k, v in MIXED_ENV_PLAN.items():            # on by default (the Human User, 2026-12-26); "0", or another value, stays
+            env.setdefault(k, v)
+    elif MIXED_CHOICE is True:                         # other cards now: setup's own value goes, a person's stays
+        for k, v in MIXED_ENV_PLAN.items():
+            if env.get(k) == v:
+                env.pop(k)
     if MIXED_CHOICE is True and n_amd == 1 and isinstance(cfg.get("vision"), dict) and cfg["vision"].get("gpu") is False:
         # the CPU reader starts with the first picture and stops after 120 s without one (vanilla's key): about 1 GB of RAM the rest
         # of the time, where 1+1 had 4 to 7 GB free (reports 0177, 0178).  A value the person set stays

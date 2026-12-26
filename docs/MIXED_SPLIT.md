@@ -62,7 +62,7 @@ The configuration of the last row, with two R9700s, is called **`c3df14-32`** in
 | Second R9700 | layers 32 to 47 with all their 8,192 experts, and the output head |
 | Layer split | `"layer_split": "32"`, `--front-layers 14` |
 | Decode | `--pipeline-windows 2 --spec 5 --mtp-max-t 2 --mtp-window 16384 --spec-min-p 0.5` |
-| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_C3=1`, `STRATA_MIXED_CHAIN_GATE=1`, `STRATA_MIXED_FRONT_PRIO=1` |
+| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_C3=1`, `STRATA_MIXED_CHAIN_GATE=1`, `STRATA_MIXED_FRONT_PRIO=1`, `STRATA_MIXED_PF_PLAN=700` |
 | VRAM left after loading, 256K context | 0.5 / 9.4 / 10.1 GiB |
 
 The whole file with placeholders for the paths: [`iq3_xxs-c3df14-32.example.json`](../mixed_split/configs/iq3_xxs-c3df14-32.example.json).
@@ -302,6 +302,7 @@ given to the host. Useful ones:
 | `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose MixedGPU; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose MixedGPU again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
 | `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
 | `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster ([0168](../.ai/reports/report-0168.md): +4%, [0169](../.ai/reports/report-0169.md): +5 to 6% decode at a simulated 16 GB). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
+| `STRATA_MIXED_PF_PLAN` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)): on one NVIDIA and two AMD cards 2,000 to 8,000 new tokens 23 to 41% faster, on one NVIDIA and one 32 GB AMD card 4,000 to 13,000 tokens 9 to 20%. Setup writes it for these two (this model in IQ3_XXS) since 2026-12-26. Do not use it with a 16 GB AMD card: up to 27% slower. In a coding-agent session it saves less than 1% of the time, because most reads there are shorter. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
 | `--mmap-experts` | in `"args"`, only when the cards hold every expert | Setup writes it for an NVIDIA card with 16 GB and AMD cards with 64 GB together (this model in IQ3_XXS): no copy of the experts in RAM then, which leaves about 45 GB free on a 64 GB PC, for example for parked conversations. |
 | (none) | | Otherwise the server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup does not write `--mmap-experts` there (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
 | `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card the engine's pipeline gained nothing even with the drafter on the NVIDIA card ([report 0166](../.ai/reports/report-0166.md)). With one AMD card, `0` also keeps all the AMD layers in one stage. |
@@ -330,7 +331,7 @@ AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/c
  "layer_split": "32",
  "parallel": 1,
  "env": {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
-         "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}
+         "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1", "STRATA_MIXED_PF_PLAN": "700"}
 }
 ```
 
