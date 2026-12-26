@@ -10,7 +10,7 @@ Every question asks for four codes from the new text and two from the old one: r
 
 The choice, fixed before the runs: T = 4 x (1,000 tokens) + 4 x (2,000) + 2 x (4,000) + 2 x (7,500), medians in seconds, roughly the longer reads of a 10-minute session
 (report 0187).  The ratio with the smallest T, if it is at least 3% below ratio 0 and none of its codes is wrong that ratio 0 has right; else 0."""
-import argparse, json, random, re, statistics as S, sys, urllib.error, urllib.request
+import argparse, json, random, re, statistics as S, sys, time, urllib.error, urllib.request
 from pathlib import Path
 RATIOS, SIZES, WEIGHT = (0, 300, 700, 2000), (1000, 2000, 4000, 7500), {1000: 4, 2000: 4, 4000: 2, 7500: 2}
 PLACES = 'harbour mill tower bridge garden station library quarry chapel market orchard lighthouse'.split()
@@ -42,7 +42,7 @@ def show(path):
             v = [r['prompt_ms'] / 1000 for r in counted if r['ratio'] == q and r['size'] == s]
             cells.append(f"{med[q, s]:.2f} s ({min(v):.2f}-{max(v):.2f})" + ('' if q == 0 else f", {100 * (med[q, s] / med[0, s] - 1):+.0f}%"))
         print(f'| {n:,.0f} | ' + ' | '.join(cells) + ' |')
-    print('| T, weighted | ' + ' | '.join(f'{total[q]:.1f} s' + ('' if q == 0 else f' ({100 * (total[q] / total[0] - 1):+.1f}%)') for q in RATIOS) + ' |')
+    print('| together, as often as in a session (4, 4, 2, 2 times) | ' + ' | '.join(f'{total[q]:.1f} s' + ('' if q == 0 else f' ({100 * (total[q] / total[0] - 1):+.1f}%)') for q in RATIOS) + ' |')
     same = {q: sum(a['text'] == b['text'] for a in counted for b in counted if a['ratio'] == q and b['ratio'] == 0 and (a['round'], a['size']) == (b['round'], b['size'])) for q in RATIOS}
     print('| codes right | ' + ' | '.join(f"{sum(r['right'] for r in counted if r['ratio'] == q)} of {sum(r['of'] for r in counted if r['ratio'] == q)}" for q in RATIOS) + ' |')
     print('| same answer as today | ' + ' | '.join(f"{same[q]} of {sum(r['ratio'] == q for r in counted)}" for q in RATIOS) + ' |')
@@ -71,10 +71,12 @@ def main():
                 want = [es[int((k + .5) * len(es) / 4)] for k in range(4)] + [old[(701 * rnd + s) % len(old)], old[(1409 * rnd + 3 * s) % len(old)]]
                 m = first + [{'role': 'assistant', 'content': 'ready'}, {'role': 'user', 'content': doc('More entries.', es) +
                              '\n\nGive the codes of these entries, one per line as "Entry N: code", nothing else: ' + ', '.join(str(i) for i, *_ in want) + '.'}]
+                t0 = time.time()
                 j = ask(m, 80)
+                t1 = time.time()
                 t, u, text = j['timings'], j.get('usage') or {}, j['choices'][0]['message'].get('content') or ''
                 got = {int(i): int(v) for i, v in re.findall(r'Entry\s+(\d+)\D+?(\d{5})', text)}
-                rows.append(dict(round=rnd, ratio=q, size=s, prompt_ms=t['prompt_ms'], prompt_n=t['prompt_n'], cached=(u.get('prompt_tokens_details') or {}).get('cached_tokens') or 0,
+                rows.append(dict(round=rnd, ratio=q, size=s, t0=round(t0, 3), t1=round(t1, 3), prompt_ms=t['prompt_ms'], prompt_n=t['prompt_n'], cached=(u.get('prompt_tokens_details') or {}).get('cached_tokens') or 0,
                                  right=sum(got.get(i) == v for i, _, v in want), of=len(want), text=text))
                 r = rows[-1]
                 print(f"round {rnd} ratio {q:4} {r['prompt_n']:6} new tokens {r['prompt_ms']:8.0f} ms, reused {r['cached']}, codes {r['right']} of {r['of']}", flush=True)
