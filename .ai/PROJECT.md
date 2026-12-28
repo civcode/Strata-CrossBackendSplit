@@ -68,10 +68,13 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
   Drivers: `nvidia`, `amdgpu`. The abnormal-state check covers them, their PCIe links and the NVMe drives.
 - ROCm: `/opt/rocm/core-10.1`. CUDA: 13.0 at `/usr/local/cuda-13.0` (leave `/usr/local/cuda`, 12.0, alone).
 - HIP build: `cmake -S engine/src/nemochonk/hip` with `-DNC_HIP_ARCH=gfx1201`. CUDA build: `cmake -S engine/src/nemochonk`.
-  In both, the program to test is the target `ncx`. **Not yet tried on this machine.**
+  In both, the target is `ncx`; both build on this machine (report m0001). **The program's name differs:**
+  `build-ncx-hip*/strata-nemochonk`, but `build-ncx-cuda*/ncx`.
 - **Setup always runs with its own settings and data,** so it cannot change the Qwen setup:
   `STRATA_SETTINGS_FILE=$HOME/workspace/Strata-data-mistral/settings.json` and
   `--data-dir $HOME/workspace/Strata-data-mistral`.
+- **Never use the `"exe"` that setup writes for AMD:** with `--backend hip` it installed a CUDA engine here (report
+  m0001). Copy the config and put in the absolute path of our own build.
 
 ## Storage locations
 
@@ -92,8 +95,9 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 - The tools in `mixed_split/tools/` were written for the Qwen engine. Check that one works with `ncx` before relying on it.
 - **Open risk: saved conversation state on AMD.** `ncx` copies its checkpoints from the GPU straight into ordinary
   (pageable) RAM. The Qwen branch replaced this kind of copy with a pinned buffer after the host crash of 19 November,
-  where that path was suspected but not proven (`.ai/HARDENING.md` there). Until the Human User has decided on a similar
-  fix here: start every process with `--conversation-cache-mib 0`, keep runs short, and stop the run if swap use grows.
+  where that path was suspected but not proven (`.ai/HARDENING.md` there). This branch carries the same kind of fix
+  (`.ai/DIVERGENCE.md`); two 14-turn sessions passed with it (report m0001). Longer runs are still untested: start every
+  process with `--conversation-cache-mib 0`, and watch RAM and swap.
   `ncx` turns this cache on by itself (up to 8 GiB) when the option is missing.
 
 ## Measuring
