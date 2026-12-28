@@ -19,6 +19,7 @@ struct World {
     void* dst = nullptr;
     const void* src = nullptr;
     size_t n = 0, largest = 0;
+    void* buffer = nullptr;
 };
 static World* W = nullptr;
 
@@ -28,7 +29,7 @@ struct FakeOps {
     Err allocate(void** p, size_t n) {
         ++W->allocs;
         if (W->fail_alloc) return 1;
-        *p = std::malloc(n);
+        W->buffer = *p = std::malloc(n);
         return 0;
     }
     void release(void* p) { check(!W->in_flight, "the buffer is never freed while a copy runs"); ++W->releases; std::free(p); }
@@ -82,6 +83,7 @@ int main() {
         w = World(); w.fail_finish = 1;
         { Copy c; check(go(c) == 3, "a failed wait is reported"); }
         check(w.releases == 0, "after a failed wait the buffer is left alone");
+        std::free(w.buffer);  // (only the test does this)
         w.in_flight = false;
     }
     std::printf("state copy: %d checks passed\n", g_checks);

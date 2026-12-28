@@ -284,7 +284,7 @@ void test_identity_refused() {
     StubBackend backend;
     backend.check_identity = true;
     backend.expect = test_identity();
-    backend.expect.front_end = 16;   // the worker loaded another split
+    backend.expect.layer_end = 16;   // the worker loaded another split
     int rc = -1;
     std::string serr;
     std::thread worker([&] { rc = serve_front(s.worker, backend, serr); });
@@ -301,7 +301,7 @@ void test_identity_refused() {
     CHECK(rc == 1);
 
     LinkIdentity bad = test_identity();   // refused on the host before anything is sent
-    bad.front_end = 48;
+    bad.layer_end = 48;
     Pair s2;
     RemoteFrontStage front2(s2.host, 100);
     CHECK(!front2.hello(bad, region, err));

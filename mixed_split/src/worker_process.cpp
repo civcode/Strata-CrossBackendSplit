@@ -48,7 +48,8 @@ void WorkerProcess::close_socket() noexcept {
 }
 
 bool WorkerProcess::launch(const std::string& exe, const std::vector<std::string>& args, int drain_ms,
-                           WorkerProcess& out, std::string& err) {
+                           WorkerProcess& out, std::string& err,
+                           const std::vector<std::pair<std::string, std::string>>& env) {
     if (out.started()) { err = "worker: already started"; return false; }
     if (exe.empty() || exe.front() != '/') { err = "worker: the executable path must be absolute"; return false; }
     if (drain_ms < 0) { err = "worker: negative drain time"; return false; }
@@ -79,8 +80,18 @@ bool WorkerProcess::launch(const std::string& exe, const std::vector<std::string
     std::vector<char*> argv;
     for (auto& a : store) argv.push_back(a.data());
     argv.push_back(nullptr);
+    std::vector<std::string> env_store;
+    for (const auto& e : env) env_store.push_back(e.first + "=" + e.second);
+    std::vector<char*> envp;
+    for (char** v = environ; v != nullptr && *v != nullptr; ++v) {
+        bool replaced = false;
+        for (const auto& e : env) replaced = replaced || std::strncmp(*v, (e.first + "=").c_str(), e.first.size() + 1) == 0;
+        if (!replaced) envp.push_back(*v);
+    }
+    for (auto& e : env_store) envp.push_back(e.data());
+    envp.push_back(nullptr);
     pid_t pid = -1;
-    if (rc == 0) rc = ::posix_spawn(&pid, exe.c_str(), &fa, nullptr, argv.data(), environ);
+    if (rc == 0) rc = ::posix_spawn(&pid, exe.c_str(), &fa, nullptr, argv.data(), envp.data());
     (void) ::posix_spawn_file_actions_destroy(&fa);
     if (rc != 0) return fail("worker: cannot start " + exe + ": " + std::strerror(rc));
     (void) ::close(pair[1]);

@@ -179,11 +179,38 @@ bool decode_draft(const Frame& f, bool chain, DraftCall& c, std::string& why) {
 
 } // namespace
 
+std::string LinkIdentity::difference(const LinkIdentity& o) const {
+    auto num = [](const char* name, auto a, auto b) {
+        return std::string(name) + ": " + std::to_string(a) + " here, " + std::to_string(b) + " there";
+    };
+    if (protocol != o.protocol) return num("protocol", protocol, o.protocol);
+    if (build_id != o.build_id) return "build_id: " + build_id + " here, " + o.build_id + " there";
+    if (model_fingerprint != o.model_fingerprint) return "model_fingerprint: not the same model file";
+    if (n_layers != o.n_layers) return num("n_layers", n_layers, o.n_layers);
+    if (stage != o.stage) return num("stage", stage, o.stage);
+    if (n_stages != o.n_stages) return num("n_stages", n_stages, o.n_stages);
+    if (layer_begin != o.layer_begin) return num("layer_begin", layer_begin, o.layer_begin);
+    if (layer_end != o.layer_end) return num("layer_end", layer_end, o.layer_end);
+    if (hc != o.hc) return num("hc", hc, o.hc);
+    if (n_embd != o.n_embd) return num("n_embd", n_embd, o.n_embd);
+    if (max_rows != o.max_rows) return num("max_rows", max_rows, o.max_rows);
+    if (chunk_rows != o.chunk_rows) return num("chunk_rows", chunk_rows, o.chunk_rows);
+    if (kv_type != o.kv_type) return num("kv_type", kv_type, o.kv_type);
+    if (max_context != o.max_context) return num("max_context", max_context, o.max_context);
+    return "";
+}
+
 bool LinkIdentity::valid(std::string& why) const {
     if (n_layers <= 1 || n_layers > 4096) { why = "bad layer count"; return false; }
-    if (front_end <= 0 || front_end >= n_layers) { why = "the front stage must hold some but not all layers"; return false; }
+    if (n_stages < 2 || n_stages > 8 || stage < 0 || stage >= n_stages - 1) { why = "bad place in the chain"; return false; }
+    if (layer_begin < 0 || layer_end <= layer_begin || layer_end >= n_layers || (layer_begin == 0) != (stage == 0)) {
+        why = "a worker must hold some but not all layers, and only the first one starts at layer 0";
+        return false;
+    }
     if (hc <= 0 || hc > 64 || n_embd <= 0 || n_embd > (1 << 20)) { why = "bad model geometry"; return false; }
     if (max_rows <= 0 || max_rows > (1 << 20)) { why = "bad hand-off row count"; return false; }
+    if (chunk_rows < 0 || chunk_rows > (1 << 20)) { why = "bad prompt chunk row count"; return false; }
+    if (build_id.size() > kMaxBuildId) { why = "build name too long"; return false; }
     if (max_context <= 0) { why = "bad context size"; return false; }
     return true;
 }
@@ -267,6 +294,9 @@ Recv recv_frame(int fd, Frame& f, int* got_fd, int timeout_ms, std::string& err)
 
 namespace {
 
+// the hello's fixed part: protocol, build name length, fingerprint, ten int32 and two unused, context, slot count
+constexpr size_t kHelloFixed = 4 + 4 + 8 + 4 * 12 + 8 + 8;
+
 // The hello's payload -> identity and the mapped region.  Takes ownership of `got` (the passed descriptor).
 bool parse_hello(const Frame& f, int got, LinkIdentity& id, SharedRegion& region, std::string& why) {
     auto drop = [&](const char* w) {
@@ -275,24 +305,32 @@ bool parse_hello(const Frame& f, int got, LinkIdentity& id, SharedRegion& region
         return false;
     };
     const uint8_t* p = f.payload.data();
-    constexpr size_t fixed = 4 + 4 + 8 + 4 * 6 + 8 + 8;
-    if (f.payload.size() < fixed) return drop("short hello");
+    if (f.payload.size() < 4) return drop("short hello");
     id.protocol = get<uint32_t>(p);
-    (void) get<uint32_t>(p);
+    if (id.protocol != kLinkProtocol) return drop("protocol version mismatch");   // (its layout is this version's)
+    if (f.payload.size() < kHelloFixed) return drop("short hello");
+    const uint32_t n_name = get<uint32_t>(p);
     id.model_fingerprint = get<uint64_t>(p);
     id.n_layers = get<int32_t>(p);
-    id.front_end = get<int32_t>(p);
+    id.layer_begin = get<int32_t>(p);
+    id.layer_end = get<int32_t>(p);
+    id.stage = get<int32_t>(p);
+    id.n_stages = get<int32_t>(p);
     id.hc = get<int32_t>(p);
     id.n_embd = get<int32_t>(p);
     id.max_rows = get<int32_t>(p);
+    id.chunk_rows = get<int32_t>(p);
+    id.kv_type = get<int32_t>(p);
+    (void) get<int32_t>(p);
     (void) get<int32_t>(p);
     id.max_context = get<int64_t>(p);
     const uint64_t n_slots = get<uint64_t>(p);
     std::vector<size_t> sizes;
-    if (n_slots == 0 || n_slots > SharedRegion::kMaxSlots || f.payload.size() != fixed + n_slots * 8)
+    if (n_slots == 0 || n_slots > SharedRegion::kMaxSlots || n_name > LinkIdentity::kMaxBuildId ||
+        f.payload.size() != kHelloFixed + n_slots * 8 + n_name)
         return drop("bad hello slot table");
     for (uint64_t i = 0; i < n_slots; ++i) sizes.push_back((size_t) get<uint64_t>(p));
-    if (id.protocol != kLinkProtocol) return drop("protocol version mismatch");
+    id.build_id.assign(reinterpret_cast<const char*>(p), n_name);
     std::string e;
     if (!id.valid(e)) { if (got >= 0) (void) ::close(got); why = "identity: " + e; return false; }
     if (got < 0) { why = "the hello carries no hand-off memory"; return false; }
@@ -350,7 +388,7 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             std::memcpy(tok.data(), f.payload.data(), f.payload.size());
             pl_t[0] = pl_t[1] = 0;
             ok = backend.run((int) T, tok.data(), pos0, e);
-            if (ok) window = (int) T;
+            if (ok && !(T == 1 && backend.one_token_windows_commit())) window = (int) T;
             break;
         }
         case Op::PlRun: {
@@ -578,6 +616,30 @@ uint64_t model_fingerprint(const std::string& pack_dir, const std::vector<std::s
     return h == 0 ? 1 : h;
 }
 
+uint64_t file_fingerprint(const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) return 0;
+    constexpr long kEnd = 4l << 20;
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const void* p, size_t n) {
+        const uint8_t* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
+    };
+    struct stat st {};
+    bool ok = ::fstat(::fileno(f), &st) == 0 && st.st_size > 0;
+    if (ok) {
+        const uint64_t size = (uint64_t) st.st_size;
+        mix(&size, sizeof size);
+        std::vector<char> buf((size_t) std::min<uint64_t>(size, (uint64_t) kEnd));
+        ok = std::fread(buf.data(), 1, buf.size(), f) == buf.size();
+        if (ok) mix(buf.data(), buf.size());
+        ok = ok && ::fseeko(f, (off_t) (size - buf.size()), SEEK_SET) == 0 && std::fread(buf.data(), 1, buf.size(), f) == buf.size();
+        if (ok) mix(buf.data(), buf.size());
+    }
+    std::fclose(f);
+    return !ok ? 0 : h == 0 ? 1 : h;
+}
+
 std::vector<uint8_t> encode_images(const FrontImages& im) {
     std::vector<uint8_t> out(kImagesHeader + im.images.size() * 24 + im.mrope.size() * sizeof(int32_t) +
                              im.rows.size() * sizeof(float));
@@ -637,7 +699,8 @@ bool decode_images(const std::vector<uint8_t>& bytes, const LinkIdentity& id, Fr
     return true;
 }
 
-bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply) {
+bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply, int timeout_ms) {
+    if (timeout_ms == kSameTimeout) timeout_ms = timeout_ms_;
     std::lock_guard<std::mutex> lk(mu_);   // a request and its reply are one exchange (calls from several threads)
     if (broken_) { err = broken_why_; return false; }
     auto broke = [&](const std::string& why) {
@@ -648,9 +711,9 @@ bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err, std::vect
     };
     req.seq = ++seq_;
     std::string e;
-    if (!send_frame(fd_, req, pass_fd, timeout_ms_, e)) return broke(e);
+    if (!send_frame(fd_, req, pass_fd, timeout_ms, e)) return broke(e);
     Frame rep;
-    const Recv r = recv_frame(fd_, rep, nullptr, timeout_ms_, e);
+    const Recv r = recv_frame(fd_, rep, nullptr, timeout_ms, e);
     if (r == Recv::Eof) return broke("front link: the front stage worker closed the socket");
     if (r == Recv::Error) return broke(e);
     if (rep.op != Op::Reply || rep.seq != req.seq) return broke("front link: a reply out of order");
@@ -663,7 +726,7 @@ bool RemoteFrontStage::call(Frame& req, int pass_fd, std::string& err, std::vect
     return true;
 }
 
-bool RemoteFrontStage::hello(const LinkIdentity& id, const SharedRegion& region, std::string& err) {
+bool RemoteFrontStage::hello(const LinkIdentity& id, const SharedRegion& region, std::string& err, int timeout_ms) {
     if (greeted_) { err = "front link: a second hello"; return false; }
     std::string why;
     if (!id.valid(why)) { err = "front link: identity: " + why; return false; }
@@ -671,21 +734,28 @@ bool RemoteFrontStage::hello(const LinkIdentity& id, const SharedRegion& region,
     Frame f;
     f.op = Op::Hello;
     const size_t n = region.slots();
-    f.payload.resize(4 + 4 + 8 + 4 * 6 + 8 + 8 + n * 8);
+    f.payload.resize(kHelloFixed + n * 8 + id.build_id.size());
     uint8_t* p = f.payload.data();
     put<uint32_t>(p, id.protocol);
-    put<uint32_t>(p, 0);
+    put<uint32_t>(p, (uint32_t) id.build_id.size());
     put<uint64_t>(p, id.model_fingerprint);
     put<int32_t>(p, id.n_layers);
-    put<int32_t>(p, id.front_end);
+    put<int32_t>(p, id.layer_begin);
+    put<int32_t>(p, id.layer_end);
+    put<int32_t>(p, id.stage);
+    put<int32_t>(p, id.n_stages);
     put<int32_t>(p, id.hc);
     put<int32_t>(p, id.n_embd);
     put<int32_t>(p, id.max_rows);
+    put<int32_t>(p, id.chunk_rows);
+    put<int32_t>(p, id.kv_type);
+    put<int32_t>(p, 0);
     put<int32_t>(p, 0);
     put<int64_t>(p, id.max_context);
     put<uint64_t>(p, (uint64_t) n);
     for (size_t i = 0; i < n; ++i) put<uint64_t>(p, (uint64_t) region.slot_bytes(i));
-    if (!call(f, region.descriptor(), err)) {
+    if (!id.build_id.empty()) std::memcpy(p, id.build_id.data(), id.build_id.size());
+    if (!call(f, region.descriptor(), err, nullptr, timeout_ms)) {
         if (!broken_) { broken_ = true; broken_why_ = "front link: the front stage refused the hello: " + err; err = broken_why_; }
         return false;
     }

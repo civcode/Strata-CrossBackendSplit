@@ -10,6 +10,7 @@
 
 #include <string>
 #include <sys/types.h>
+#include <utility>
 #include <vector>
 
 namespace strata::mixed_split {
@@ -27,8 +28,9 @@ public:
 
     /// Start `exe` (an absolute path) with `args`.  `drain_ms` is how long `finish` and the destructor wait for the
     /// worker to end after the socket is closed.
+    /// `env`: variables the worker gets besides (or instead of) this process's own, as (name, value).
     static bool launch(const std::string& exe, const std::vector<std::string>& args, int drain_ms, WorkerProcess& out,
-                       std::string& err);
+                       std::string& err, const std::vector<std::pair<std::string, std::string>>& env = {});
 
     int socket() const { return fd_; }   ///< the host's end; borrowed
     pid_t pid() const { return pid_; }

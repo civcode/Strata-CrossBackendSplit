@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
     LinkIdentity id;
     id.model_fingerprint = model_fingerprint(pack, shards);
     id.n_layers = n_layers;
-    id.front_end = layers;
+    id.layer_end = layers;
     id.hc = hc;
     id.n_embd = n_embd;
     id.max_rows = 8;

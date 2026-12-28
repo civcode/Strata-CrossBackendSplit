@@ -235,7 +235,9 @@ inline LinkIdentity test_identity() {
     LinkIdentity id;
     id.model_fingerprint = 0x1234abcdULL;
     id.n_layers = 48;
-    id.front_end = 15;
+    id.layer_end = 15;
+    id.chunk_rows = 2048;
+    id.build_id = "0123abcd";
     id.hc = 4;
     id.n_embd = 2560;
     id.max_rows = 8;

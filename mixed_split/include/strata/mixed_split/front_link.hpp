@@ -17,13 +17,16 @@
 
 namespace strata::mixed_split {
 
-constexpr uint32_t kLinkProtocol = 8;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
+constexpr uint32_t kLinkProtocol = 9;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
                                         // 4: PfStart / PfWait, two prompt row buffers; 5: the drafter on the front stage
                                         // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7);
                                         // 6: MtpChainExtend (the guess gate); 7: slot 8, the drafter's prompt rows
                                         // of its own (MtpPrefill source 3: several host cards)
                                         // 8: a Snapshot may carry the host's checkpoint chain (FrontStage::snapshot);
                                         // a Drop leaves a prompt chunk read ahead alone
+                                        // 9: a chain of stages: each worker has a layer range and a place, the identity
+                                        // carries chunk rows, cache format and build; a backend may commit one-token
+                                        // windows by itself (FrontBackend::one_token_windows_commit)
 constexpr size_t kLinkMaxKeep = 4096;                // token counts a Snapshot's list may carry
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
@@ -33,17 +36,24 @@ struct LinkIdentity {
     uint32_t protocol = kLinkProtocol;
     uint64_t model_fingerprint = 0;   ///< of the model files both processes read
     int32_t n_layers = 0;
-    int32_t front_end = 0;            ///< the front stage runs layers [0, front_end)
+    int32_t layer_begin = 0;          ///< this worker runs entries [layer_begin, layer_end) of the model's layer list
+    int32_t layer_end = 0;
+    int32_t stage = 0;                ///< its place in the chain; the host is stage n_stages - 1
+    int32_t n_stages = 2;
     int32_t hc = 0;
     int32_t n_embd = 0;
-    int32_t max_rows = 0;             ///< rows a hand-off buffer holds
+    int32_t max_rows = 0;             ///< rows a window's hand-off buffer holds
+    int32_t chunk_rows = 0;           ///< rows a prompt chunk's hand-off buffer holds
+    int32_t kv_type = 0;              ///< the attention cache's format, the engine's own number
     int64_t max_context = 0;
+    std::string build_id;             ///< the commit both programs were built from (at most kMaxBuildId bytes)
+    static constexpr size_t kMaxBuildId = 96;
     bool operator==(const LinkIdentity& o) const {
-        return protocol == o.protocol && model_fingerprint == o.model_fingerprint && n_layers == o.n_layers &&
-               front_end == o.front_end && hc == o.hc && n_embd == o.n_embd && max_rows == o.max_rows &&
-               max_context == o.max_context;
+        return difference(o).empty();
     }
     bool operator!=(const LinkIdentity& o) const { return !(*this == o); }
+    /// The first field that differs, with both values ("chunk_rows: 2048 here, 1024 there"); empty when all agree.
+    std::string difference(const LinkIdentity& there) const;
     /// Plausible on its own (ranges only); `why` says what is not.
     bool valid(std::string& why) const;
 };
@@ -51,6 +61,9 @@ struct LinkIdentity {
 /// A value for LinkIdentity::model_fingerprint that both engines compute alike: FNV-1a over the pack's index.txt and
 /// the sizes of `files` (the model's GGUF shards), in that order.  Never 0.
 uint64_t model_fingerprint(const std::string& pack_dir, const std::vector<std::string>& files);
+
+/// The same for a model that is one file: its size and the bytes of its first and last 4 MiB.  0 when it cannot be read.
+uint64_t file_fingerprint(const std::string& path);
 
 /// Images: a request's FrontImages, serialized and sent in pieces of at most kLinkMaxPayload bytes (`a`: the total,
 /// `b`: the piece's offset); each piece is answered, the last one after the worker's backend took the whole.
@@ -108,6 +121,9 @@ public:
         (void) lens; (void) err;
         return true;
     }
+    /// True: `run` with one token has already changed the state for good, so no commit follows it (ncx).  The serve loop
+    /// then does not wait for one.  False: every window ends with a commit or a session operation.
+    virtual bool one_token_windows_commit() const { return false; }
 };
 
 /// Serve the host's requests on `fd` until it closes the socket or sends Shutdown.  Returns 0 after such a clean
@@ -133,7 +149,9 @@ public:
     RemoteFrontStage(int fd, int timeout_ms) : fd_(fd), timeout_ms_(timeout_ms) {}
 
     /// Identity and hand-off memory; must succeed before any other call.
-    bool hello(const LinkIdentity& id, const SharedRegion& region, std::string& err);
+    /// `timeout_ms`: how long the worker may take to load its layers before it answers (default: the calls' limit).
+    bool hello(const LinkIdentity& id, const SharedRegion& region, std::string& err, int timeout_ms = kSameTimeout);
+    static constexpr int kSameTimeout = -2;
 
     bool run(int T, const int32_t* tokens, int64_t pos0, std::string& err) override;
     bool commit(int n_keep, std::string& err) override;
@@ -166,7 +184,7 @@ private:
     std::atomic<bool> broken_{false};
     std::string broken_why_;   // (written under mu_, or at the hello before any other call)
     std::mutex mu_;            // one request and its reply at a time
-    bool call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply = nullptr);
+    bool call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply = nullptr, int timeout_ms = kSameTimeout);
 };
 
 } // namespace strata::mixed_split

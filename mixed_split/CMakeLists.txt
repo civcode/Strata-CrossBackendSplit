@@ -1,6 +1,6 @@
 # The CUDA/HIP seam of a mixed layer split (.ai/SEAM.md): shared hand-off memory, the front link, the worker process.
 # Host-only C++: no GPU runtime is used or linked here.  Builds on its own (cmake -S mixed_split) or from the top level
-# with -DSTRATA_MIXED_SPLIT=ON.
+# with -DSTRATA_MIXED_SPLIT=ON.  On the Mistral branches the ncx builds (engine/src/nemochonk) include it.
 cmake_minimum_required(VERSION 3.20)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -36,18 +36,23 @@ if(STRATA_MIXED_SPLIT_TESTS)
   add_executable(mixed_split_tests tests/mixed_split_tests.cpp)
   target_link_libraries(mixed_split_tests PRIVATE strata_mixed_split)
   # the host's checkpoint retention (include/strata/program/conv_cache.hpp, header only) for the retention test
-  target_include_directories(mixed_split_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+  target_include_directories(mixed_split_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine/include)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(mixed_split_mock_worker PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_compile_options(mixed_split_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
   endif()
   add_test(NAME mixed_split_tests COMMAND mixed_split_tests $<TARGET_FILE:mixed_split_mock_worker>)
   set_tests_properties(mixed_split_tests PROPERTIES TIMEOUT 60)
-  # the mixed split's drop hook in vanilla's conversation cache (header only, no GPU)
-  add_executable(mixed_split_cache_drop_test tests/cache_drop_test.cpp)
-  target_include_directories(mixed_split_cache_drop_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-  target_compile_features(mixed_split_cache_drop_test PRIVATE cxx_std_20)
-  add_test(NAME mixed_split_cache_drop_test COMMAND mixed_split_cache_drop_test)
+  # layer ranges, slot table, hand-off marks and the fan-out to several workers
+  add_executable(mixed_split_chain_tests tests/chain_tests.cpp)
+  target_link_libraries(mixed_split_chain_tests PRIVATE strata_mixed_split)
+  # ncx's pinned copy of saved state (header only, driven by a fake runtime)
+  add_executable(mixed_split_state_copy_test tests/state_copy_test.cpp)
+  target_include_directories(mixed_split_state_copy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/nemochonk/ncx)
+  target_compile_features(mixed_split_state_copy_test PRIVATE cxx_std_20)
+  add_test(NAME mixed_split_chain_tests COMMAND mixed_split_chain_tests $<TARGET_FILE:mixed_split_mock_worker>)
+  add_test(NAME mixed_split_state_copy_test COMMAND mixed_split_state_copy_test)
+  set_tests_properties(mixed_split_chain_tests PROPERTIES TIMEOUT 60)
 endif()
 
 # ---- the shared hand-off probe: one source, built by a CUDA build and by a HIP build (probe/shared_handoff_probe.cu) ----
