@@ -153,3 +153,10 @@ target_compile_definitions(ncx PRIVATE NCX_VERSION="${NEMOCHONK_VERSION}")
 add_executable(ncx_cpu_expert_test ${_nc_dir}/ncx/ncx_cpu_expert_test.cpp ${_nc_dir}/ncx/ncx_pack.cpp ${_nc_dir}/ncx/ncx_kernels.cu)
 target_include_directories(ncx_cpu_expert_test PRIVATE ${_nc_dir}/ncx)
 target_link_libraries(ncx_cpu_expert_test PRIVATE nemochonk_core ncx_zstd ncx_cpuexp)
+
+# ---- the mixed split (.ai/design/mistral-split-specification.md): one model over NVIDIA and AMD cards, off by default ----
+option(STRATA_MIXED_SPLIT "ncx: run one model over several cards, one process per card (Linux)" OFF)
+if(STRATA_MIXED_SPLIT)
+  include("${_engine_root}/../mixed_split/cmake/ncx.cmake")
+  strata_mixed_split_ncx(ncx)
+endif()

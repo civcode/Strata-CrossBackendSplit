@@ -1,0 +1,220 @@
+// ncx_mixed.inc - the mixed split in ncx (STRATA_MIXED_SPLIT): one model over several cards, one process per card.
+// Included by ncx_main.cu right after struct Engine, inside the anonymous namespace.  Design: .ai/design/mistral-split-specification.md
+//
+//   stage 0 .. N-2  workers (`ncx front-stage`, started by the host): the first layers, serving the front link
+//   stage N-1       the host: the last layers, output head, drafter, sampling, serve loop
+//
+// Engine::mx is null without a split, and then every hook does nothing.  What crosses a cut is d_streams [T, 3, H] and nothing else.
+
+namespace ms = strata::mixed_split;
+
+/// A step the split could not do.  The engine's state is void after it: reset, or end when the link is broken.
+struct MixedError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct NcxMixed {
+    static constexpr int kWindowRows = HIST_SLOTS;
+    static constexpr size_t kRowBytes = (size_t)R * H * sizeof(float);
+    static constexpr int kLoadTimeoutMs = 30 * 60 * 1000;  // a worker reads its layers from disk before it answers
+
+    struct WorkerSpec {
+        std::string exe, gpu;
+        int layers = 0;
+        std::vector<std::string> args;
+    };
+    std::vector<WorkerSpec> specs;       // host: one per worker, in layer order
+    std::vector<ms::StageRange> ranges;  // host: all stages, once the model is open
+    std::string model;
+    int stage = -1, n_stages = 0;
+    ms::StageRange range;                // this process's entries of the model's layer list
+    int n_layers = 0, n_moe = 0;         // of the whole model
+    bool need_embedding = true;          // the first stage, and the host when it drafts
+
+    std::vector<ms::WorkerProcess> procs;
+    ms::StageChain chain;
+    ms::SharedRegion* region = nullptr;  // never freed: it stays registered with the GPU runtime until the process ends
+    ms::MarkReader reader;
+    cudaEvent_t ev_in = nullptr;         // the copy out of the hand-off that is still under way
+    bool in_flight = false, linked = false;
+
+    bool host() const { return stage == n_stages - 1; }
+    bool first() const { return stage == 0; }
+    bool last() const { return host(); }
+
+    // ---- start: the workers load while the host loads
+    bool start_workers(int ctx, int tmax, NcKvType kv, std::string& err) {
+        n_stages = (int)specs.size() + 1;
+        stage = n_stages - 1;
+        if (n_stages > ms::kMaxStages) { err = "too many workers"; return false; }
+        const int timeout_ms = std::getenv("NCX_FRONT_TIMEOUT_MS") ? std::atoi(std::getenv("NCX_FRONT_TIMEOUT_MS")) : 120000;
+        int at = 0;
+        for (size_t s = 0; s < specs.size(); ++s) {
+            const WorkerSpec& w = specs[s];
+            if (w.layers < 1) { err = "worker " + std::to_string(s) + " has no --front-layers"; return false; }
+            if (w.gpu.empty()) { err = "worker " + std::to_string(s) + " has no --front-gpu"; return false; }
+            std::vector<std::string> a = {"front-stage", "--model", model, "--ctx", std::to_string(ctx), "--tmax", std::to_string(tmax), "--kv",
+                                          nc_kv_type_name(kv), "--stage", std::to_string(s) + "/" + std::to_string(n_stages), "--stage-layers",
+                                          std::to_string(at) + ":" + std::to_string(at + w.layers)};
+            a.insert(a.end(), w.args.begin(), w.args.end());
+            at += w.layers;
+            ms::WorkerProcess p;
+            // each process sees one card; which of the two variables counts depends on the worker's build
+            if (!ms::WorkerProcess::launch(w.exe, a, 60000, p, err, {{"CUDA_VISIBLE_DEVICES", w.gpu}, {"HIP_VISIBLE_DEVICES", w.gpu}})) return false;
+            std::fprintf(stderr, "[ncx] mixed split: stage %zu/%d started (PID %ld, card %s, %d layers)\n", s, n_stages, (long)p.pid(), w.gpu.c_str(), w.layers);
+            chain.add(p.socket(), timeout_ms);
+            procs.push_back(std::move(p));
+        }
+        range.begin = at;
+        return true;
+    }
+
+    // ---- loading: the model shrinks to this stage's layers, so the rest of ncx loads and plans a smaller model
+    bool narrow(ncx::Pack& pack, std::string& err) {
+        if (!pack.is_gguf) { err = "a split needs a GSQ-RCO GGUF; Strata packs (.strata) are not supported yet"; return false; }
+        n_layers = (int)pack.layer_ids.size();
+        n_moe = (int)pack.moe_ids.size();
+        if (host()) {
+            std::vector<int> k;
+            for (const auto& w : specs) k.push_back(w.layers);
+            if (!ms::split_layers(n_layers, k, ranges, err)) return false;
+            range = ranges.back();
+        } else if (range.begin < 0 || range.size() < 1 || range.end >= n_layers) {
+            err = "layers " + std::to_string(range.begin) + ":" + std::to_string(range.end) + " do not fit a model with " + std::to_string(n_layers);
+            return false;
+        }
+        const std::vector<int> all = pack.layer_ids;
+        std::vector<char> keep((size_t)(*std::max_element(all.begin(), all.end()) + 1), 0);
+        for (int i = range.begin; i < range.end; ++i) keep[(size_t)all[(size_t)i]] = 1;
+        auto mine = [&](int lid) { return lid >= 0 && (size_t)lid < keep.size() && keep[(size_t)lid] != 0; };
+
+        std::vector<ncx::Expert> ex;
+        std::vector<int> moe;
+        uint64_t bytes = 0;
+        for (size_t m = 0; m < pack.moe_ids.size(); ++m) {
+            if (!mine(pack.moe_ids[m])) continue;
+            moe.push_back(pack.moe_ids[m]);
+            for (int e = 0; e < pack.n_experts; ++e) { ex.push_back(pack.expert((int)m, e)); bytes += ex.back().bytes; }
+        }
+        std::vector<ncx::Tensor> ts;
+        for (ncx::Tensor& t : pack.tensors) {
+            const bool layer = t.name.rfind("layers.", 0) == 0;
+            const bool tail = t.name == "output.weight" || t.name == "norm.weight" || t.name.rfind("wide_residual_readout.", 0) == 0;
+            if (layer ? mine(std::atoi(t.name.c_str() + 7)) : (!tail || last())) ts.push_back(std::move(t));
+            else if (t.synth_idx >= 0) std::vector<uint8_t>().swap(pack.synth_bufs[(size_t)t.synth_idx]);
+        }
+        pack.tensors.swap(ts);
+        pack.index.clear();
+        for (size_t i = 0; i < pack.tensors.size(); ++i) pack.index[pack.tensors[i].name] = (int)i;
+        pack.layer_ids.assign(all.begin() + range.begin, all.begin() + range.end);
+        pack.moe_ids.swap(moe);
+        pack.experts.swap(ex);
+        pack.sec_len[4] = bytes;
+        std::fprintf(stderr, "[ncx] mixed split: stage %d/%d holds layers %d:%d of %d, %zu of %d expert layers (%.2f GiB of experts)\n", stage, n_stages,
+                     range.begin, range.end, n_layers, pack.moe_ids.size(), n_moe, bytes / 1073741824.0);
+        return true;
+    }
+    /// Version 1 keeps every expert of a stage in its card's memory.
+    void no_fit(double missing_gib) const {
+        std::fprintf(stderr, "[ncx] mixed split: stage %d does not fit its card: %.2f GiB are missing for layers %d:%d. Move layers to another stage "
+                             "(--front-layers), or use a smaller context or model.\n", stage, std::max(0.01, missing_gib), range.begin, range.end);
+    }
+
+    // ---- the link
+    ms::LinkIdentity identity(const Engine& e, int s) const;
+    bool map_region(ms::SharedRegion&& r, std::string& err) {
+        region = new ms::SharedRegion(std::move(r));
+        if (cudaHostRegister(region->base(), region->bytes(), cudaHostRegisterMapped | cudaHostRegisterPortable) != cudaSuccess) {
+            err = std::string("registering the shared hand-off memory failed: ") + cudaGetErrorString(cudaGetLastError());
+            return false;
+        }
+        CK(cudaEventCreateWithFlags(&ev_in, cudaEventDisableTiming));
+        return true;
+    }
+    bool connect(Engine& e, std::string& err);
+    void finish() {
+        if (in_flight) { (void)cudaEventSynchronize(ev_in); in_flight = false; }
+        linked = false;
+        chain.shutdown();
+        for (auto& p : procs) { std::string err; if (!p.finish(err) && !err.empty()) std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); }
+        procs.clear();
+    }
+    [[noreturn]] void fail(const std::string& err) const { throw MixedError("mixed split: " + err); }
+
+    // ---- one step (Engine::forward)
+    ms::HandoffMark* mark(int hop) { return static_cast<ms::HandoffMark*>(region->slot(ms::mark_slot(hop))); }
+    static bool window_of(const Engine& e, int T) { return T == 1 || e.record_hist; }
+    /// Before this stage's layers, on every stage but the first: the earlier stages run (host), then their rows go to d_streams.
+    void take_rows(Engine& e, const int* ids, int T);
+    /// After this stage's layers, on every stage but the last.
+    void give_rows(Engine& e, int T);
+    /// With Engine::reset: a new conversation on every stage.
+    void reset() {
+        if (!linked) return;
+        if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+        std::string err;
+        if (host() && !chain.session(ms::SessionOp::Reset, 0, 0, err)) fail(err);
+        if (!first()) reader.resync(mark(stage - 1));
+    }
+};
+
+ms::LinkIdentity NcxMixed::identity(const Engine& e, int s) const {
+    ms::LinkIdentity id;
+    id.model_fingerprint = ms::file_fingerprint(model);
+    id.n_layers = n_layers;
+    const ms::StageRange r = s == stage ? range : ranges.at((size_t)s);
+    id.layer_begin = r.begin;
+    id.layer_end = r.end;
+    id.stage = s;
+    id.n_stages = n_stages;
+    id.hc = R;
+    id.n_embd = H;
+    id.max_rows = kWindowRows;
+    id.chunk_rows = e.Tmax;
+    id.kv_type = (int)e.kv_type;
+    id.max_context = e.max_ctx;
+    id.build_id = NCX_VERSION "-" NCX_MIXED_BUILD_ID;
+    return id;
+}
+
+bool NcxMixed::connect(Engine& e, std::string& err) {
+    ms::SharedRegion r;
+    if (!ms::SharedRegion::create(ms::chain_slots(n_stages, kWindowRows, e.Tmax, kRowBytes), r, err) || !map_region(std::move(r), err)) return false;
+    for (int s = 0; s < stage; ++s) {
+        if (!chain.worker((size_t)s).hello(identity(e, s), *region, err, kLoadTimeoutMs)) {
+            int code = 0;
+            if (procs[(size_t)s].ended(&code)) err += " (the worker ended with code " + std::to_string(code) + "; its own message is above)";
+            err = "stage " + std::to_string(s) + ": " + err;
+            return false;
+        }
+    }
+    linked = true;
+    e.reset();
+    std::fprintf(stderr, "[ncx] mixed split: %d stages linked, %.0f MiB of shared memory\n", n_stages, region->bytes() / 1048576.0);
+    return true;
+}
+
+void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
+    if (!linked) fail("a step before the stages are linked");
+    const bool window = window_of(e, T);
+    if (window ? T > kWindowRows : T > e.Tmax) fail("a step of " + std::to_string(T) + " rows does not fit the hand-off");
+    std::string err;
+    if (host()) {
+        // the workers write into the slots again: the copy out of them must have ended
+        if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+        if (!chain.step(ids, T, e.pos, e.record_hist && T > 1, err)) fail(err);
+    }
+    const int hop = stage - 1;
+    if (!reader.take(mark(hop), e.pos, T, window, err)) fail(err);
+    CK(cudaMemcpyAsync(e.d_streams, region->slot(window ? ms::window_slot(hop) : ms::prompt_slot(hop)), (size_t)T * kRowBytes, cudaMemcpyHostToDevice, e.st));
+    CK(cudaEventRecord(ev_in, e.st));
+    in_flight = true;
+}
+
+void NcxMixed::give_rows(Engine& e, int T) {
+    const bool window = window_of(e, T);
+    CK(cudaMemcpyAsync(region->slot(window ? ms::window_slot(stage) : ms::prompt_slot(stage)), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
+    CK(cudaStreamSynchronize(e.st));
+    in_flight = false;  // (the copy in came earlier on the same stream)
+    ms::publish_mark(mark(stage), e.pos, T, window);
+}

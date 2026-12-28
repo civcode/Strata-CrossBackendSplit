@@ -11,6 +11,23 @@ Reference: upstream Strata 0.2.44 (`464a7bde8`). Kept current by Chat AI.
 It covers the 30 copies of checkpoints, parked conversations and the drafter's state. The copies that read answers and
 logits are upstream's.
 
-## The mixed split (`STRATA_MIXED_SPLIT`)
+## With `STRATA_MIXED_SPLIT` off (the default): the base above
 
-Not on this branch.
+Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, or behind the option at the end of the two
+`CMakeLists.txt`. Checked with `python3 mixed_split/tools/check_off_is_upstream.py` (no GPU, no build).
+
+## With `STRATA_MIXED_SPLIT` on
+
+| File | What it adds |
+| --- | --- |
+| `ncx_mixed.inc` (new) | `NcxMixed`: a stage's layer range, shrinking the model to it, starting the workers, the link, rows in and out |
+| `ncx_mixed_worker.inc` (new) | `ncx front-stage` (the worker's loop) and the split's options |
+| `ncx_main.cu`, `Engine::load` | Shrinks the model after opening it; skips head, final norm and readout unless last; refuses to start when a stage does not fit |
+| `ncx_main.cu`, `Engine::forward` | Start: later stages take rows instead of embedding tokens. End: all but the last hand their rows on. Never leaves a write pending |
+| `ncx_main.cu`, `Engine::reset` | Resets every stage |
+| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message |
+| `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
+
+`mixed_split/` differs from the Qwen branch in: protocol 9 (layer range, place in the chain, chunk rows, cache format, build
+name), environment variables for a worker, `stage_chain.hpp`, `cmake/`, `tests/fake_gpu/`, and the include path of upstream's
+headers. `cache_drop_test` is gone: it tests a hook in the Qwen engine.

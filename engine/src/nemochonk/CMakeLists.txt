@@ -289,3 +289,10 @@ target_compile_options(ncx_cpu_expert_test PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-O
 if(_nc_target_cuda_archs)
   set_target_properties(ncx_cpu_expert_test PROPERTIES CUDA_ARCHITECTURES "${_nc_target_cuda_archs}")
 endif()
+
+# ---- the mixed split (.ai/design/mistral-split-specification.md): one model over NVIDIA and AMD cards, off by default ----
+option(STRATA_MIXED_SPLIT "ncx: run one model over several cards, one process per card (Linux)" OFF)
+if(STRATA_MIXED_SPLIT)
+  include("${_engine_root}/../mixed_split/cmake/ncx.cmake")
+  strata_mixed_split_ncx(ncx)
+endif()

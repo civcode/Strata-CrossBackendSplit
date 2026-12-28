@@ -24,6 +24,16 @@
 #include "ncx_peer.hpp"
 #include "ncx_vision.hpp"
 #include "nc_pdl.cuh"
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_build_id.hpp"
+#include "strata/mixed_split/stage_chain.hpp"
+#include "strata/mixed_split/worker_process.hpp"
+#include <csignal>
+#include <fcntl.h>
+#include <stdexcept>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #ifndef NCX_VERSION
 #define NCX_VERSION "0.2.35-ncx"
@@ -462,7 +472,13 @@ static bool want_elastic_kv_budget(double budget_gib, int ctx) {
 
 struct Engine;
 static Engine* g_prof_engine = nullptr;
+#if defined(STRATA_MIXED_SPLIT)
+struct NcxMixed;
+#endif
 struct Engine {
+#if defined(STRATA_MIXED_SPLIT)
+    NcxMixed* mx = nullptr;  // this process is a stage of a mixed split (ncx_mixed.inc)
+#endif
     ~Engine() {
         if (cpool) cpool.reset();
         if (pp_read_pool) pp_read_pool.reset();
@@ -1712,11 +1728,19 @@ struct Engine {
     void reset();
 };
 
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_mixed.inc"
+
+#endif
 bool Engine::load(const std::string& path, int ctx, int tmax) {
     max_ctx = ctx;
     Tmax = tmax;
     double t0 = now_s();
     std::string err;
+#if defined(STRATA_MIXED_SPLIT)
+    bool tier_planned_full = true;
+    double plan_missing_gib = 0;
+#endif
     CK(cudaSetDevice(0));
 #if !defined(STRATA_USE_HIP)
     {
@@ -1742,6 +1766,12 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
         std::fprintf(stderr, "open %s: %s\n", path.c_str(), err.c_str());
         return false;
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx && !mx->narrow(pack, err)) {
+        std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str());
+        return false;
+    }
+#endif
     if (!pack.have_e8p && !pack.is_gguf) {
         std::fprintf(stderr, "pack has no sq.e8p_tables\n");
         return false;
@@ -1833,9 +1863,19 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
             }
         }
         plan_total_gib = p.total;
+#if defined(STRATA_MIXED_SPLIT)
+        tier_planned_full = p.full;
+        plan_missing_gib = p.total - p.experts + pack.sec_len[4] / 1073741824.0 + 0.0625 + acfg.reserve_gib - p.budget;
+#endif
         std::fprintf(stderr, "[ncx] PLAN: context %.2f + trunk %.2f + state %.2f (kv_max %.2f%s) + scratch %.2f + experts %.2f (%s%s) = %.2f GiB of budget %.2f GiB\n", p.ctx_gib, p.trunk,
                      p.state, p.kv_max, p.elastic_kv ? " elastic" : "", p.scratch, p.experts, p.full ? "full" : "pool ", p.full ? "" : std::to_string(p.nslots).c_str(), p.total, p.budget);
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx && !tier_planned_full) {
+        mx->no_fit(plan_missing_gib);
+        return false;
+    }
+#endif
     CK(cudaStreamCreate(&st));
     CK(cudaStreamCreateWithFlags(&st2, cudaStreamNonBlocking));
     CK(cudaStreamCreateWithFlags(&st3, cudaStreamNonBlocking));
@@ -1881,11 +1921,20 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
     }
     embed_t = need("tok_embeddings.weight");
     emb_row_bytes = (size_t)ncx::matrix_bytes(embed_t->code, 1, H);
+#if defined(STRATA_MIXED_SPLIT)
+    if (!mx || mx->need_embedding)
+#endif
     emb_host.assign(pack.ptr(*embed_t), pack.ptr(*embed_t) + embed_t->bytes);  // the embedding table stays in RAM (rows are gathered per token)
     CK(cudaMallocHost(&h_emb_raw, (size_t)std::max(Tmax, pp_max) * emb_row_bytes));
+#if defined(STRATA_MIXED_SPLIT)
+    if (!mx || mx->last()) {
+#endif
     lm_head = up_q("output.weight", VOCAB, H);
     final_norm = up_bf16("norm.weight", 1, H);
     readout = up_f32("wide_residual_readout.read_logit", 3);
+#if defined(STRATA_MIXED_SPLIT)
+    }
+#endif
     {
         std::vector<uint16_t> ones(LAT, f2bf(1.0f));
         ones768 = dalloc<bf16>(LAT);
@@ -2332,6 +2381,12 @@ void Engine::setup_experts() {
     for (auto& x : pack.experts) max_slab = std::max(max_slab, x.bytes);
     tier.slot_bytes = max_slab;
     tier.full = !peer && (n4 + (64ull << 20) <= avail);
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx && !tier.full) {
+        mx->no_fit(((double)n4 + (double)(64ull << 20) - (double)avail) / 1073741824.0);
+        throw MixedError("mixed split: a stage does not fit its card");
+    }
+#endif
     // the table of every slab
     std::vector<ncx::ExpDesc> tab(total_experts);
     auto fix_flags = [&](const ncx::Expert& x) {
@@ -4881,6 +4936,9 @@ void Engine::reset() {
                          kv_arena.mapped_bytes() / 1073741824.0, (tb - fb) / 1073741824.0);
         }
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx) mx->reset();
+#endif
 }
 
 void Engine::run_gdp(Layer& l, int T, bool skip_wo) {
@@ -5079,12 +5137,23 @@ void Engine::forward(const int* ids, int T) {
     pmark("start");
     kv_ensure(pos + T);
     if (peer) peer->begin_token(T, CLAMP);  // direct mode: the peer card runs the whole step as one graph, handshakes by mailbox
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx && !mx->first()) mx->take_rows(*this, ids, T);  // the earlier stages' rows instead of the embeddings
+    else {
+#endif
     embed_rows(ids, T);
     nc_embed_to_wide_streams(d_emb, d_streams, T, H, R, st);
+#if defined(STRATA_MIXED_SPLIT)
+    }
+#endif
     int bi = 0;
     static const int dbgp = std::getenv("NCX_DBG_SKIP") ? std::atoi(std::getenv("NCX_DBG_SKIP")) : 0;  // timing probes: 4 = no GDP layers, 8 = no shared experts, 16 = no router/down/up of the routed branch
     static const int wstep_env = std::getenv("NCX_WIDE_STEP") ? std::atoi(std::getenv("NCX_WIDE_STEP")) : -1;
+#if defined(STRATA_MIXED_SPLIT)
+    const bool wstep_on = mx ? false : (wstep_env >= 0) ? (wstep_env != 0) : !pack.is_gguf;  // a cut must not leave a write pending
+#else
     const bool wstep_on = (wstep_env >= 0) ? (wstep_env != 0) : !pack.is_gguf;
+#endif
     const bool use_wstep = wstep_on && T <= 8 && R == 3 && (H & 3) == 0 && taps_dir.empty() && !tap_cb && !sub_cb && !fuse_decode_ok(T) && dbgp == 0 && !spec_on;
     struct PendingWrite {
         const bf16* u0 = nullptr;
@@ -5539,6 +5608,14 @@ void Engine::forward(const int* ids, int T) {
         ++i;
     }
     if (pf_pending) { CK(cudaStreamWaitEvent(st, ev_pfj, 0)); pf_pending = false; }
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx && !mx->last()) {
+        mx->give_rows(*this, T);
+        pflush();
+        pos += T;
+        return;
+    }
+#endif
     if (use_wstep) flush_wstep(readout, final_norm, d_final_h, nullptr, nullptr, nullptr);
     else nc_wide_read_rmsnorm(d_streams, readout, final_norm, d_final_h, T, H, R, EPS, st, pack.is_gguf, nullptr);
     pmark("lastnorm");
@@ -5589,6 +5666,9 @@ void Engine::logits(int row0, int n) {
 #include "ncx_spec2.inc"
 #include "ncx_spec2_cmd.inc"
 #include "ncx_serve.inc"
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_mixed_worker.inc"
+#endif
 #include "ncx_tkbench.inc"
 #include "ncx_peer_engine.inc"
 
@@ -5727,7 +5807,12 @@ static int ncx_vmmtest() {
 
 #include "ncx_pptest.inc"
 
+#if defined(STRATA_MIXED_SPLIT)
+static NcxMixed* g_mixed = nullptr;  // never destroyed: its memory stays registered with the GPU runtime
+static int ncx_main(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     if (argc < 2) { std::fprintf(stderr, "usage: ncx s5check|run|golden|dumptaps --model PACK ...\n"); return 1; }
     {   // host wake-up policy of the per-layer router sync (NCX_SCHED=auto|spin|yield|block; spin measured no faster on the 3090 box)
         const char* sv = std::getenv("NCX_SCHED");
@@ -5781,9 +5866,15 @@ int main(int argc, char** argv) {
     const char* pool_env = std::getenv("NCX_PEER_POOL");
     bool peer_pool_arg = pool_env && std::strcmp(pool_env, "1") == 0;
 #endif
+#if defined(STRATA_MIXED_SPLIT)
+    MixedArgs mixed_args;
+#endif
     for (int i = arg_start; i < argc; ++i) {
         std::string a = argv[i];
         auto nx = [&]() { return std::string(i + 1 < argc ? argv[++i] : ""); };
+#if defined(STRATA_MIXED_SPLIT)
+        if (mixed_args.option(a, nx)) continue;
+#endif
         if (a == "--model" || a == "--info") model = nx();
         else if (a == "--kv") {
             NcKvType parsed = NcKvType::BF16;
@@ -5862,6 +5953,21 @@ int main(int argc, char** argv) {
         cudaGetDeviceCount(&nd);
         peer_dev_arg = nd >= 2 ? 1 : -1;
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (mixed_args.split(cmd)) {
+        std::string err;
+        if (peer_dev_arg != -1 || !vision_pack.empty()) err = "--peer-*, two-GPU options and --vision do not go together with a split";
+        if (conv_cache_mib_arg > 0) err = "the conversation cache is not supported in a split yet: use --conversation-cache-mib 0";
+        conv_cache_mib_arg = 0;  // (upstream's default would turn it on)
+        if (!tmax_arg_set) { tmax = 2048; tmax_arg_set = true; }  // every stage reads prompts in the same chunks
+        if (!kv_arg_set) { kv_arg = parse_kv_type(); kv_arg_set = true; }  // ... and keeps the same cache format
+        (void)::setenv("NCX_ELASTIC_KV", "0", 1);  // the whole context is allocated at the start
+        g_mixed = new NcxMixed();
+        g_mixed->need_embedding = cmd == "front-stage" ? mixed_args.stage == 0 : !dmtp_path.empty();
+        if (err.empty()) mixed_args.apply(*g_mixed, cmd, model, ctx, tmax, kv_arg, err);
+        if (!err.empty()) { std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); return 2; }
+    }
+#endif
     if (tmax <= 0) {
         ncx::ArchInfo ai0;
         tmax = 512;
@@ -5888,6 +5994,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     Engine e;
+#if defined(STRATA_MIXED_SPLIT)
+    e.mx = g_mixed;
+#endif
     if (kv_arg_set) {
         e.kv_type = kv_arg;
         e.kv_pinned = true;
@@ -5977,6 +6086,13 @@ int main(int argc, char** argv) {
         e.mtp.loaded = false;
         e.mtp.pack.close();
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (g_mixed) {
+        if (cmd == "front-stage") return run_front_stage(e, *g_mixed);
+        std::string err;
+        if (!g_mixed->connect(e, err)) { std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); return 1; }
+    }
+#endif
     if (cmd == "serve") {
         // greedy requests are decoded speculatively (draft from the request's predicted output and the history) when expected hit mass in VRAM reaches 40% (below that the CPU experts matter more and are kept); --spec 0|1 overrides.
         // In --peer-pool mode GPU0's local hot pool determines synchronous verify misses, so gate auto spec on local expected-hit coverage (#10765).
@@ -6624,3 +6740,17 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "unknown command %s\n", cmd.c_str());
     return 1;
 }
+#if defined(STRATA_MIXED_SPLIT)
+
+int main(int argc, char** argv) {
+    int rc = 1;
+    try {
+        rc = ncx_main(argc, argv);
+    } catch (const MixedError& x) {
+        std::fprintf(stderr, "[ncx] %s\n", x.what());
+    }
+    std::fflush(stdout);
+    if (g_mixed) g_mixed->finish();
+    return rc;
+}
+#endif
