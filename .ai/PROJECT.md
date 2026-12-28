@@ -16,6 +16,10 @@ status.
 Upstream runs this model in its own engine, `ncx` (`engine/src/nemochonk/ncx`). It does not use `generate.cpp`,
 `verify.cpp` or `prefill.cpp`, so the Qwen hooks do not apply. Only the library in `mixed_split/` is reused.
 
+**Goal (the Human User, 2026-12-28): a quiet setup with an even load and little RAM, at about the speed of one R9700.**
+Fan noise, power per card and free RAM count beside tok/s. A layout that is a little slower but quieter is a valid
+result, not a loss. All three cards (4070 + two R9700s) are a wanted layout, also because each card then has VRAM left.
+
 **Stage: early development.** The split's code (preparation and milestones M1 to M4 of
 `.ai/design/mistral-split-roadmap.md`) may be written now, on `mistral/<topic>` branches, and is labelled as untested
 until it has passed on the test machine. **M0 still decides whether the split is continued:** Mistral 5 Nano on plain

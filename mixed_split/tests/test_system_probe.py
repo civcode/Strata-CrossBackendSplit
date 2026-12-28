@@ -67,6 +67,8 @@ class Units(unittest.TestCase):
         self.assertEqual(sp.classify(['/x/engine-front/strata', '--front-stage']), 'front')
         self.assertEqual(sp.classify(['/x/engine/strata', '--pack']), 'engine')
         self.assertEqual(sp.classify(['/x/bin/strata-vision-hip']), 'vision')
+        self.assertEqual(sp.classify(['/b/ncx', 'front-stage', '--model', 'm']), 'front')
+        self.assertEqual(sp.classify(['/b/strata-nemochonk', 'serve', '--front-exe', '/b/ncx']), 'engine')
         self.assertEqual(sp.classify(['python3', '/r/serve/server.py']), 'server')
         self.assertEqual(sp.classify(['node', '/usr/lib/pi/cli.js', '--mode', 'json']), 'pi')
         self.assertEqual(sp.classify(['cc1plus', 'x.cpp']), 'build')
