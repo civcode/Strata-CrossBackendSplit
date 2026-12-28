@@ -5969,14 +5969,12 @@ int main(int argc, char** argv) {
         if (peer_dev_arg != -1 || !vision_pack.empty()) err = "--peer-*, two-GPU options and --vision do not go together with a split";
         if (conv_cache_mib_arg > 0) err = "the conversation cache is not supported in a split yet: use --conversation-cache-mib 0";
         conv_cache_mib_arg = 0;  // (upstream's default would turn it on)
-        if (cmd == "serve" && prefix_cache_arg != 0) std::fprintf(stderr, "[ncx] mixed split: checkpoints are not part of this build, every request reads its whole prompt\n");
-        prefix_cache_arg = 0;
         if (!tmax_arg_set) { tmax = 2048; tmax_arg_set = true; }  // every stage reads prompts in the same chunks
         if (!kv_arg_set) { kv_arg = parse_kv_type(); kv_arg_set = true; }  // ... and keeps the same cache format
         (void)::setenv("NCX_ELASTIC_KV", "0", 1);  // the whole context is allocated at the start
         g_mixed = new NcxMixed();
         g_mixed->need_embedding = cmd == "front-stage" ? mixed_args.stage == 0 : !dmtp_path.empty();
-        if (err.empty()) mixed_args.apply(*g_mixed, cmd, model, ctx, tmax, kv_arg, err);
+        if (err.empty()) mixed_args.apply(*g_mixed, cmd, model, ctx, tmax, kv_arg, max_ckpts_arg, err);
         if (!err.empty()) { std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); return 2; }
     }
 #endif
@@ -6103,7 +6101,7 @@ int main(int argc, char** argv) {
     }
 #if defined(STRATA_MIXED_SPLIT)
     if (g_mixed) {
-        if (cmd == "front-stage") return run_front_stage(e, *g_mixed);
+        if (cmd == "front-stage") return run_front_stage(e, *g_mixed, max_ckpts_arg);
         std::string err;
         if (!g_mixed->connect(e, err)) { std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); return 1; }
     }

@@ -4,6 +4,7 @@
 // Every function mixes what the real one depends on: its input rows, the weights it is given (by their first 16 bytes),
 // the recurrent state or the cached rows before it.  So a missing layer, wrong weights, a lost or doubled state step, a wrong
 // position or an incomplete copy changes every token that follows, while the same steps always give the same tokens.
+// The prompt kernels and the decode kernels agree here, so a prompt read again must give what the written tokens gave.
 #include "fake_cuda.hpp"
 #include "nc_kernels.cuh"
 #include "ncx_kernels.hpp"
@@ -83,7 +84,7 @@ static void attend(const bf16* q, const void* kc, const void* vc, const int32_t*
         for (int c = 0; c < p0; ++c) h = mix(h, mix(rd((const char*)kc + (size_t)c * rb), rd((const char*)vc + (size_t)c * rb)));
         for (int t = 0; t < T; ++t) {
             h = mix(h, mix(rd((const char*)kc + (size_t)(p0 + t) * rb), rd((const char*)vc + (size_t)(p0 + t) * rb)));
-            wr(o + (size_t)t * heads * hd, mix(mix(h, rd(q + (size_t)t * heads * hd)), sparse ? rd(sparse + (size_t)t * topk) : 6));
+            wr(o + (size_t)t * heads * hd, mix(mix(h, rd(q + (size_t)t * heads * hd)), sparse && p0 + t + 1 > 2048 ? rd(sparse + (size_t)t * topk) : 6));
         }
     });
 }
@@ -107,8 +108,8 @@ void launch_decode_bf16(int code, const uint8_t* s, int rows, int cols, bool, co
     const size_t rb = (size_t)matrix_bytes(code, 1, (uint64_t)cols);
     each(rows, [=](int t) { const uint8_t* p = s + (size_t)t * rb; const u64 h = rb >= 16 ? id16(p) : rd(p); if (h != id16("\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0")) wr(o + (size_t)t * cols, h); });
 }
-void launch_gemv_iq_bf16(int, const uint8_t* w, const bf16* x, int M, int N, int K, bool act, float, bf16* y, cudaStream_t) {
-    each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), mix(id16(w), act))); });
+void launch_gemv_iq_bf16(int, const uint8_t* w, const bf16* x, int M, int N, int K, bool, float, bf16* y, cudaStream_t) {
+    each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), mix(id16(w), 1))); });  // = nc_bf16_linear with the decoded weights
 }
 // logits: a favourite token and a few others, so that drafts from the history are right now and then
 void launch_gemv_iq_f32(int, const uint8_t* w, const bf16* x, int M, int N, int K, float* y, cudaStream_t) {

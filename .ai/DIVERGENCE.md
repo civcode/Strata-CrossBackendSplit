@@ -21,12 +21,13 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | File | What it adds |
 | --- | --- |
 | `ncx_mixed.inc` (new) | `NcxMixed`: a stage's layer range, shrinking the model to it, starting the workers, the link, rows in and out |
-| `ncx_mixed_worker.inc` (new) | `ncx front-stage` (the worker's loop), the split's options, `NCX_SPLIT_TEST_REFUSE` for tests |
+| `ncx_mixed_worker.inc` (new) | `ncx front-stage` (the worker's loop), the split's options, `NCX_SPLIT_TEST_REFUSE` and `NCX_SPLIT_TEST_LOSE` for tests |
 | `ncx_main.cu`, `Engine::load` | Shrinks the model after opening it; skips head, final norm and readout unless last; refuses to start when a stage does not fit |
 | `ncx_main.cu`, `Engine::forward` | Start: later stages take rows instead of embedding tokens. End: all but the last hand their rows on. Never leaves a write pending |
 | `ncx_main.cu`, `Engine::reset` | Resets every stage |
 | `ncx_spec2.inc`, `ncx_dmtp.inc`, `ncx_fastmtp_ident2.inc` | The commit of a draft window goes to every stage. `ident2` also runs without a drafter |
-| `ncx_serve.inc` | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
+| `ncx_serve.inc`, checkpoints | A checkpoint counts only when every worker saved its part; the host's list of checkpoints goes with it. Before a restore every worker goes back first; if one cannot, all stages read the prompt again |
+| `ncx_serve.inc`, requests | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
 | `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build and backend |
 | `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
 

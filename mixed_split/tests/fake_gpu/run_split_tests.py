@@ -12,6 +12,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent / "tools"))
+from ncx_session import Engine  # noqa: E402
+
 OUT = Path(sys.argv[1]).resolve()
 NCX = OUT / "ncx"
 W = OUT / "work"
@@ -89,45 +92,14 @@ def test_refusals() -> None:
     check(not workers(), "no worker is left behind")
 
 
-class Serve:
-    """`ncx serve` as Strata's server talks to it."""
-
+class Serve(Engine):
     def __init__(self, *args: str, env: dict | None = None) -> None:
         self.log = open(W / "serve.log", "w+", encoding="utf-8")
-        self.p = subprocess.Popen([str(NCX), "serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", "--conversation-cache-mib", "0", *args],
-                                  env={**ENV, **(env or {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, bufsize=1)
-        self.info = ""
-        for ln in self.p.stdout:
-            self.info += ln if ln.startswith("INFO") else ""
-            if ln.startswith("READY"):
-                break
+        cmd = [str(NCX), "serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", "--conversation-cache-mib", "0", *args]
+        super().__init__(cmd, {**ENV, **(env or {})}, self.log)
 
-    def ask(self, ids: list[int], n: int, opts: str = "", stop_after: int = 0, act=None) -> tuple[list[int], str]:
-        """The answer's tokens and the last line (DONE ..., ERR ..., or empty when the engine ended)."""
-        self.p.stdin.write(f"GEN {n} {opts} {','.join(map(str, ids))}\n")
-        out: list[int] = []
-        self.resumed = 0
-        for ln in self.p.stdout:
-            if ln.startswith("RESUME "):
-                self.resumed = int(ln.split()[1])
-            elif ln.startswith("T "):
-                out.append(int(ln.split()[1]))
-                if stop_after and len(out) == stop_after:
-                    self.p.stdin.write("STOP\n")
-                if act and len(out) == 5:
-                    act()
-                    act = None
-            elif ln.startswith(("DONE", "ERR")):
-                return out, ln.strip()
-        return out, ""
-
-    def end(self, timeout: int = 90) -> int:
-        try:
-            self.p.stdin.write("QUIT\n")
-            self.p.stdin.close()
-        except OSError:
-            pass
-        rc = self.p.wait(timeout)
+    def end(self) -> int:
+        rc = self.quit()
         self.log.seek(0)
         self.err = self.log.read()
         return rc
@@ -211,6 +183,74 @@ def test_failures() -> None:
     s.p.wait(30)
     time.sleep(1.5)
     check(not workers(), "a worker ends when its host is gone")
+
+
+def session(s: Serve, turns: int = 14) -> tuple[list[list[int]], list[int]]:
+    """An agent's session: the prompt grows by each answer and a tool result, sometimes goes back, sometimes another chat comes in."""
+    corpus = prompts()[3]
+    ids = corpus[:4200]  # past one checkpoint at 4,096 tokens
+    answers_, resumed, at = [], [], 4200
+    old: list[list[int]] = []
+    for t in range(turns):
+        if t in (5, 9):
+            ids = old[t - 3] + corpus[100:140 + t]  # an earlier state goes on differently
+        if t == 11:
+            s.ask(prompts()[1], 10)  # another conversation takes the state away
+        a = s.ask(ids, 30, "predict=" + ",".join(map(str, answers_[-1])) if answers_ and t % 2 else "")[0]
+        answers_.append(a)
+        resumed.append(s.resumed)
+        old.append(ids + a)
+        ids = ids + a + corpus[(at := (at + 97) % 4000):at + 60]
+    return answers_, resumed
+
+
+def test_sessions() -> None:
+    """M3: checkpoints on every stage."""
+    fresh = Serve("--spec", "0", "--prefix-cache", "0")
+    want, none = session(fresh)
+    fresh.end()
+    one = Serve("--spec", "0")
+    same, resumed = session(one)
+    one.end()
+    check(not any(none) and same == want and sum(r > 0 for r in resumed) >= 11, "one process: checkpoints do not change the answers", str(resumed))
+    for cut in [(3,), (6,), (2, 3)]:
+        for spec in "0", "1":
+            s = Serve("--spec", spec, *front(*cut))
+            got, r = session(s)
+            check(s.end() == 0 and got == want, f"same answers as fresh reads, workers {cut}, drafting {spec}", s.err[-300:])
+            check(r == resumed and "is lost" not in s.err, "it goes on from the same checkpoints as one process", f"{r} instead of {resumed}")
+    few = Serve("--spec", "1", "--max-ckpts", "2")
+    _, r2 = session(few)
+    few.end()
+    s = Serve("--spec", "1", "--max-ckpts", "2", *front(2, 3))
+    got, r = session(s)
+    check(s.end() == 0 and got == want and r == r2 and "is lost" not in s.err, "with room for two checkpoints only", f"{r} instead of {r2} {s.err[-200:]}")
+    s = Serve("--spec", "1", *front(3), env={"NCX_SPLIT_TEST_LOSE": "1"})
+    got, r = session(s, 6)
+    check(s.end() == 0 and got == want[:6] and not any(r) and "is lost, reading the prompt again" in s.err, "a lost part leads to a full read, not to a wrong answer", str(r))
+    s = Serve("--spec", "1", *front(3), env={"NCX_SPLIT_TEST_REFUSE": "60"})
+    a = [s.ask(prompts()[1] + prompts()[0][:5 * i], 40) for i in range(1, 6)]
+    check(sum(x[1].startswith("ERR") for x in a) == 1 and s.end() == 0, "a refused step in a session costs one request", str([x[1] for x in a]))
+
+
+def test_tools() -> None:
+    """The launch check and the session tool on a real start."""
+    args = [*BASE[:2], *BASE[4:]]
+    split = {"exe": str(NCX), "gpu": 1, "env": {"HSA_ENABLE_SDMA": "0"}, "args": [*args, "--conversation-cache-mib", "0", *front(3)]}
+    (W / "split.json").write_text(json.dumps(split))
+    (W / "one.json").write_text(json.dumps({**split, "args": args}))
+    tool = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_session.py")]
+    small = ["--turns", "14", "--start", "4300", "--answer", "20", "--grow", "60"]
+    for name in "one", "split":
+        r = subprocess.run([*tool, "run", str(W / f"{name}.json"), str(W / f"{name}-out.json"), *small], capture_output=True, text=True)
+        check(r.returncode == 0 and "complete" in r.stdout, f"a session with {name}.json", r.stdout[-300:] + r.stderr[-300:])
+    r = subprocess.run([*tool, "compare", str(W / "one-out.json"), str(W / "split-out.json")], capture_output=True, text=True)
+    check(r.returncode == 0, "both sessions are identical", r.stdout)
+    chk = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_check_launch.py")]
+    r = subprocess.run([*chk, str(W / "split.json"), "--log", str(W / "split-out.log")], capture_output=True, text=True)
+    check(r.returncode == 0, "the launch check accepts config and log", r.stdout + r.stderr)
+    r = subprocess.run([*chk, str(W / "split.json"), "--log", str(W / "one-out.log")], capture_output=True, text=True)
+    check(r.returncode == 1 and "linked" in r.stdout, "and refuses the log of one process", r.stdout)
 
 
 def main() -> int:

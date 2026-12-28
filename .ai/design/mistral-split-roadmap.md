@@ -152,7 +152,7 @@ The drafting policy picks window sizes from measured times, so two runs can use 
 
 ### Check
 
-- [ ] A recorded agent session with many restores gives the same greedy answers as fresh reads of the same prompts, drafting off.
+- [ ] An agent session with many restores (`mixed_split/tools/ncx_session.py`) gives the same greedy answers as one process that got the same requests, drafting off. Fresh reads are a second check only if one process passes it: written and prompt tokens go through different kernels.
 - [ ] After every step, all stages report the same position, key and checkpoint list.
 - [ ] A checkpoint removed on purpose from one worker leads to a full read, not to a wrong answer.
 - [ ] A long session leaves RAM and swap use stable, and the kernel log clean.

@@ -405,7 +405,7 @@ Each milestone ends with a check that passes or fails. Work stops at the first f
 3. **M2: drafting and serving.** Commit, sampling and the serve loop on two R9700s.
    - **Pass:** greedy output is the same with `--spec 1` and `--spec 0`, over prompts that force accepted, partly accepted and rejected windows.
 4. **M3: sessions.** Snapshot, restore and reset on every stage.
-   - **Pass:** a recorded agent session with many restores gives the same greedy output as fresh reads. Every stage reports the same position and key after each step.
+   - **Pass:** an agent session with many restores gives the same greedy output as one process with the same requests. Every stage reports the same position and key after each step.
 5. **M4: mixed cards.** CUDA worker, HIP host.
    - **Pass:** M2 and M3 hold on their own terms. Upstream’s reference test (`golden`) stays within the range of the two single-vendor results.
 6. **M5: overlapped prompts, three stages.**

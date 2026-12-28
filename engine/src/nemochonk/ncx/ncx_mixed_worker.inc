@@ -2,12 +2,12 @@
 // Included by ncx_main.cu after ncx_serve.inc, inside the anonymous namespace.
 
 struct NcxFrontWorker final : ms::FrontBackend {
-    struct Part {};
     Engine& e;
     NcxMixed& mx;
-    ms::FrontSessionBook<Part, int> book{1, 0};  // the tokens this stage's state stands for
-    int win_pos = 0;                             // where the open window started
-    NcxFrontWorker(Engine& e_, NcxMixed& m_) : e(e_), mx(m_) {}
+    ms::FrontSessionBook<NcxCkpt, int> book;  // the tokens this stage's state stands for, and its parts of the host's checkpoints
+    int win_pos = 0;                          // where the open window started
+    // the host names the parts to keep with every checkpoint; the spare places only cover parts of a branch it has left
+    NcxFrontWorker(Engine& e_, NcxMixed& m_, int max_ckpts) : e(e_), mx(m_), book((size_t)std::max(1, max_ckpts) + 4, 0) {}
 
     bool one_token_windows_commit() const override { return true; }
     bool attach(const ms::LinkIdentity&, ms::SharedRegion&&, std::string& err) override { err = "already attached"; return false; }
@@ -50,12 +50,38 @@ struct NcxFrontWorker final : ms::FrontBackend {
         if (n > e.Tmax) { err = "a prompt chunk of " + std::to_string(n) + " tokens, at most " + std::to_string(e.Tmax); return false; }
         return book.on_prefill(tok, n, pos0, err) && forward(tok, (int)n, err);
     }
-    bool session(ms::SessionOp op, int64_t, int64_t, std::string& err) override {
+    bool keep_parts(const std::vector<int64_t>& lens, std::string&) override {
+        (void)book.keep_parts(lens.data(), lens.size());
+        return true;
+    }
+    bool session(ms::SessionOp op, int64_t key, int64_t n, std::string& err) override {
         switch (op) {
             case ms::SessionOp::Reset:
                 e.reset();
                 book.on_reset();
+                book.clear_stores();  // the K/V rows below the old checkpoints are overwritten from now on
                 return true;
+            case ms::SessionOp::Snapshot: {
+                static const bool lose = std::getenv("NCX_SPLIT_TEST_LOSE") != nullptr;  // tests: a part that is not kept
+                if (!book.check(key, n, "a checkpoint", err)) return false;
+                NcxCkpt c;
+                c.toks.assign(book.history().begin(), book.history().end());
+                ncx_ckpt_save(e, c);
+                if (!lose || !mx.first()) book.put_part(key, n, std::move(c));
+                return true;
+            }
+            case ms::SessionOp::Restore: {
+                if (n < 0 || n > (int64_t)book.history().size() || book.key_at(n) != key) {
+                    err = "the checkpoint at " + std::to_string(n) + " tokens is not of this conversation";
+                    return false;
+                }
+                const NcxCkpt* c = book.find_part(key, n);
+                if (!c) { err = "no checkpoint at " + std::to_string(n) + " tokens is kept here"; return false; }
+                ncx_ckpt_restore(e, *c);
+                if (!mx.first()) mx.reader.resync(mx.mark(mx.stage - 1));
+                book.set_history(std::vector<int32_t>(c->toks.begin(), c->toks.end()));
+                return true;
+            }
             case ms::SessionOp::Abandon:  // the window is dropped: nothing was committed
                 e.pos = (int)book.history().size();
                 book.on_abandon();
@@ -83,7 +109,7 @@ static void ncx_worker_streams() {
     (void)::sigaction(SIGTERM, &sa, nullptr);
 }
 
-static int run_front_stage(Engine& e, NcxMixed& mx) {
+static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
     std::string err;
     ms::LinkIdentity theirs;
     ms::SharedRegion region;
@@ -99,7 +125,7 @@ static int run_front_stage(Engine& e, NcxMixed& mx) {
     mx.linked = true;
     std::fprintf(stderr, "[ncx] stage %d/%d ready\n", mx.stage, mx.n_stages);
     gdp_hist_setup(e);  // every stage commits its own recurrent layers
-    NcxFrontWorker w(e, mx);
+    NcxFrontWorker w(e, mx, max_ckpts);
     w.book.on_reset();
     const int rc = ms::serve_front_greeted(ms::kWorkerSocketFd, w, theirs, err);
     if (rc != 0) std::fprintf(stderr, "[ncx] stage %d: %s\n", mx.stage, err.c_str());
@@ -129,7 +155,7 @@ struct MixedArgs {
         return true;
     }
     bool split(const std::string& cmd) const { return !workers.empty() || cmd == "front-stage"; }
-    void apply(NcxMixed& mx, const std::string& cmd, const std::string& model, int ctx, int tmax, NcKvType kv, std::string& err) {
+    void apply(NcxMixed& mx, const std::string& cmd, const std::string& model, int ctx, int tmax, NcKvType kv, int max_ckpts, std::string& err) {
         err = bad;
         mx.model = model;
         if (!err.empty()) return;
@@ -146,6 +172,6 @@ struct MixedArgs {
         static const char* const known[] = {"serve", "golden", "gen", "run", "dumptaps", "spec", "spec2", "ident2", "bench"};
         if (std::none_of(std::begin(known), std::end(known), [&](const char* k) { return cmd == k; })) { err = "`" + cmd + "` does not work with a split in this build"; return; }
         mx.specs = workers;
-        (void)mx.start_workers(ctx, tmax, kv, err);
+        (void)mx.start_workers(ctx, tmax, kv, max_ckpts, err);
     }
 };

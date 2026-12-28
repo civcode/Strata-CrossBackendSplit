@@ -44,7 +44,7 @@ struct NcxMixed {
     bool last() const { return host(); }
 
     // ---- start: the workers load while the host loads
-    bool start_workers(int ctx, int tmax, NcKvType kv, std::string& err) {
+    bool start_workers(int ctx, int tmax, NcKvType kv, int max_ckpts, std::string& err) {
         n_stages = (int)specs.size() + 1;
         stage = n_stages - 1;
         if (n_stages > ms::kMaxStages) { err = "too many workers"; return false; }
@@ -56,7 +56,7 @@ struct NcxMixed {
             if (w.gpu.empty()) { err = "worker " + std::to_string(s) + " has no --front-gpu"; return false; }
             std::vector<std::string> a = {"front-stage", "--model", model, "--ctx", std::to_string(ctx), "--tmax", std::to_string(tmax), "--kv",
                                           nc_kv_type_name(kv), "--stage", std::to_string(s) + "/" + std::to_string(n_stages), "--stage-layers",
-                                          std::to_string(at) + ":" + std::to_string(at + w.layers)};
+                                          std::to_string(at) + ":" + std::to_string(at + w.layers), "--max-ckpts", std::to_string(max_ckpts)};
             a.insert(a.end(), w.args.begin(), w.args.end());
             at += w.layers;
             ms::WorkerProcess p;
@@ -184,6 +184,28 @@ struct NcxMixed {
     }
     /// After this stage's layers, on every stage but the last.
     void give_rows(Engine& e, int T);
+    /// The checkpoint of `toks` on every worker.  `keep`: the lengths of all checkpoints the host holds, this one among them;
+    /// the workers drop every other one of this conversation.  False: a worker could not, so the host drops its own.
+    bool snapshot(const std::vector<int>& toks, const std::vector<int64_t>& keep) {
+        std::string err;
+        const int64_t n = (int64_t)toks.size();
+        if (chain.snapshot(ms::token_key(toks.data(), n), n, keep, err)) return true;
+        if (chain.broken()) fail(err);
+        std::fprintf(stderr, "[ncx] mixed split: no checkpoint at %lld tokens: %s\n", (long long)n, err.c_str());
+        return false;
+    }
+    /// Every worker goes back to the checkpoint of `toks`; the host restores its own part only after that.  False: a worker does
+    /// not have it, and nothing may go on before a reset.
+    bool restore(const std::vector<int>& toks) {
+        if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+        std::string err;
+        const int64_t n = (int64_t)toks.size();
+        const bool ok = chain.session(ms::SessionOp::Restore, ms::token_key(toks.data(), n), n, err);
+        if (!ok && chain.broken()) fail(err);
+        if (!ok) std::fprintf(stderr, "[ncx] mixed split: the checkpoint at %lld tokens is lost, reading the prompt again: %s\n", (long long)n, err.c_str());
+        reader.resync(mark(stage - 1));
+        return ok;
+    }
     /// With Engine::reset: a new conversation on every stage.
     void reset() {
         if (!linked) return;

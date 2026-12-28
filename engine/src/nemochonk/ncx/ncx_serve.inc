@@ -626,6 +626,13 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         ncx_ckpt_save(e, c);
         c.used = ++clock;
         cks.push_back(std::move(c));
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx) {  // it counts only when every stage has its part; the list says which checkpoints are left
+            std::vector<int64_t> keep;
+            for (const auto& k : cks) keep.push_back((int64_t)k.toks.size());
+            if (!e.mx->snapshot(cks.back().toks, keep)) cks.pop_back();
+        }
+#endif
     };
 
     uint64_t gen_seq = 0;
@@ -816,6 +823,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         const double t0 = now_s();
         bool mtp_live = e.mtp.loaded && g_serve_spec && !has_new_img_tokens;  // the MTP cells are kept in step through this request
         bool have_prev = false;
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx && best && !e.mx->restore(best->toks)) best = nullptr;  // a stage lost its part: all of them read the whole prompt
+#endif
         if (use_parked) {
             best_parked->used = ++park_clock;
             park_live(best_parked);
