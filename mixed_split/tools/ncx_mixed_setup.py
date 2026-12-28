@@ -110,13 +110,15 @@ def cuts(tables: list[dict], hold: float, layer_ms: list[float] | None = None, h
     return sorted(out, key=lambda c: (max(0.0, round(max(c["ms"]) - best - 0.1, 2)), -room(c)))
 
 
-def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str) -> dict:
+def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str, vision: str = "") -> dict:
     cfg = {k: v for k, v in base.items() if not k.startswith("nemochonk_vision") and k not in ("vision", "vision_device", "gpus", *SERVER_KEYS)}
     exe, card = stages[-1]
     args = [*kept_args([str(a) for a in base["args"]]), "--ctx", str(ctx), "--tmax", str(tmax), "--kv", kv, "--conversation-cache-mib", "0"]
     for (w_exe, w_card), k in zip(stages, layers):
         args += ["--front-exe", w_exe, "--front-layers", str(k), "--front-gpu", w_card]
     cfg.update(exe=exe, gpu=int(card), backend=backend, ctx=ctx, args=args, env={**(base.get("env") or {}), "HSA_ENABLE_SDMA": "0"})
+    if vision:  # the server adds --vision; the encoder runs in the host process, on the processor (about 2 GiB of RAM)
+        cfg |= {"nemochonk_vision": vision, "nemochonk_vision_device": "cpu", "nemochonk_vision_ram_gib": 2.0}
     return cfg
 
 
@@ -145,6 +147,7 @@ def main() -> int:
     ap.add_argument("--ctx", type=int)
     ap.add_argument("--tmax", type=int, default=2048)
     ap.add_argument("--kv", default="bf16")
+    ap.add_argument("--vision", metavar="FILE", default="", help="NemoChonk-Nano-95B-A7B-Vision.strata: the model reads pictures, too")
     a = ap.parse_args()
     if (a.what == "config") != bool(a.out):
         ap.error("`config` needs OUT.json, `plan` does not take it")
@@ -194,7 +197,7 @@ def main() -> int:
         sys.exit(f"--layers needs {len(stages) - 1} number(s), one per worker")
     if not any(c["layers"][:-1] == layers for c in fits):
         print(f"WARNING: {layers} does not fit by this estimate{' or leaves less free than --keep-gib' if keep else ''}; the engine refuses to start if the memory is not enough")
-    cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"])
+    cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"], str(Path(a.vision).expanduser().resolve()) if a.vision else "")
     out = Path(a.out).expanduser()
     if out.resolve() == Path(a.base).expanduser().resolve():
         sys.exit("OUT must not be BASE")

@@ -1,7 +1,7 @@
 # Status: Mistral split
 
-Turn holder: **the Human User:** he works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
-(gate 1). No handoff is open. **Next for Chat AI:** images in the split (wanted, not urgent).
+Turn holder: **Coding Agent, handoff m0006** on `mistral/vision`: pictures in the split. Meanwhile **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+(gate 1). After m0006 passes, `nano` moves to the new builds.
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-split` and `build-ncx-cuda-split`: **do not delete or rebuild these while he works with it.**
 
@@ -53,6 +53,7 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/m2-serving` | draft windows, server, failures, time records | m0003 |
 | `mistral/m3-sessions` | checkpoints on every stage | m0004 skipped, checked in m0005 |
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
+| `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, not tested on a card |
 
 - **From m0002 on, all work and all handoffs are on `mistral/m4-mixed-cards`,** which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
 - `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. `mistral/m4-mixed-cards` followed as a whole after report m0005, because that is the build that was tested.

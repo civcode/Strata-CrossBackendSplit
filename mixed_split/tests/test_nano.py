@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-ENGINE = '#!/bin/sh\necho \'{{"protocol": 9, "build": "x", "backend": "{}"}}\'\n'
+ENGINE = '#!/bin/sh\necho \'{{"protocol": 9, "build": "x", "backend": "{}"{}}}\'\n'
 SERVER = """import json, os, signal, sys, time
 cfg = json.load(open(sys.argv[sys.argv.index("--config") + 1]))
 print("sdma", os.environ.get("HSA_ENABLE_SDMA"), cfg["env"]["HSA_ENABLE_SDMA"], "ctx", cfg["ctx"], "any", "--any-model" in sys.argv, flush=True)
@@ -33,12 +33,12 @@ class Nano(unittest.TestCase):
         shutil.copy(REPO / "nano", self.root / "nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         for path, backend in (("build-ncx-cuda-split/ncx", "cuda"), ("build-ncx-hip-split/strata-nemochonk", "hip")):
-            self.write(path, ENGINE.format(backend)).chmod(0o755)
+            self.write(path, ENGINE.format(backend, "")).chmod(0o755)
         self.write("terminal/serve/server.py", SERVER)
         (self.root / "terminal/.venv/bin").mkdir(parents=True)
         (self.root / "terminal/.venv/bin/python").symlink_to(sys.executable)
         old = ["--model", str(self.write("m.gguf", "")), "--ctx", "131072"]
-        self.write("out/handoff-m0001/nano-hip.json", json.dumps({"arch": "nemochonk", "exe": "/x", "args": old, "args_written": old, "nemochonk_dmtp5": "/d", "log": "/old.log"}))
+        self.write("out/handoff-m0001/nano-hip.json", json.dumps({"arch": "nemochonk", "exe": "/x", "args": old, "args_written": old, "nemochonk_dmtp5": str(self.root / "x/d"), "log": "/old.log"}))
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = str(s.getsockname()[1])
@@ -72,6 +72,21 @@ class Nano(unittest.TestCase):
             self.assertNotIn("args_written", cfg)
             self.assertEqual(cfg["args"].count("--front-exe"), 1 if name.startswith("two") else 2)
             self.assertTrue(cfg["log"].endswith(f"out/nano/{name}.log"))
+
+    def test_pictures_need_the_module_and_the_build(self):
+        def config(*args):
+            r = self.nano("triple-256k", "--dry-run", *args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads((self.root / "out/nano/triple-256k.json").read_text()), r.stdout
+        for path, backend in (("build-ncx-cuda-vision/ncx", "cuda"), ("build-ncx-hip-vision/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "images": true')).chmod(0o755)
+        self.assertIn("text only", config("--build", "vision")[1])
+        module = str(self.write("x/NemoChonk-Nano-95B-A7B-Vision.strata", ""))
+        self.assertNotIn("nemochonk_vision", config()[0])  # the older build
+        cfg, words = config("--build", "vision")
+        self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
+        self.assertIn("text and pictures", words)
+        self.assertIn("build-ncx-hip-vision", cfg["exe"])
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)

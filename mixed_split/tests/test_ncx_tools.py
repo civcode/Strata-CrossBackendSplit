@@ -139,6 +139,15 @@ class Setup(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mk.measured_layer_ms(bad, stages)
 
+    def test_pictures(self):
+        with tempfile.NamedTemporaryFile() as f:
+            cfg = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name)
+            can = {k: {**v, "images": True} for k, v in INFO.items()}
+            self.assertEqual(chk.problems(cfg, lambda e: can.get(e, {})), [])
+            self.assertTrue(any("reads no pictures" in b for b in chk.problems(cfg, lambda e: INFO.get(e, {}))))
+            self.assertTrue(any("must be" in b for b in chk.problems({**cfg, "nemochonk_vision_device": "gpu"}, lambda e: can.get(e, {}))))
+        self.assertTrue(any("is not there" in b for b in chk.problems(cfg, lambda e: can.get(e, {}))))
+
     def test_config(self):
         base = {"arch": "nemochonk", "exe": "component:strata-nemochonk", "gpu": [0, 1], "nemochonk_dmtp5": "/d", "nemochonk_vision": "/v", "nemochonk_vision_device": "gpu", "env": {"A": "1"},
                 "args": ["--model", "/m", "--ctx", "8192", "--peer-auto", "--vision", "/v", "--kv", "q8_0", "--ram-gib", "20", "--spec", "1"]}

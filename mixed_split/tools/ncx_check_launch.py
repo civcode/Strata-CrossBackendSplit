@@ -84,9 +84,18 @@ def problems(cfg: dict, info=split_info) -> list[str]:
         elif (i["backend"], w["gpu"]) in used:
             bad.append(f"{name} and {used[(i['backend'], w['gpu'])]} use the same card ({i['backend']} {w['gpu']})")
         used[(i["backend"], w["gpu"])] = name
-    for flag in ("--vision", "--peer-auto", "--peer-device", "--gpus", "--gpu-ids"):
+    for flag in ("--peer-auto", "--peer-device", "--gpus", "--gpu-ids"):
         if flag in args and not (flag == "--gpus" and value(args, flag) == "1"):
             bad.append(f"{flag} does not go together with a split")
+    if "--vision" in args:
+        bad.append('--vision does not belong in "args": name the picture module in "nemochonk_vision"')
+    if cfg.get("nemochonk_vision"):
+        if host and not host.get("images"):
+            bad.append("this build of the split reads no pictures: build it again, or leave out nemochonk_vision")
+        if cfg.get("nemochonk_vision_device") != "cpu":
+            bad.append('"nemochonk_vision_device" must be "cpu": the planner knows nothing of an encoder on a card')
+        if not Path(str(cfg["nemochonk_vision"])).is_file():
+            bad.append(f"the picture module is not there: {cfg['nemochonk_vision']}")
     return bad
 
 

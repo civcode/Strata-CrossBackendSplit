@@ -213,6 +213,32 @@ struct NcxMixed {
         return ok;
     }
     /// With Engine::reset: a new conversation on every stage.
+    /// The encoder's rows for the new pictures of the prompt `ids` (its tail from `from` on), to the first stage.  After the
+    /// restore or reset that starts a request: both drop what was left of the last one.  `imgs`: every picture of the prompt.
+    template <class Img> void images(const std::vector<uint16_t>& bf16_rows, const std::vector<int>& ids, int from, const std::vector<Img>& imgs) {
+        ms::FrontImages im;
+        im.n = (int64_t)ids.size();
+        im.mrope.assign(3, 0);  // the message wants a position table; this model has no positions
+        im.rows.resize(bf16_rows.size());
+        for (size_t i = 0; i < bf16_rows.size(); ++i) { const uint32_t u = (uint32_t)bf16_rows[i] << 16; std::memcpy(&im.rows[i], &u, 4); }
+        int64_t left = (int64_t)(bf16_rows.size() / H);
+        size_t k = imgs.size();
+        for (int64_t n = left; n > 0 && k > 0;) n -= imgs[--k].n_tokens;  // the new ones are the last ones
+        int64_t open = 0;
+        for (size_t i = (size_t)from; i < ids.size() && left > 0; ++i) {
+            if (ids[i] != 10) continue;
+            if (open == 0) {
+                if (k >= imgs.size()) break;
+                im.images.push_back({(int64_t)i, (uint64_t)imgs[k].hash, (int64_t)imgs[k].n_tokens});
+                open = imgs[k++].n_tokens;
+            }
+            --open;
+            --left;
+        }
+        std::string err;
+        if (left != 0 || open != 0) fail("the pictures and their places in the prompt do not match");
+        if (!chain.worker(0).images(im, err)) fail("stage 0: " + err);
+    }
     void reset() {
         if (!linked) return;
         if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }

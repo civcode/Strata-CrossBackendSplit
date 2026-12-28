@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
 
-    ./nano NAME [--port 8080] [--dry-run]
+    ./nano NAME [--port 8080] [--dry-run] [--build split]
 
 Writes the run config to out/nano/NAME.json, checks it, and starts Strata's server with it. Ctrl+C stops it. What the server prints
 is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
@@ -23,9 +23,8 @@ import ncx_check_launch as check  # noqa: E402
 import ncx_mixed_setup as setup  # noqa: E402
 
 BASE = ROOT / "out" / "handoff-m0001" / "nano-hip.json"  # the one-card config: model, drafter, tokenizer. Only read
-NVIDIA = (str(ROOT / "build-ncx-cuda-split" / "ncx"), "0")
-AMD_1 = (str(ROOT / "build-ncx-hip-split" / "strata-nemochonk"), "0")
-AMD_2 = (AMD_1[0], "1")
+NVIDIA, AMD_1, AMD_2 = ("build-ncx-cuda-{}/ncx", "0"), ("build-ncx-hip-{}/strata-nemochonk", "0"), ("build-ncx-hip-{}/strata-nemochonk", "1")
+VISION = "NemoChonk-Nano-95B-A7B-Vision.strata"  # with it (and a build that knows pictures) the model reads pictures
 ALL = [NVIDIA, AMD_1, AMD_2]
 #        name: cards in layer order (the last is the host), layers of all but the last, context, what it is for
 LAYOUTS = {
@@ -44,14 +43,18 @@ def listing() -> str:
     return "\n".join([__doc__.split("\n")[0], ""] + [f"  {n:22} {c // 1024}K context, {w}" for n, (_, _, c, w) in LAYOUTS.items()])
 
 
-def make(name: str, folder: Path) -> tuple[dict, Path]:
+def make(name: str, folder: Path, build: str) -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
+    stages = [(str(ROOT / exe.format(build)), card) for exe, card in stages]
     if not BASE.is_file():
         stop(f"the one-card config is missing: {BASE.relative_to(ROOT)}")
     for exe in {e for e, _ in stages}:
         if not os.access(exe, os.X_OK):
             stop(f"not built yet: {Path(exe).relative_to(ROOT)}")
-    cfg = setup.make_config(json.loads(BASE.read_text(encoding="utf-8")), stages, layers, ctx, 2048, "bf16", "hip")
+    base = json.loads(BASE.read_text(encoding="utf-8"))
+    pictures = Path(str(base.get("nemochonk_dmtp5", ""))).parent / VISION  # setup keeps both files in one folder
+    reads = pictures.is_file() and bool(check.split_info(stages[-1][0]).get("images"))
+    cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", str(pictures) if reads else "")
     cfg["log"] = str(folder / f"{name}.log")
     model = Path(check.value(cfg["args"], "--model"))
     if not model.is_file():
@@ -96,6 +99,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=listing(), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?", metavar="NAME")
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--build", default="split", help="the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
     a = ap.parse_args()
     if not a.name:
@@ -105,10 +109,10 @@ def main() -> int:
         stop(f"there is no {a.name!r}.\n\n{listing()}")
     folder = ROOT / "out" / "nano"
     folder.mkdir(parents=True, exist_ok=True)
-    cfg, path = make(a.name, folder)
+    cfg, path = make(a.name, folder, a.build)
     n = LAYOUTS[a.name][1]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {'text and pictures' if 'nemochonk_vision' in cfg else 'text only'}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()

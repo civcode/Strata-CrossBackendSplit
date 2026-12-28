@@ -19,5 +19,6 @@ for f in shared_region front_link worker_process; do cx $R/mixed_split/src/$f.cp
 for f in $Z/common/*.c $Z/decompress/*.c; do o=$O/z_$(basename $f .c).o; [ -f $o ] || gcc -O1 -w -DZSTD_DISABLE_ASM=1 -I$Z -I$Z/common -c $f -o $o; done
 g++ -std=c++20 -O2 -w -I$CUDA/include -c $F/fake_cuda.cpp -o $O/fake_cuda.obj
 g++ -std=c++20 -O2 -w -fpermissive $INC -c $F/fake_kernels.cpp -o $O/fake_kernels.obj
-g++ -Wl,-z,muldefs $O/fake_kernels.obj $O/*.o $O/fake_cuda.obj -lpthread -ldl -o $O/ncx
+g++ -std=c++20 -O2 -w $INC -c $F/fake_vision.cpp -o $O/fake_vision.obj
+g++ -Wl,-z,muldefs $O/fake_kernels.obj $O/fake_vision.obj $O/*.o $O/fake_cuda.obj -lpthread -ldl -o $O/ncx
 echo "$O/ncx"

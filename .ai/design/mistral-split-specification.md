@@ -19,7 +19,7 @@ The mixed split runs one copy of Mistral 5 Nano (NemoChonk-Nano-95B-A7B) across 
 
 **Version 1 leaves out**
 
-- Images, several requests at once, and experts in RAM or on SSD.
+- Several requests at once, and experts in RAM or on SSD.
 - Pipelined draft windows (section 7 reserves the interface).
 - Splitting experts of one layer across cards.
 
@@ -187,7 +187,8 @@ The Qwen worker keeps protocol 8 on its own branch. The two never connect to eac
 | `Session` Park, Unpark, Drop | Whole conversation to and from RAM | M6 |
 | `PfStart`, `PfWait` | Read a prompt chunk ahead | M5 |
 | `PlRun`, `PlCommit`, `PlUndo` | Pipelined windows | M7 |
-| `Images`, Steer, `Mtp*` | – | refused with an error |
+| `Images` | The encoder's rows for the new pictures of a prompt, from the host to the first stage only. Valid until the next Reset or Restore | since handoff m0006 |
+| Steer, `Mtp*` | – | refused with an error |
 | `Shutdown` | Finish GPU work, exit with 0 | yes |
 
 ### Rules

@@ -55,6 +55,7 @@ struct NcxFrontWorker final : ms::FrontBackend {
         return true;
     }
     bool session(ms::SessionOp op, int64_t key, int64_t n, std::string& err) override {
+        if (op == ms::SessionOp::Reset || op == ms::SessionOp::Restore) e.img_active = false;
         switch (op) {
             case ms::SessionOp::Reset:
                 e.reset();
@@ -91,7 +92,16 @@ struct NcxFrontWorker final : ms::FrontBackend {
                 return false;
         }
     }
-    bool images(ms::FrontImages&, std::string& err) override { err = "images are not supported in a split yet"; return false; }
+    /// The rows of the pictures in the prompt chunks that follow, until the next Reset or Restore.
+    bool images(ms::FrontImages& im, std::string& err) override {
+        if (!mx.first()) { err = "pictures go to the first stage"; return false; }
+        e.img_emb.resize(im.rows.size());
+        for (size_t i = 0; i < im.rows.size(); ++i) { uint32_t u; std::memcpy(&u, &im.rows[i], 4); e.img_emb[i] = (uint16_t)(u >> 16); }
+        e.img_count = im.rows.size() / H;
+        e.img_next = 0;
+        e.img_active = e.img_count > 0;
+        return true;
+    }
     bool pl_run(int, int, const int32_t*, int64_t, std::string& err) override { err = "pipelined windows are not supported yet"; return false; }
     bool pl_commit(int, int, std::string& err) override { err = "pipelined windows are not supported yet"; return false; }
     bool pl_undo(int, std::string& err) override { err = "pipelined windows are not supported yet"; return false; }

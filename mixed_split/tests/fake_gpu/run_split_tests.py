@@ -5,6 +5,7 @@ One process is the reference. Every split must give the same bytes."""
 import filecmp
 import json
 import os
+import random
 import signal
 import subprocess
 import sys
@@ -231,6 +232,69 @@ def test_sessions() -> None:
     s = Serve("--spec", "1", *front(3), env={"NCX_SPLIT_TEST_REFUSE": "60"})
     a = [s.ask(prompts()[1] + prompts()[0][:5 * i], 40) for i in range(1, 6)]
     check(sum(x[1].startswith("ERR") for x in a) == 1 and s.end() == 0, "a refused step in a session costs one request", str([x[1] for x in a]))
+
+
+def picture(name: str, w: int, h: int, seed: int) -> tuple[Path, list[int]]:
+    """A file with noise, and its tokens in the prompt: per row of cells one [IMG] each and an [IMG_BREAK], at the end [IMG_END]."""
+    p = W / f"{name}.ppm"
+    p.write_bytes(b"P6 %d %d 255\n" % (w, h) + random.Random(seed).randbytes(w * h * 3))
+    ids = ([10] * (w // 28) + [12]) * (h // 28)
+    return p, ids[:-1] + [13]
+
+
+def test_pictures() -> None:
+    """Pictures: encoded by the host, put into the prompt by the first stage."""
+    cat, dog, wide = picture("cat", 84, 84, 1), picture("dog", 84, 84, 2), picture("wide", 28 * 40, 28 * 30, 3)  # 9, 9 and 1,200 cells
+    text = [t for t in prompts()[3] if t > 100]
+    split_enc = ("--vision", str(W / "toy.gguf"))  # a split picks the processor by itself
+    enc = (*split_enc, "--vision-mode", "cpu")
+
+    def talk_pictures(s: Serve) -> tuple[list, list]:
+        out, kept = [], []
+
+        def ask(ids: list[int], *files: tuple, n: int = 30) -> list[int]:
+            a, last = s.ask(ids, n, " ".join(f"image={f[0]}" for f in files))
+            out.append(a if last.startswith("DONE") else last)
+            kept.append(s.resumed)
+            return a
+        one = text[:300] + cat[1] + text[300:400]
+        a = ask(one, cat)
+        ask(text[:300] + dog[1] + text[300:400], dog)  # the same tokens, another picture
+        ask(text[:300] + cat[1] + text[300:400], cat)
+        two = one + a + text[400:460]
+        b = ask(two, cat)  # the picture is in the kept part
+        three = two + b + dog[1] + text[460:500]
+        c = ask(three, cat, dog)  # one kept, one new
+        ask(text[:200], n=20)  # another conversation without a picture
+        ask(three + c + text[500:540], cat, dog)
+        ask(text[:505] + cat[1] + wide[1] + dog[1] + text[505:600], cat, wide, dog)  # over several prompt chunks of 512
+        ask(text[:300] + cat[1][:-2] + [13] + text[300:320], cat)  # a cell too few: refused
+        ask(one, cat)
+        return out, kept
+    fresh = Serve("--spec", "0", "--prefix-cache", "0", *enc)
+    want, _ = talk_pictures(fresh)
+    check(fresh.end() == 0 and "images=1" in fresh.info, "one process reads pictures", fresh.info + fresh.err[-300:])
+    check(want[0] != want[1] and want[0] == want[2] == want[9] and str(want[8]).startswith("ERR image_token_count"), "the picture decides the answer", str(want)[:300])
+    one = Serve("--spec", "0", *enc)
+    same, kept = talk_pictures(one)
+    check(one.end() == 0 and same == want and kept[3] > 300, "one process with checkpoints", str(kept))
+    for cut in [(1,), (3,), (6,), (2, 3)]:
+        for spec in "0", "1":
+            s = Serve("--spec", spec, *split_enc, *front(*cut))
+            got, k = talk_pictures(s)
+            check(s.end() == 0 and got == want and "images=1" in s.info, f"same answers, workers {cut}, drafting {spec}", s.err[-300:])
+            check(k == kept and "is lost" not in s.err, "it goes on from the same checkpoints", f"{k} instead of {kept}")
+    s = Serve("--spec", "1", *enc, *front(2, 3), env={"NCX_SPLIT_TEST_LOSE": "1"})
+    got, k = talk_pictures(s)
+    check(s.end() == 0 and got == want and not any(k), "a lost part: every picture is read again", str(k))
+    s = Serve("--spec", "1", *enc, *front(3), env={"NCX_SPLIT_TEST_REFUSE": "4"})
+    got, _ = talk_pictures(s)
+    bad = [i for i, (g, w) in enumerate(zip(got, want)) if g != w]
+    check(s.end() == 0 and len(bad) >= 1 and all(str(got[i]).startswith("ERR") for i in bad[:1]) and got[-1] == want[-1], "after a refused step the next pictures are right", str(bad))
+    s = Serve("--spec", "1", *front(3))
+    check(s.ask(text[:20] + cat[1], 5, f"image={cat[0]}")[1].startswith("ERR images_not_enabled") and s.end() == 0, "without --vision a picture is refused")
+    r = ncx("gen", *BASE, "--gen", "5", *enc, *front(3))
+    check(r.returncode != 0 and "only with serve" in r.stderr, "only the server reads pictures", r.stderr[-200:])
 
 
 def test_tools() -> None:

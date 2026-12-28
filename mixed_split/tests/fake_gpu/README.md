@@ -11,6 +11,7 @@ python3 mixed_split/tests/fake_gpu/run_split_tests.py /tmp/ncx-fake
 - `fake_cuda.cpp`: card memory is ordinary memory, launches run at once, graphs are recorded and replayed.
 - `fake_kernels.cpp`: ncx's launch functions without the arithmetic. Each row is one 64-bit value that depends on its input,
   the weights, the recurrent state and the cached rows.
+- `fake_vision.cpp`: one row per picture cell, made from its pixels, in place of the picture encoder.
 - `make_toy_gguf.py`: a sparse model with the real tensor shapes and 8 blocks.
 
 **It finds** wrong layers or weights, lost or doubled state steps, wrong positions, incomplete copies, and errors in the

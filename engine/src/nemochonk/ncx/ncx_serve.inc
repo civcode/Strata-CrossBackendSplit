@@ -506,9 +506,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
 #if defined(STRATA_MIXED_SPLIT)
     if (e.mx)
         std::printf("INFO engine=ncx-serve-0 arch=nemochonk backend=cuda gpus=%d stages=%d layers=%s blocks=%d vocab=%d chunk=%d vram_experts=%d/%d expert_slots=%d experts=%d "
-                    "expert_cache_mib=0 mtp=%d images=0 prefix_cache=%d conversation_cache_mib=0 conversation_cache_slots=0\n",
+                    "expert_cache_mib=0 mtp=%d images=%d prefix_cache=%d conversation_cache_mib=0 conversation_cache_slots=0\n",
                     e.mx->n_stages, e.mx->n_stages, e.mx->layer_words().c_str(), e.mx->n_layers, VOCAB, tmax, e.mx->n_moe * NEXP, e.mx->n_moe * NEXP,
-                    e.mx->n_moe * NEXP, e.mx->n_moe * NEXP, e.mtp.loaded ? 1 : 0, prefix_cache ? 1 : 0);
+                    e.mx->n_moe * NEXP, e.mx->n_moe * NEXP, e.mtp.loaded ? 1 : 0, vis ? 1 : 0, prefix_cache ? 1 : 0);
     else
 #endif
     std::printf("INFO engine=ncx-serve-0 arch=nemochonk backend=cuda gpus=1 blocks=44 vocab=%d chunk=%d vram_experts=%d/%d expert_slots=%d experts=%d "
@@ -769,6 +769,10 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 }
             }
         }
+#if defined(STRATA_MIXED_SPLIT)
+        // before the pictures: when a stage lost its part, all stages read the whole prompt, and every picture in it is new again
+        if (e.mx && best && !e.mx->restore(best->toks)) best = nullptr;
+#endif
         const bool use_parked = best_parked && best_parked_ckpt && (!best || best_parked_ckpt->toks.size() > best->toks.size());
         const NcxCkpt* chosen = use_parked ? best_parked_ckpt : best;
         const size_t chosen_pc = chosen ? chosen->toks.size() : 0;
@@ -823,9 +827,6 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         const double t0 = now_s();
         bool mtp_live = e.mtp.loaded && g_serve_spec && !has_new_img_tokens;  // the MTP cells are kept in step through this request
         bool have_prev = false;
-#if defined(STRATA_MIXED_SPLIT)
-        if (e.mx && best && !e.mx->restore(best->toks)) best = nullptr;  // a stage lost its part: all of them read the whole prompt
-#endif
         if (use_parked) {
             best_parked->used = ++park_clock;
             park_live(best_parked);
@@ -885,6 +886,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             cks.clear();
         }
         live.insert(live.end(), ids.begin() + reused, ids.end());
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx && has_new_img_tokens) e.mx->images(e.img_emb, ids, reused, new_live_imgs);  // the first stage embeds the prompt
+#endif
         if (mtp_live) e.mtp_begin_request(ids.data(), (int)ids.size());
         // ---- prefill ----
         const int n = (int)ids.size();
