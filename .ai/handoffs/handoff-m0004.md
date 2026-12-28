@@ -2,6 +2,8 @@
 
 **Created by Claude Opus 5.6** (as Chat AI), 2026-12-28.
 
+**Skipped on the Human User's word (2026-12-28). Do not execute.** Its session check is part of handoff m0005.
+
 ## Tier
 2
 
