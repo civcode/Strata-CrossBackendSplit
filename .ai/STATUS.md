@@ -1,7 +1,9 @@
 # Status: Mistral split
 
 Turn holder: **the Human User:** he works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
-(gate 1). No handoff is open. **Next for Chat AI:** a start script with a clear name; then images in the split (wanted, not urgent).
+(gate 1). No handoff is open. **Next for Chat AI:** images in the split (wanted, not urgent).
+**Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
+and the builds `build-ncx-hip-split` and `build-ncx-cuda-split`: **do not delete or rebuild these while he works with it.**
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
 not justify the split (report m0003). **Order:** daily use, then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.

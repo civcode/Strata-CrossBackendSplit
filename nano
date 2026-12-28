@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
+
+    ./nano NAME [--port 8080] [--dry-run]
+
+Writes the run config to out/nano/NAME.json, checks it, and starts Strata's server with it. Ctrl+C stops it. What the server prints
+is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
+
+The cards and builds are those of the project's test machine; other PCs: mixed_split/tools/ncx_mixed_setup.py."""
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
+import after_run  # noqa: E402
+import ncx_check_launch as check  # noqa: E402
+import ncx_mixed_setup as setup  # noqa: E402
+
+BASE = ROOT / "out" / "handoff-m0001" / "nano-hip.json"  # the one-card config: model, drafter, tokenizer. Only read
+NVIDIA = (str(ROOT / "build-ncx-cuda-split" / "ncx"), "0")
+AMD_1 = (str(ROOT / "build-ncx-hip-split" / "strata-nemochonk"), "0")
+AMD_2 = (AMD_1[0], "1")
+ALL = [NVIDIA, AMD_1, AMD_2]
+#        name: cards in layer order (the last is the host), layers of all but the last, context, what it is for
+LAYOUTS = {
+    "triple-256k": (ALL, [14, 15], 262144, "all three cards, even load: daily work"),
+    "triple-256k-blender": (ALL, [12, 16], 262144, "all three cards, about 5 GiB free on the 4070 and 13 and 18 on the R9700s"),
+    "triple-128k": (ALL, [15, 15], 131072, "all three cards, as measured in report m0005"),
+    "two-128k": ([AMD_1, AMD_2], [21], 131072, "both R9700s; the 4070 stays off and free"),
+}
+
+
+def stop(text: str) -> None:
+    sys.exit("nano: " + text)
+
+
+def listing() -> str:
+    return "\n".join([__doc__.split("\n")[0], ""] + [f"  {n:22} {c // 1024}K context, {w}" for n, (_, _, c, w) in LAYOUTS.items()])
+
+
+def make(name: str, folder: Path) -> tuple[dict, Path]:
+    stages, layers, ctx, _ = LAYOUTS[name]
+    if not BASE.is_file():
+        stop(f"the one-card config is missing: {BASE.relative_to(ROOT)}")
+    for exe in {e for e, _ in stages}:
+        if not os.access(exe, os.X_OK):
+            stop(f"not built yet: {Path(exe).relative_to(ROOT)}")
+    cfg = setup.make_config(json.loads(BASE.read_text(encoding="utf-8")), stages, layers, ctx, 2048, "bf16", "hip")
+    cfg["log"] = str(folder / f"{name}.log")
+    model = Path(check.value(cfg["args"], "--model"))
+    if not model.is_file():
+        stop(f"the model file is not there: {model}")
+    bad = check.problems(cfg)
+    if bad:
+        stop("the config is not right:\n  " + "\n  ".join(bad))
+    out = folder / f"{name}.json"
+    out.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    return cfg, out
+
+
+def port_free(port: int) -> bool:
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def serve(cmd: list[str], console: Path) -> int:
+    """The server as a child, its output on the terminal and in the file. Ctrl+C reaches it directly (same terminal); a closed
+    terminal or SIGTERM is passed on. It is never killed: it ends its engines by itself."""
+    p = subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "HSA_ENABLE_SDMA": "0", "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    signal.signal(signal.SIGINT, lambda *_: None)
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda *_: p.poll() is None and p.send_signal(signal.SIGTERM))
+    with open(console, "wb", buffering=0) as f:
+        while chunk := os.read(p.stdout.fileno(), 65536):
+            f.write(chunk)
+            try:
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+            except OSError:  # the terminal is gone; the file goes on
+                pass
+    return p.wait()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=listing(), formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("name", nargs="?", metavar="NAME")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
+    a = ap.parse_args()
+    if not a.name:
+        print(listing())
+        return 0
+    if a.name not in LAYOUTS:
+        stop(f"there is no {a.name!r}.\n\n{listing()}")
+    folder = ROOT / "out" / "nano"
+    folder.mkdir(parents=True, exist_ok=True)
+    cfg, path = make(a.name, folder)
+    n = LAYOUTS[a.name][1]
+    print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
+          f"context {cfg['ctx']}; config {path.relative_to(ROOT)}", flush=True)
+    if a.dry_run:
+        return 0
+    running = after_run.leftovers()
+    if running:
+        stop("a Strata engine or server is already running. Stop it first with Ctrl+C in its terminal:\n  " + "\n  ".join(running))
+    if not port_free(a.port):
+        stop(f"port {a.port} is in use, perhaps by llama.cpp. Stop that program or give another --port (pi needs the same one)")
+    python = ROOT / "terminal" / ".venv" / "bin" / "python"
+    if not python.exists():
+        stop("terminal/.venv is missing: run Strata's setup once (handoff m0001, task 4)")
+    console = folder / f"{a.name}-console.log"
+    for f in (console, Path(cfg["log"])):
+        if f.exists():
+            f.replace(f.with_name(f.name + ".previous"))
+    return serve([str(python), str(ROOT / "terminal" / "serve" / "server.py"), "--engine", "strata", "--config", str(path), "--port", str(a.port), "--any-model"], console)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

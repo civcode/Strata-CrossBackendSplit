@@ -77,6 +77,8 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 - **Setup always runs with its own settings and data,** so it cannot change the Qwen setup:
   `STRATA_SETTINGS_FILE=$HOME/workspace/Strata-data-mistral/settings.json` and
   `--data-dir $HOME/workspace/Strata-data-mistral`.
+- **The Human User's daily start is `./nano NAME`.** Handoffs that need another engine build into other folders than
+  `build-ncx-hip-split` and `build-ncx-cuda-split`; a new version for `nano` is a step of its own, on his word.
 - **Never use the `"exe"` that setup writes for AMD:** with `--backend hip` it installed a CUDA engine here (report
   m0001). Copy the config and put in the absolute path of our own build.
 

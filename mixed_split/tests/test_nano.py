@@ -1,0 +1,105 @@
+"""The start script `nano`, with stand-ins for the engines and the server:  python3 mixed_split/tests/test_nano.py"""
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+ENGINE = '#!/bin/sh\necho \'{{"protocol": 9, "build": "x", "backend": "{}"}}\'\n'
+SERVER = """import json, os, signal, sys, time
+cfg = json.load(open(sys.argv[sys.argv.index("--config") + 1]))
+print("sdma", os.environ.get("HSA_ENABLE_SDMA"), cfg["env"]["HSA_ENABLE_SDMA"], "ctx", cfg["ctx"], "any", "--any-model" in sys.argv, flush=True)
+def end(*_):
+    print("engine ended", flush=True); sys.exit(0)
+signal.signal(signal.SIGINT, end); signal.signal(signal.SIGTERM, end)
+print("ready:", flush=True)
+time.sleep(60)
+"""
+
+
+class Nano(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "mixed_split").mkdir()
+        shutil.copy(REPO / "nano", self.root / "nano")
+        shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        for path, backend in (("build-ncx-cuda-split/ncx", "cuda"), ("build-ncx-hip-split/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend)).chmod(0o755)
+        self.write("terminal/serve/server.py", SERVER)
+        (self.root / "terminal/.venv/bin").mkdir(parents=True)
+        (self.root / "terminal/.venv/bin/python").symlink_to(sys.executable)
+        old = ["--model", str(self.write("m.gguf", "")), "--ctx", "131072"]
+        self.write("out/handoff-m0001/nano-hip.json", json.dumps({"arch": "nemochonk", "exe": "/x", "args": old, "args_written": old, "nemochonk_dmtp5": "/d", "log": "/old.log"}))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = str(s.getsockname()[1])
+
+    def write(self, path, text):
+        p = self.root / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return p
+
+    def nano(self, *args):
+        return subprocess.run([sys.executable, str(self.root / "nano"), *args], capture_output=True, text=True, timeout=30)
+
+    def start(self, name):
+        p = subprocess.Popen([sys.executable, str(self.root / "nano"), name, "--port", self.port], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(lambda: p.poll() is None and os.killpg(p.pid, signal.SIGTERM))
+        seen = ""
+        while "ready:" not in seen:
+            ln = p.stdout.readline()
+            self.assertTrue(ln, seen)
+            seen += ln
+        return p, seen
+
+    def test_every_layout_gives_a_right_config(self):
+        for name in ("triple-256k", "triple-256k-blender", "triple-128k", "two-128k"):
+            r = self.nano(name, "--dry-run")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            cfg = json.loads((self.root / f"out/nano/{name}.json").read_text())
+            self.assertEqual(cfg["ctx"], 262144 if "256k" in name else 131072)
+            self.assertNotIn("args_written", cfg)
+            self.assertEqual(cfg["args"].count("--front-exe"), 1 if name.startswith("two") else 2)
+            self.assertTrue(cfg["log"].endswith(f"out/nano/{name}.log"))
+
+    def test_words_instead_of_a_traceback(self):
+        self.assertIn("triple-256k", self.nano().stdout)
+        self.assertIn("no 'x'", self.nano("x").stderr)
+        (self.root / "m.gguf").unlink()
+        self.assertIn("model file is not there", self.nano("two-128k", "--dry-run").stderr)
+        (self.root / "build-ncx-cuda-split/ncx").unlink()
+        self.assertIn("not built yet: build-ncx-cuda-split/ncx", self.nano("triple-256k").stderr)
+
+    def test_start_stop_and_logs(self):
+        for sig, whole in ((signal.SIGINT, True), (signal.SIGTERM, False), (signal.SIGHUP, False)):
+            p, seen = self.start("triple-256k")
+            self.assertIn("sdma 0 0 ctx 262144 any True", seen)
+            second = self.nano("two-128k", "--port", self.port)
+            self.assertIn("already running", second.stderr)
+            os.killpg(p.pid, sig) if whole else p.send_signal(sig)  # Ctrl+C reaches both processes
+            self.assertIn("engine ended", p.stdout.read())
+            self.assertEqual(p.wait(20), 0)
+        log = self.root / "out/nano/triple-256k-console.log"
+        self.assertIn("engine ended", log.read_text())
+        self.assertTrue(log.with_name(log.name + ".previous").exists())
+
+    def test_a_used_port(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", int(self.port)))
+            s.listen()
+            self.assertIn("is in use", self.nano("two-128k", "--port", self.port).stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
