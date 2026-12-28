@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0003** on `mistral/m4-mixed-cards`.
+Turn holder: **the Human User: gate 1, go on with the split or not.** No handoff is open; m0004 is not to be started without his word.
 
 **Report m0001 (2026-12-28): passed.** IQ3_XXS and IQ3_S are intact. HIP and CUDA build without changes, with and without the split. On
 one R9700, IQ3_XXS answers through the Strata server with drafting (127 to 137 tok/s, single runs), golden files repeat, and two sessions
@@ -9,7 +9,17 @@ with checkpoints are identical. The 4070 answers.
 **Report m0002 (2026-12-28): passed, M1 is done.** The split on two R9700s gives the bytes of one process at cuts 19, 20 and 22, with IQ2_XS
 and without drafting. Two processes need about 3.3 GiB of RAM. **Ceiling test:** with all experts on the card (IQ2_XS) one R9700 writes only 7 to 17%
 faster than IQ3_XXS does with 83% of them there, and reads a long document more slowly. The roadmap calls this case "little gain from
-full VRAM: reconsider at gate 1". So m0003 measures the same model on one and on two cards, before M3 and M4.
+full VRAM: reconsider at gate 1". That comparison also had different prompt chunk
+sizes in it (report m0003).
+
+**Report m0003 (2026-12-28): passed, M2 is done.** Drafting, the server and a lost worker work on two R9700s, and at equal settings every
+answer is that of one card. **Two cards against one, same answers:** IQ3_XXS writes 5% and IQ3_S 4% faster, about the spread between runs;
+both read a 21,240-token document 21 to 24% faster. The hand-off costs 0.05 ms per window: each card simply waits while the other
+works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits one card, writes about 10% slower in the split.
+
+- **Comparing one card with a split needs equal settings on the one card:** `--tmax 2048 --kv bf16`, and `NCX_PP_CHUNK=0` when not all
+  experts are on it. Otherwise long prompts are read in other chunks and the answers differ. This applies to m0004 and m0005, too.
+- **More speed needs both cards working at once:** reading (M5) at most about 1.7 times as fast by the measured stage times; writing (M7) is uncertain.
 
 **Gate 1** stays the Human User's: his own agent tasks on Nano and on Qwen, each on one R9700. Possible now.
 
@@ -24,7 +34,7 @@ full VRAM: reconsider at gate 1". So m0003 measures the same model on one and on
 - **From m0002 on, all work and all handoffs are on `mistral/m4-mixed-cards`,** which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
 - `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. The rest follows as a whole from `mistral/m4-mixed-cards`, because that is the build that was tested, once M3 has passed.
 - **Checked without a GPU:** the full CUDA build of M1 links; every branch compiles for sm_89 and type-checks for gfx1201 (HIP 5.7 headers); with a stand-in for the GPU runtime, two to four real processes give the results of one on a toy model (`mixed_split/tests/fake_gpu`).
-- **Never run anywhere:** the DMTP5 drafter in a split, the split through the server, a CUDA and a HIP process together.
+- **Never run anywhere:** long sessions in a split, a CUDA and a HIP process together.
 - M5 to M7 are not started. Their order follows from the M4 measurements.
 - **RAM in a split:** a stage must hold all its experts on its card, and then `ncx` makes no copy of them in RAM. The 25 to 30 GiB pinned in m0001 belong to a card that holds only a part. Measured in m0002.
-- **Last known-good on the hardware:** the split on two R9700s, plain steps only, `c156e49c4` (report m0002); one process with server and drafting, `0b5104e45` (report m0001).
+- **Last known-good on the hardware:** the split on two R9700s with server and drafting, `c156e49c4` (report m0003); one process with server and drafting, `0b5104e45` (report m0001).
