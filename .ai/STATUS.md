@@ -1,10 +1,25 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0005** on `mistral/m4-mixed-cards`.
+Turn holder: **the Human User:** listen to `two` and `triple` in real work and choose, and finish his own tasks on Nano (gate 1). No handoff is open.
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
-not justify the split (report m0003). **Order:** m0005 (4070 + one R9700, then all three cards), then cuts for even load, then daily use,
+not justify the split (report m0003). **Order:** cuts for even load in the planner, then daily use,
 then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
+
+**Report m0005 (2026-12-28): passed; M3 and M4 are done.** CUDA and HIP run Nano together: the 4070 with one R9700 (`pair`) and with both
+(`triple`). `ident2` 0 rows differ, two sessions identical, 125,000-token prompts complete, a lost middle stage ends cleanly. Sustained load,
+one run each, without the first minute, IQ3_XXS at 128K:
+
+| Layout | Layers | R9700 junction | R9700 fans, RPM | 4070 fan | Total W | Session tok/s | VRAM left (4070, A, B), GiB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `one` | 40 | 92 C | 3,016 | off | 334 | 161 | all, 0, all |
+| `two` | 21+19 | 72 / 66 C | 1,897 / 1,973 | off | 335 | 155 | all, 12.3, 13.0 |
+| `pair` | 13+27 | 88 C | 2,652 | 30% | 405 | 165 | 2.8, 4.3, all |
+| `triple` | 15+15+10 | 70 / 57 C | 1,434 / 1,364 | 30% | 366 | 151 | 2.2, 15.9, 21.5 |
+
+- The splits use about 10 GiB of RAM in all, `one` 38. No sound level was measured, and each load was short.
+- **Time per layer and window:** 4070 0.26 ms, R9700 about 0.40, head and drafter about 2 ms on the host. The 4070 holds at most 15 layers at 128K.
+- **Open in the planner:** its default balances free memory, not time (3+18+19 for three cards). Until that is changed, give `--layers 15,15`.
 
 **Report m0001 (2026-12-28): passed.** IQ3_XXS and IQ3_S are intact. HIP and CUDA build without changes, with and without the split. On
 one R9700, IQ3_XXS answers through the Strata server with drafting (127 to 137 tok/s, single runs), golden files repeat, and two sessions
@@ -36,9 +51,9 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
 
 - **From m0002 on, all work and all handoffs are on `mistral/m4-mixed-cards`,** which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
-- `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. The rest follows as a whole from `mistral/m4-mixed-cards`, because that is the build that was tested, once M3 has passed.
+- `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. `mistral/m4-mixed-cards` followed as a whole after report m0005, because that is the build that was tested.
 - **Checked without a GPU:** the full CUDA build of M1 links; every branch compiles for sm_89 and type-checks for gfx1201 (HIP 5.7 headers); with a stand-in for the GPU runtime, two to four real processes give the results of one on a toy model (`mixed_split/tests/fake_gpu`).
-- **Never run anywhere:** long sessions in a split, a CUDA and a HIP process together.
+- **Not tested yet:** sessions of hours, other cards than these three, contexts above 128K in a split.
 - M5 to M7 are not started. Their order follows from the M4 measurements.
 - **RAM in a split:** a stage must hold all its experts on its card, and then `ncx` makes no copy of them in RAM. The 25 to 30 GiB pinned in m0001 belong to a card that holds only a part. Measured in m0002.
-- **Last known-good on the hardware:** the split on two R9700s with server and drafting, `c156e49c4` (report m0003); one process with server and drafting, `0b5104e45` (report m0001).
+- **Last known-good on the hardware:** the split on two R9700s, 4070 + R9700 and all three, `c156e49c4` (report m0005); one process with server and drafting, `0b5104e45` (report m0001).
