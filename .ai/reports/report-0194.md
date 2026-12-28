@@ -16,7 +16,7 @@ Each test was made once per run. The user cancelled the handoff; the stop file a
 
 One run per setting: differences up to 5% are undecided; a larger difference at one length is a hint, not a finding. The two 4070 prompt runs are virtually identical. There is no 16-core R9700 run to compare.
 
-All three completed runs read the longest prompt, approximately 254,481 tokens. No tests were skipped and no requests failed. All after-run checks were normal and all placements were as planned. HSA_ENABLE_SDMA=0 was set for every run. Thinking was off; MTP was used.
+All three completed runs read the longest prompt, 254,441 tokens. No tests were skipped and no requests failed. All after-run checks were normal and all placements were as planned. HSA_ENABLE_SDMA=0 was set for every run. Thinking was off; MTP was used.
 
 ## Time to the first token, s
 
