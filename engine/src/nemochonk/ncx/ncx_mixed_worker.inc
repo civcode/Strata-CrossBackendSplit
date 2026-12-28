@@ -6,28 +6,46 @@ struct NcxFrontWorker final : ms::FrontBackend {
     Engine& e;
     NcxMixed& mx;
     ms::FrontSessionBook<Part, int> book{1, 0};  // the tokens this stage's state stands for
+    int win_pos = 0;                             // where the open window started
     NcxFrontWorker(Engine& e_, NcxMixed& m_) : e(e_), mx(m_) {}
 
     bool one_token_windows_commit() const override { return true; }
     bool attach(const ms::LinkIdentity&, ms::SharedRegion&&, std::string& err) override { err = "already attached"; return false; }
 
     bool forward(const int32_t* tok, int T, std::string& err) {
+        // NCX_SPLIT_TEST_REFUSE=N (tests): the first worker refuses its N-th step
+        static int refuse_in = std::getenv("NCX_SPLIT_TEST_REFUSE") ? std::atoi(std::getenv("NCX_SPLIT_TEST_REFUSE")) : 0;
+        if (refuse_in > 0 && mx.first() && --refuse_in == 0) { err = "refused for a test"; return false; }
+        const double t0 = now_s();
+        NcxMixed::StepTimes& k = NcxMixed::window_of(e, T) ? mx.t_window : mx.t_chunk;
+        bool ok = true;
         try {
             e.forward(tok, T);
-            return true;
         } catch (const MixedError& x) {
             err = x.what();
-            return false;
+            ok = false;
         }
-    }
-    bool run(int T, const int32_t* tok, int64_t pos0, std::string& err) override {
-        if (T != 1) { err = "draft windows are not part of this build"; return false; }
-        if (!book.on_run(tok, T, pos0, err)) return false;
-        const bool ok = forward(tok, T, err);
-        if (ok) book.on_commit(1);
+        ++k.steps;
+        k.rows += T;
+        k.own_ms += 1e3 * (now_s() - t0);
         return ok;
     }
-    bool commit(int, std::string& err) override { err = "no window to commit"; return false; }
+    /// One token changes the state at once.  More are a check window: the state waits for the commit (ncx_spec2.inc).
+    bool run(int T, const int32_t* tok, int64_t pos0, std::string& err) override {
+        if (!book.on_run(tok, T, pos0, err)) return false;
+        win_pos = (int)pos0;
+        e.record_hist = T > 1;
+        const bool ok = forward(tok, T, err);
+        e.record_hist = false;
+        if (ok && T == 1) book.on_commit(1);
+        return ok;
+    }
+    bool commit(int n, std::string&) override {
+        ncx::launch_gdp_commit(e.mtp.d_gdp_commit, e.mtp.n_gdp_commit, n, GDP_HEADS, -1e30f, e.st);
+        e.pos = win_pos + n;
+        book.on_commit(n);
+        return true;
+    }
     bool prefill(const int32_t* tok, int64_t n, int64_t pos0, bool, std::string& err) override {
         if (n > e.Tmax) { err = "a prompt chunk of " + std::to_string(n) + " tokens, at most " + std::to_string(e.Tmax); return false; }
         return book.on_prefill(tok, n, pos0, err) && forward(tok, (int)n, err);
@@ -37,6 +55,10 @@ struct NcxFrontWorker final : ms::FrontBackend {
             case ms::SessionOp::Reset:
                 e.reset();
                 book.on_reset();
+                return true;
+            case ms::SessionOp::Abandon:  // the window is dropped: nothing was committed
+                e.pos = (int)book.history().size();
+                book.on_abandon();
                 return true;
             default:
                 err = "session operation " + std::to_string((int)op) + " is not supported by ncx yet";
@@ -76,6 +98,7 @@ static int run_front_stage(Engine& e, NcxMixed& mx) {
     if (!ok) { std::fprintf(stderr, "[ncx] stage %d refuses the host: %s\n", mx.stage, why.c_str()); return 1; }
     mx.linked = true;
     std::fprintf(stderr, "[ncx] stage %d/%d ready\n", mx.stage, mx.n_stages);
+    gdp_hist_setup(e);  // every stage commits its own recurrent layers
     NcxFrontWorker w(e, mx);
     w.book.on_reset();
     const int rc = ms::serve_front_greeted(ms::kWorkerSocketFd, w, theirs, err);
@@ -120,7 +143,8 @@ struct MixedArgs {
             if (err.empty()) ncx_worker_streams();
             return;
         }
-        if (cmd != "golden" && cmd != "gen" && cmd != "run" && cmd != "dumptaps") { err = "`" + cmd + "` does not work with a split in this build"; return; }
+        static const char* const known[] = {"serve", "golden", "gen", "run", "dumptaps", "spec", "spec2", "ident2", "bench"};
+        if (std::none_of(std::begin(known), std::end(known), [&](const char* k) { return cmd == k; })) { err = "`" + cmd + "` does not work with a split in this build"; return; }
         mx.specs = workers;
         (void)mx.start_workers(ctx, tmax, kv, err);
     }

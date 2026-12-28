@@ -503,6 +503,14 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         std::fprintf(stderr, "[ncx] serve: host-RAM conversation cache ON (%d MiB, %d slots, min %d tokens)\n",
                      conv_cache_mib, conv_cache_slots, conv_min_tokens);
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (e.mx)
+        std::printf("INFO engine=ncx-serve-0 arch=nemochonk backend=cuda gpus=%d stages=%d layers=%s blocks=%d vocab=%d chunk=%d vram_experts=%d/%d expert_slots=%d experts=%d "
+                    "expert_cache_mib=0 mtp=%d images=0 prefix_cache=%d conversation_cache_mib=0 conversation_cache_slots=0\n",
+                    e.mx->n_stages, e.mx->n_stages, e.mx->layer_words().c_str(), e.mx->n_layers, VOCAB, tmax, e.mx->n_moe * NEXP, e.mx->n_moe * NEXP,
+                    e.mx->n_moe * NEXP, e.mx->n_moe * NEXP, e.mtp.loaded ? 1 : 0, prefix_cache ? 1 : 0);
+    else
+#endif
     std::printf("INFO engine=ncx-serve-0 arch=nemochonk backend=cuda gpus=1 blocks=44 vocab=%d chunk=%d vram_experts=%d/%d expert_slots=%d experts=%d "
                 "expert_cache_mib=%d mtp=%d images=%d prefix_cache=%d conversation_cache_mib=%d conversation_cache_slots=%d\n",
                 VOCAB, tmax, e.tier.full ? (int)e.pack.experts.size() : e.tier.nslots, (int)e.pack.experts.size(), e.tier.full ? (int)e.pack.experts.size() : e.tier.nslots,
@@ -633,6 +641,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         if (line == "QUIT" || line == "EXIT") break;
         if (line.rfind("GEN ", 0) != 0) continue;
         const uint64_t gen_no = ++gen_seq;
+#if defined(STRATA_MIXED_SPLIT)
+        try {
+#endif
         auto stop_req = [&]() { return q.stop_for.load() >= gen_no; };
         std::istringstream iss(line.substr(4));
         int max_new = 128;
@@ -1231,6 +1242,23 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             std::fprintf(stderr, "[ncx] spec: pred %llu/%llu accepted, lookup %llu/%llu accepted, %d tokens in %.0f ms\n", pred_accepted, pred_drafted, look_accepted, look_drafted,
                          gen_cnt, tg_ms);
         std::fflush(stdout);
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx) e.mx->print_times();
+        } catch (const MixedError& x) {
+            // a stage failed: no stage's state can be trusted, so all of them start again.  A broken link ends the program.
+            std::fprintf(stderr, "[ncx] %s\n", x.what());
+            std::printf("ERR %s\n", x.what());
+            std::fflush(stdout);
+            e.record_hist = false;
+            e.mtp.reset_ring(0);
+            live.clear();
+            live_imgs.clear();
+            live_prompt_len = 0;
+            cks.clear();
+            if (e.mx->chain.broken()) { rd.detach(); return 1; }
+            e.reset();  // (throws again when a stage cannot even do that: the program ends)
+        }
+#endif
     }
     rd.detach();
     return 0;

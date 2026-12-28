@@ -701,6 +701,9 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     }
     if (n_acc > budget - 1) n_acc = std::max(0, budget - 1);
     if (K > 0) ncx::launch_gdp_commit(m.d_gdp_commit, m.n_gdp_commit, n_acc + 1, GDP_HEADS, -1e30f, e.st);
+#if defined(STRATA_MIXED_SPLIT)
+    if (K > 0 && e.mx) e.mx->commit(n_acc + 1);
+#endif
     e.pos = pos0 + n_acc + 1;  // the window advanced pos by K + 1: back to "after y_cur + the accepted drafts"
     const double ms = 1e3 * (now_s() - tv0);
     S.st.t_verify += now_s() - tv0;

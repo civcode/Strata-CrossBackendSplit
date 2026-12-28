@@ -7,6 +7,7 @@
 // Engine::mx is null without a split, and then every hook does nothing.  What crosses a cut is d_streams [T, 3, H] and nothing else.
 
 namespace ms = strata::mixed_split;
+static void gdp_hist_setup(Engine& e);  // ncx_spec2.inc
 
 /// A step the split could not do.  The engine's state is void after it: reset, or end when the link is broken.
 struct MixedError : std::runtime_error {
@@ -141,11 +142,46 @@ struct NcxMixed {
     }
     [[noreturn]] void fail(const std::string& err) const { throw MixedError("mixed split: " + err); }
 
+    // ---- where the time goes (NCX_SPLIT_TIME=1): the host's view per request, each worker's own when it is reset
+    struct StepTimes { long steps = 0, rows = 0; double wait_ms[ms::kMaxStages] = {}, own_ms = 0; } t_window, t_chunk, *t_open = nullptr;
+    double t_commit_ms = 0, t_mark = 0;
+    const bool time_on = std::getenv("NCX_SPLIT_TIME") && std::atoi(std::getenv("NCX_SPLIT_TIME")) != 0;
+    /// What passed since the last step's rows arrived belongs to the host: its layers, the head, sampling, drafting.
+    void close_step() { if (t_open) t_open->own_ms += 1e3 * (now_s() - t_mark); t_open = nullptr; }
+    void print_times() {
+        close_step();
+        for (const StepTimes* k : {&t_chunk, &t_window}) {
+            if (!time_on || !k->steps) continue;
+            const double n = (double)k->steps;
+            std::string w;
+            char buf[64];
+            if (host()) for (int s = 0; s < stage; ++s) { std::snprintf(buf, sizeof buf, "stage %d %.3f ms, ", s, k->wait_ms[s] / n); w += buf; }
+            std::fprintf(stderr, "[split] stage %d: %ld %s of %.1f rows, each: %s%s %.3f ms\n", stage, k->steps, k == &t_window ? "windows" : "prompt chunks",
+                         (double)k->rows / n, w.c_str(), host() ? "host with drafting" : "busy", k->own_ms / n);
+        }
+        if (time_on && host() && t_window.steps) std::fprintf(stderr, "[split] commits: %.3f ms per window, inside the host's share\n", t_commit_ms / (double)t_window.steps);
+        t_window = t_chunk = StepTimes();
+        t_commit_ms = 0;
+    }
+    std::string layer_words() const {
+        std::string w;
+        for (const auto& r : ranges) w += (w.empty() ? "" : ",") + std::to_string(r.begin) + ":" + std::to_string(r.end);
+        return w;
+    }
+
     // ---- one step (Engine::forward)
     ms::HandoffMark* mark(int hop) { return static_cast<ms::HandoffMark*>(region->slot(ms::mark_slot(hop))); }
     static bool window_of(const Engine& e, int T) { return T == 1 || e.record_hist; }
     /// Before this stage's layers, on every stage but the first: the earlier stages run (host), then their rows go to d_streams.
     void take_rows(Engine& e, const int* ids, int T);
+    /// With launch_gdp_commit on the host: every worker keeps the first n rows of the open window, too.
+    void commit(int n) {
+        if (!host() || !linked) return;
+        std::string err;
+        const double t0 = now_s();
+        if (!chain.commit(n, err)) fail(err);
+        t_commit_ms += 1e3 * (now_s() - t0);
+    }
     /// After this stage's layers, on every stage but the last.
     void give_rows(Engine& e, int T);
     /// With Engine::reset: a new conversation on every stage.
@@ -153,6 +189,7 @@ struct NcxMixed {
         if (!linked) return;
         if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
         std::string err;
+        if (!host()) print_times();
         if (host() && !chain.session(ms::SessionOp::Reset, 0, 0, err)) fail(err);
         if (!first()) reader.resync(mark(stage - 1));
     }
@@ -202,7 +239,13 @@ void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
     if (host()) {
         // the workers write into the slots again: the copy out of them must have ended
         if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+        close_step();
         if (!chain.step(ids, T, e.pos, e.record_hist && T > 1, err)) fail(err);
+        t_open = window ? &t_window : &t_chunk;
+        ++t_open->steps;
+        t_open->rows += T;
+        for (int s = 0; s < stage; ++s) t_open->wait_ms[s] += chain.take_ms((size_t)s);
+        t_mark = now_s();
     }
     const int hop = stage - 1;
     if (!reader.take(mark(hop), e.pos, T, window, err)) fail(err);

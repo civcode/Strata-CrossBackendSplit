@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Check a run config of the Mistral split before it is started, and a start's log after it.
+
+  ncx_check_launch.py CONFIG.json            the config: programs, builds, cards, safety settings
+  ncx_check_launch.py CONFIG.json --log LOG  also: the engine really started as a split
+
+ncx ignores options it does not know, so an engine without the split would start on one card without a word. No GPU is used."""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def value(args: list[str], flag: str, default: str = "") -> str:
+    return next((args[i + 1] for i in range(len(args) - 1) if args[i] == flag), default)
+
+
+def workers(args: list[str]) -> list[dict]:
+    """The options after each --front-exe belong to that worker."""
+    out: list[dict] = []
+    for i, a in enumerate(args[:-1]):
+        if a == "--front-exe":
+            out.append({"exe": args[i + 1], "layers": 0, "gpu": "", "args": []})
+        elif a in ("--front-layers", "--front-gpu", "--front-arg") and out:
+            if a == "--front-arg":
+                out[-1]["args"].append(args[i + 1])
+            else:
+                out[-1][a[8:]] = int(args[i + 1]) if a == "--front-layers" else args[i + 1]
+    return out
+
+
+def split_info(exe: str) -> dict:
+    """What the program says about itself ({} when it has no split)."""
+    try:
+        r = subprocess.run([exe, "split-info"], capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout) if r.returncode == 0 else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def problems(cfg: dict, info=split_info) -> list[str]:
+    bad: list[str] = []
+    args = [str(a) for a in cfg.get("args", [])]
+    env = cfg.get("env") or {}
+    if str(env.get("HSA_ENABLE_SDMA")) != "0":
+        bad.append('"env" needs "HSA_ENABLE_SDMA": "0"')
+    if value(args, "--conversation-cache-mib") != "0":
+        bad.append('"args" needs "--conversation-cache-mib", "0"')
+    ws = workers(args)
+    if not ws:
+        bad.append("no --front-exe: this is not a split")
+    exe = str(cfg.get("exe", ""))
+    if not exe.startswith("/"):
+        bad.append(f'"exe" must be the absolute path of the split build, not {exe!r}')
+    host = info(exe) if exe.startswith("/") else {}
+    if exe.startswith("/") and not host:
+        bad.append(f"{exe} is not a build with the split")
+    used: dict[tuple[str, str], str] = {}
+    if host:
+        gpu = cfg.get("gpus", cfg.get("gpu", 0))
+        gpus = [str(g) for g in (gpu if isinstance(gpu, list) else [gpu])]
+        if len(gpus) != 1:
+            bad.append(f"the host runs on one card, the config names {gpus}")
+        used[(host["backend"], gpus[0])] = "the host"
+    for s, w in enumerate(ws):
+        name = f"worker {s}"
+        if not w["exe"].startswith("/"):
+            bad.append(f"{name}: --front-exe must be an absolute path")
+            continue
+        i = info(w["exe"])
+        if not i:
+            bad.append(f"{name}: {w['exe']} is not a build with the split")
+            continue
+        if host and (i["protocol"], i["build"]) != (host["protocol"], host["build"]):
+            bad.append(f"{name}: built from {i['build']}, the host from {host['build']}")
+        if w["layers"] < 1:
+            bad.append(f"{name}: no --front-layers")
+        if not re.fullmatch(r"\d+", w["gpu"]):
+            bad.append(f"{name}: --front-gpu must be one card number, not {w['gpu']!r}")
+        elif (i["backend"], w["gpu"]) in used:
+            bad.append(f"{name} and {used[(i['backend'], w['gpu'])]} use the same card ({i['backend']} {w['gpu']})")
+        used[(i["backend"], w["gpu"])] = name
+    for flag in ("--vision", "--peer-auto", "--peer-device", "--gpus", "--gpu-ids"):
+        if flag in args and not (flag == "--gpus" and value(args, flag) == "1"):
+            bad.append(f"{flag} does not go together with a split")
+    return bad
+
+
+def log_problems(cfg: dict, log: str) -> list[str]:
+    n = len(workers([str(a) for a in cfg.get("args", [])])) + 1
+    bad = []
+    if f"[ncx] mixed split: {n} stages linked" not in log:
+        bad.append(f"the log does not say that {n} stages are linked")
+    for s in range(n):
+        if not re.search(rf"mixed split: stage {s}/{n} holds layers \d+:\d+ of \d+", log):
+            bad.append(f"the log does not name the layers of stage {s}")
+    if "auto conversation cache" in log or "conversation cache ON" in log:
+        bad.append("the conversation cache is on")
+    return bad
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("config")
+    ap.add_argument("--log")
+    a = ap.parse_args()
+    cfg = json.loads(Path(a.config).expanduser().read_text(encoding="utf-8"))
+    bad = problems(cfg)
+    if a.log:
+        bad += log_problems(cfg, Path(a.log).expanduser().read_text(encoding="utf-8", errors="replace"))
+    for b in bad:
+        print("PROBLEM  " + b)
+    if not bad:
+        print("ready: " + ", ".join(f"worker {s}: {w['layers']} layers on card {w['gpu']}" for s, w in enumerate(workers([str(x) for x in cfg["args"]]))) + ", the host has the rest")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

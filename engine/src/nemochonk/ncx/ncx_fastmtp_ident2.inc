@@ -17,7 +17,11 @@ static int cmd_ident2(Engine& e, const std::string& prompts, int first, int ntok
     e.use_graph = false;
     e.cpu_experts_on = false;
     Engine::Mtp& m = e.mtp;
+#if defined(STRATA_MIXED_SPLIT)
+    gdp_hist_setup(e);  // the rollback buffers, also without a drafter
+#else
     if (!m.loaded) { std::fprintf(stderr, "ident2 needs --dmtp5 (it owns the rollback buffers)\n"); return 1; }
+#endif
     auto prefill = [&]() {
         e.reset();
         const int Pn = (int)ids.size();
@@ -82,6 +86,9 @@ static int cmd_ident2(Engine& e, const std::string& prompts, int first, int ntok
         // accepted drafts = rows whose NEXT fed token equals the target's argmax
         while (n_acc < T - 1 && am[n_acc] == vt[(size_t)n_acc + 1]) ++n_acc;
         if (T > 1) ncx::launch_gdp_commit(m.d_gdp_commit, m.n_gdp_commit, n_acc + 1, GDP_HEADS, -1e30f, e.st);
+#if defined(STRATA_MIXED_SPLIT)
+        if (T > 1 && e.mx) e.mx->commit(n_acc + 1);
+#endif
         e.pos = e.pos;  // forward() advanced pos by T: put it back to "after y_cur + n_acc drafts"
         e.pos -= (T - 1 - n_acc);
         i += n_acc + 1;

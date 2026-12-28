@@ -5846,6 +5846,16 @@ int main(int argc, char** argv) {
         }
         if (cmd.empty()) { std::fprintf(stderr, "ncx: no command (use serve / --serve, --info FILE, --version)\n"); return 1; }
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (cmd == "split-info") {  // what ncx_check_launch.py compares
+#if defined(STRATA_USE_HIP)
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\"}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+#else
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\"}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+#endif
+        return 0;
+    }
+#endif
     if (cmd == "pptest") return cmd_pptest();  // sp-pp-trunk: INT8 MMA trunk prefill GEMM unit test (no model)
     if (cmd == "gbench") return ncx::gemv_bench_main();  // trunk GEMV microbench (no model)
 #if defined(STRATA_USE_HIP)
@@ -5959,6 +5969,8 @@ int main(int argc, char** argv) {
         if (peer_dev_arg != -1 || !vision_pack.empty()) err = "--peer-*, two-GPU options and --vision do not go together with a split";
         if (conv_cache_mib_arg > 0) err = "the conversation cache is not supported in a split yet: use --conversation-cache-mib 0";
         conv_cache_mib_arg = 0;  // (upstream's default would turn it on)
+        if (cmd == "serve" && prefix_cache_arg != 0) std::fprintf(stderr, "[ncx] mixed split: checkpoints are not part of this build, every request reads its whole prompt\n");
+        prefix_cache_arg = 0;
         if (!tmax_arg_set) { tmax = 2048; tmax_arg_set = true; }  // every stage reads prompts in the same chunks
         if (!kv_arg_set) { kv_arg = parse_kv_type(); kv_arg_set = true; }  // ... and keeps the same cache format
         (void)::setenv("NCX_ELASTIC_KV", "0", 1);  // the whole context is allocated at the start
@@ -6030,6 +6042,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     e.want_hist = (cmd == "serve" && spec_arg != 0) || cmd == "spec2" || !dmtp_path.empty();  // load_dmtp allocates history even with --spec 0
+#if defined(STRATA_MIXED_SPLIT)
+    if (g_mixed) e.want_hist = true;  // (a worker does not know whether its host drafts)
+#endif
     NcxVision vision_enc;
     double vision_load_s = 0;
     {
@@ -6750,7 +6765,11 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[ncx] %s\n", x.what());
     }
     std::fflush(stdout);
-    if (g_mixed) g_mixed->finish();
+    if (g_mixed) {
+        g_mixed->finish();
+        std::fflush(stderr);
+        ::_exit(rc);  // after a lost worker the serve loop's reader still waits for stdin, and a normal exit would wait for it
+    }
     return rc;
 }
 #endif

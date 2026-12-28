@@ -1,0 +1,58 @@
+"""The Mistral split's launch tools, without a GPU:  python3 -m pytest mixed_split/tests/test_ncx_tools.py   (or run it directly)"""
+import copy
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import ncx_check_launch as chk  # noqa: E402
+
+INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
+GOOD = {"exe": "/hip", "gpu": 0, "env": {"HSA_ENABLE_SDMA": "0"},
+        "args": ["--model", "m", "--conversation-cache-mib", "0", "--front-exe", "/cuda", "--front-layers", "9", "--front-gpu", "0",
+                 "--front-exe", "/hip", "--front-layers", "14", "--front-gpu", "1", "--front-arg", "--vram-gib", "--front-arg", "30"]}
+
+
+class CheckLaunch(unittest.TestCase):
+    def bad(self, change) -> list[str]:
+        cfg = copy.deepcopy(GOOD)
+        change(cfg)
+        return chk.problems(cfg, lambda e: INFO.get(e, {}))
+
+    def arg(self, flag: str, new: str, nth: int = 0):
+        def f(cfg):
+            at = [i for i, a in enumerate(cfg["args"]) if a == flag][nth]
+            cfg["args"][at + 1] = new
+        return f
+
+    def test_good(self):
+        self.assertEqual(self.bad(lambda c: None), [])
+        self.assertEqual([(w["layers"], w["gpu"], w["args"]) for w in chk.workers(GOOD["args"])], [(9, "0", []), (14, "1", ["--vram-gib", "30"])])
+
+    def test_each_problem_is_found(self):
+        for change, words in [
+            (lambda c: c.pop("env"), "HSA_ENABLE_SDMA"),
+            (self.arg("--conversation-cache-mib", "8192"), "--conversation-cache-mib"),
+            (lambda c: c.update(exe="component:strata-nemochonk"), "absolute path"),
+            (lambda c: c.update(exe="/vanilla"), "not a build with the split"),
+            (self.arg("--front-exe", "/old"), "built from b"),
+            (self.arg("--front-exe", "/vanilla"), "not a build with the split"),
+            (self.arg("--front-layers", "0"), "no --front-layers"),
+            (self.arg("--front-gpu", "0", 1), "same card (hip 0)"),
+            (self.arg("--front-gpu", "0,1"), "one card number"),
+            (lambda c: c["args"].extend(["--vision", "v"]), "--vision"),
+            (lambda c: c.update(gpu=[0, 1]), "one card"),
+            (lambda c: c.update(args=["--conversation-cache-mib", "0"]), "not a split"),
+        ]:
+            found = self.bad(change)
+            self.assertEqual(len(found), 1, (words, found))
+            self.assertIn(words, found[0])
+
+    def test_log(self):
+        log = "".join(f"[ncx] mixed split: stage {s}/3 holds layers {s}:{s + 1} of 40, 1\n" for s in range(3)) + "[ncx] mixed split: 3 stages linked, 288 MiB\n"
+        self.assertEqual(chk.log_problems(GOOD, log), [])
+        self.assertEqual(len(chk.log_problems(GOOD, "")), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

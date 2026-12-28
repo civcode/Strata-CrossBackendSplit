@@ -687,6 +687,9 @@ int Engine::spec_generate(const std::vector<int>& prompt, int max_new, std::vect
         const double tcp = now_s(); m.t_verify += tcp - tcv;
         // commit the accepted GDP state (y_cur + n_acc drafts) in ONE single 2D-grid launch across all GDP layers
         ncx::launch_gdp_commit(m.d_gdp_commit, m.n_gdp_commit, n_acc + 1, GDP_HEADS, -1e30f, st);
+#if defined(STRATA_MIXED_SPLIT)
+        if (mx) mx->commit(n_acc + 1);
+#endif
         pos = pos0 + n_acc + 1;
         // MTP cache sync: pairs (chain[j], h after token j) for the accepted drafts
         if (n_acc > 0 && !stop && (int)out.size() < max_new) mtp_forward(chain.data(), d_final_h, n_acc, nullptr, true);
