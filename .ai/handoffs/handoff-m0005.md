@@ -66,7 +66,7 @@ IQ3_XXS, 131,072 context, drafting on, conversation cache 0, equal settings, onl
   python3 $S run $O/<layout>.json $O/<layout>-load.json --turns 40 --start 20000 --answer 600 --grow 500
   kill -TERM $P
   ```
-  Before the first one, one idle minute with the same probe (`$O/idle-system.jsonl`). Before each one, wait until the fans are back at the idle level, at most 5 minutes. Use the same four physical cards and leave other programs alone. Then `system_probe.py report ... --idle $O/idle-system.jsonl`.
+  Before the first one, one idle minute with the same probe (`$O/idle-system.jsonl`). Before each one, wait until the fans are back at the idle level, at most 5 minutes. Use the same R9700 for `one` and `pair`, and leave other programs alone. Then `system_probe.py report ... --idle $O/idle-system.jsonl`.
 
 The first minute of each load is warm-up: give averages for the rest as well.
 
