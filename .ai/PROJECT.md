@@ -88,7 +88,8 @@ total time and tokens written, not tok/s alone.
 - **Open risk: saved conversation state on AMD.** `ncx` copies its checkpoints from the GPU straight into ordinary
   (pageable) RAM. The Qwen branch replaced this kind of copy with a pinned buffer after the host crash of 19 November,
   where that path was suspected but not proven (`.ai/HARDENING.md` there). Until the Human User has decided on a similar
-  fix here: keep `--conversation-cache-mib` off, keep runs short, and stop the run if swap use grows.
+  fix here: start every process with `--conversation-cache-mib 0`, keep runs short, and stop the run if swap use grows.
+  `ncx` turns this cache on by itself (up to 8 GiB) when the option is missing.
 
 ## Measuring
 
