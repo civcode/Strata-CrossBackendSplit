@@ -1,20 +1,39 @@
 """The Mistral split's launch tools, without a GPU:  python3 -m pytest mixed_split/tests/test_ncx_tools.py   (or run it directly)"""
+import contextlib
 import copy
+import io
 import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ncx_check_launch as chk  # noqa: E402
 import ncx_golden_diff as gd  # noqa: E402
+import ncx_layers as nl  # noqa: E402
 import ncx_mixed_setup as mk  # noqa: E402
 
 INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
 GOOD = {"exe": "/hip", "gpu": 0, "env": {"HSA_ENABLE_SDMA": "0"},
         "args": ["--model", "m", "--conversation-cache-mib", "0", "--front-exe", "/cuda", "--front-layers", "9", "--front-gpu", "0",
                  "--front-exe", "/hip", "--front-layers", "14", "--front-gpu", "1", "--front-arg", "--vram-gib", "--front-arg", "30"]}
+
+
+class Layers(unittest.TestCase):
+    def test_the_toy_model_and_its_cuts(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "fake_gpu"))
+        import make_toy_gguf as toy
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "toy.gguf")
+            with mock.patch.object(sys, "argv", ["make_toy_gguf.py", path]), contextlib.redirect_stdout(io.StringIO()):
+                toy.main()
+            ls = nl.layers(path)
+        self.assertEqual([(x["mixer"].lower(), "moe" if x["experts"] else "dense") for x in ls], toy.BLOCKS)
+        gdp, dsa, experts = nl.cuts(ls)
+        self.assertEqual((ls[gdp]["mixer"], ls[dsa]["mixer"], ls[experts]["experts"]), ("GDP", "DSA", True))
+        self.assertEqual(len({gdp, dsa, experts}), 3)
 
 
 class CheckLaunch(unittest.TestCase):
