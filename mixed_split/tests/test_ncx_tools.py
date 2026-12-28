@@ -110,6 +110,35 @@ class Setup(unittest.TestCase):
         self.assertEqual(mk.cuts([self.table(3, 1), self.table(8, 1)], 0.0), [])
         self.assertEqual(mk.cuts([self.table(4, 1), self.table(4, 1), self.table(5, 1)], 0.0)[0]["layers"], [3, 3, 4])
 
+    def test_an_even_load(self):
+        """The three cards of report m0005: 14 or so layers fit the 4070, everything fits the others."""
+        def card(gib, fixed):
+            return {"layers": 40, "card_gib": gib, "budget_gib": gib, "ranges": {(b, e): (e - b, round(gib - fixed - (e - b) * 0.8, 3)) for b in range(40) for e in range(b + 1, 41)}}
+        cards = [card(15.5, 3.2), card(31.8, 3.2), card(31.8, 4.0)]
+        self.assertLess(mk.cuts(cards, 0.35)[0]["layers"][0], 8)  # by memory the small card gets little
+        best = mk.cuts(cards, 0.35, [0.26, 0.4, 0.4])[0]
+        self.assertEqual(best["layers"], [15, 15, 10])  # what was found by hand
+        self.assertEqual(best["ms"], [3.9, 6.0, 6.0])
+        room = mk.cuts(cards, 0.35, [0.26, 0.4, 0.4], keep=[4.0, 0.0, 0.0])[0]
+        self.assertLessEqual(room["layers"][0], 10)
+        self.assertEqual(max(room["ms"]), 7.2)
+        self.assertGreaterEqual(room["spare_gib"][0], 4.0)
+        self.assertEqual(mk.cuts(cards, 0.35, [0.26, 0.4, 0.4], keep=[13.0, 0.0, 0.0]), [])
+        self.assertEqual(sum(mk.cuts([card(31.8, 3.2), card(31.8, 4.0)], 0.35, [0.4, 0.4])[0]["layers"]), 40)
+
+    def test_measured_times(self):
+        def start(a, b, waits, own, n):
+            return (f"[ncx] mixed split: stage 0/3 started (PID 11, card 0, {a} layers)\n[ncx] mixed split: stage 1/3 started (PID 12, card 0, {b} layers)\n"
+                    f"[ncx] mixed split: stage 0/3 holds layers 0:{a} of 40, 9 of 28 expert layers (9.00 GiB of experts)\n"
+                    f"[ncx] mixed split: stage 2/3 holds layers {a + b}:40 of 40, 8 of 28 expert layers (9.00 GiB of experts)\n"
+                    f"[split] stage 2: 7 prompt chunks of 1470.0 rows, each: stage 0 228.000 ms, stage 1 205.000 ms, host with drafting 103.000 ms\n"
+                    f"[split] stage 2: {n} windows of 4.0 rows, each: stage 0 {waits[0]:.3f} ms, stage 1 {waits[1]:.3f} ms, host with drafting {own:.3f} ms\n")
+        log = start(3, 18, (9, 9), 9, 900) + start(15, 15, (3.6, 6.0), 6.5, 300)
+        self.assertEqual(mk.measured_layer_ms(log, 3), [0.24, 0.4, 0.45])  # only the last start counts
+        for bad, stages in ((log, 2), (start(15, 15, (3.6, 6.0), 6.5, 20), 3), ("nothing", 3), (start(15, 15, (3.6, 6.0), 1.5, 300), 3)):
+            with self.assertRaises(ValueError):
+                mk.measured_layer_ms(bad, stages)
+
     def test_config(self):
         base = {"arch": "nemochonk", "exe": "component:strata-nemochonk", "gpu": [0, 1], "nemochonk_dmtp5": "/d", "nemochonk_vision": "/v", "nemochonk_vision_device": "gpu", "env": {"A": "1"},
                 "args": ["--model", "/m", "--ctx", "8192", "--peer-auto", "--vision", "/v", "--kv", "q8_0", "--ram-gib", "20", "--spec", "1"]}

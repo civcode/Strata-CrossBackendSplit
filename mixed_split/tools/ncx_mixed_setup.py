@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Where to cut the model, and the run config for it.
 
-  ncx_mixed_setup.py plan   BASE.json --stage EXE:CARD --stage EXE:CARD [--ctx N] [--kv bf16]
-  ncx_mixed_setup.py config BASE.json OUT.json --stage EXE:CARD --stage EXE:CARD [--layers 13] [--ctx N] [--kv bf16]
+  ncx_mixed_setup.py plan   BASE.json --stage EXE:CARD --stage EXE:CARD [--ctx N] [--keep-gib 0,4] [--measured LOG]
+  ncx_mixed_setup.py config BASE.json OUT.json --stage EXE:CARD --stage EXE:CARD [--layers 13] [... as for plan]
 
 BASE is a run config Strata's setup wrote for the model; it is only read. The stages are given in layer order, the last one is
 the host. EXE is the absolute path of a split build, CARD the card's number in that build's runtime (CUDA or HIP).
 
 `plan` asks each program what every range of layers would need on its card (`ncx plan-stages`: reads the card's free memory, loads
-nothing) and lists the cuts that fit. The default is the cut that leaves the most memory on its tightest card. Stop other programs
-on the cards first. `config` writes OUT for the default cut, or for --layers (the workers' layer counts, separated by commas)."""
+nothing) and lists the cuts that fit. Stop other programs on the cards first. The default is the cut whose busiest card works the
+shortest time per step: an even load, so no card runs hotter and louder than it has to. `--balance memory` takes the cut that leaves the
+most memory on its tightest card instead. `--keep-gib` leaves room for other programs, one number per card in the order of the stages.
+`config` writes OUT for the default cut, or for --layers (the workers' layer counts, separated by commas).
+
+The times are milliseconds per layer. Without more they are those of an RTX 4070 Ti SUPER and a Radeon AI PRO R9700 (report m0005). For
+other cards give --layer-ms, or --measured with the engine log of a split of the same stages that ran with NCX_SPLIT_TIME=1."""
 import argparse
 import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +27,8 @@ from pathlib import Path
 from ncx_check_launch import problems, split_info, value
 
 DRAFT_HOLD_GIB = 0.35  # Strata's server starts a drafting engine with --vram-gib = card less this (nemochonk_family.DRAFT_HOLD_DMTP5_GIB)
+LAYER_MS = {"cuda": 0.26, "hip": 0.40}  # per layer and drafting window of about 4 rows, report m0005
+HOST_MS = 2.0  # head, sampling and drafter, on the last stage
 DROP = {"--serve": 0, "--vision": 1, "--vision-mode": 1, "--gpus": 1, "--gpu-ids": 1, "--peer-device": 1, "--peer-share0": 1, "--vram-gib": 1, "--vram-gib1": 1, "--ram-gib": 1,
         "--peer-auto": 0, "--peer-pool": 0, "--peer-staged": 0, "--conversation-cache-mib": 1, "--ctx": 1, "--tmax": 1, "--kv": 1, "--front-exe": 1, "--front-layers": 1,
         "--front-gpu": 1, "--front-arg": 1}
@@ -53,8 +61,38 @@ def stage_table(exe: str, card: str, model: str, ctx: int, tmax: int, kv: str, d
     return t
 
 
-def cuts(tables: list[dict], hold: float) -> list[dict]:
-    """Every way to cut that fits all cards, the one with the most room on its tightest card first."""
+def stage_times(layers: list[int], layer_ms: list[float], host_ms: float) -> list[float]:
+    return [round(n * ms + (host_ms if s == len(layers) - 1 else 0.0), 2) for s, (n, ms) in enumerate(zip(layers, layer_ms))]
+
+
+def measured_layer_ms(log: str, stages: int, host_ms: float = HOST_MS) -> list[float]:
+    """Milliseconds per layer of every stage, from the last start in an engine log written with NCX_SPLIT_TIME=1."""
+    starts = [m.start() for m in re.finditer(r"mixed split: stage 0/\d+ started ", log)]
+    log = log[starts[-1]:] if starts else log
+    layers = {int(s): int(n) for s, n in re.findall(r"mixed split: stage (\d+)/\d+ started \(PID \d+, card [^,]*, (\d+) layers\)", log)}
+    host = re.search(rf"mixed split: stage {stages - 1}/{stages} holds layers (\d+):(\d+) of", log)
+    if host:
+        layers[stages - 1] = int(host[2]) - int(host[1])
+    if sorted(layers) != list(range(stages)):
+        raise ValueError(f"the log's last start is not a split with {stages} stages")
+    total, windows = [0.0] * stages, 0
+    for n, waits, own in re.findall(rf"\[split\] stage {stages - 1}: (\d+) windows of [\d.]+ rows, each: (.*?)host with drafting ([\d.]+) ms", log):
+        for s, ms in re.findall(r"stage (\d+) ([\d.]+) ms", waits):
+            total[int(s)] += int(n) * float(ms)
+        total[-1] += int(n) * float(own)
+        windows += int(n)
+    if windows < 100:
+        raise ValueError(f"only {windows} drafting windows in the log's last start; run it with NCX_SPLIT_TIME=1 and a longer answer")
+    per = [(t / windows - (host_ms if s == stages - 1 else 0.0)) / layers[s] for s, t in enumerate(total)]
+    if min(per) <= 0:
+        raise ValueError("a stage's time in the log is not longer than the host's fixed share")
+    return [round(x, 3) for x in per]
+
+
+def cuts(tables: list[dict], hold: float, layer_ms: list[float] | None = None, host_ms: float = HOST_MS, keep: list[float] | None = None) -> list[dict]:
+    """Every way to cut that fits all cards. With layer_ms the one with the shortest longest stage comes first (within 0.1 ms the one with
+    more room), without it the one with the most room on its tightest card. `keep`: GiB to leave free per card."""
+    keep = keep or [0.0] * len(tables)
     n = tables[0]["layers"]
     less = max(0.0, tables[-1]["budget_gib"] - (tables[-1]["card_gib"] - hold))  # what the server's cap takes from the host
     out = []
@@ -62,9 +100,14 @@ def cuts(tables: list[dict], hold: float) -> list[dict]:
         ends = [0, *at, n]
         parts = [t["ranges"][(ends[s], ends[s + 1])] for s, t in enumerate(tables)]
         spare = [round(p[1] - (less if s == len(tables) - 1 else 0.0), 2) for s, p in enumerate(parts)]
-        if min(spare) >= 0:
-            out.append({"layers": [ends[s + 1] - ends[s] for s in range(len(tables))], "expert_layers": [p[0] for p in parts], "spare_gib": spare})
-    return sorted(out, key=lambda c: -min(c["spare_gib"]))
+        if all(x >= k for x, k in zip(spare, keep)):
+            layers = [ends[s + 1] - ends[s] for s in range(len(tables))]
+            out.append({"layers": layers, "expert_layers": [p[0] for p in parts], "spare_gib": spare, "ms": stage_times(layers, layer_ms, host_ms) if layer_ms else []})
+    room = lambda c: min(x - k for x, k in zip(c["spare_gib"], keep))
+    if not layer_ms or not out:
+        return sorted(out, key=lambda c: -room(c))
+    best = min(max(c["ms"]) for c in out)
+    return sorted(out, key=lambda c: (max(0.0, round(max(c["ms"]) - best - 0.1, 2)), -room(c)))
 
 
 def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str) -> dict:
@@ -77,6 +120,16 @@ def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ct
     return cfg
 
 
+def numbers(ap: argparse.ArgumentParser, flag: str, text: str, n: int) -> list[float]:
+    try:
+        out = [float(x) for x in text.split(",")]
+    except ValueError:
+        out = []
+    if len(out) != n or min(out, default=-1) < 0:
+        ap.error(f"{flag} needs {n} numbers separated by commas, one per --stage")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("plan", "config"))
@@ -84,6 +137,11 @@ def main() -> int:
     ap.add_argument("out", nargs="?")
     ap.add_argument("--stage", action="append", required=True, metavar="EXE:CARD")
     ap.add_argument("--layers")
+    ap.add_argument("--balance", choices=("time", "memory"), default="time")
+    ap.add_argument("--keep-gib", help="GiB to leave free per card, for example 0,4,4")
+    ap.add_argument("--layer-ms", help="milliseconds per layer and card, for example 0.26,0.4,0.4")
+    ap.add_argument("--host-ms", type=float, default=HOST_MS)
+    ap.add_argument("--measured", metavar="LOG", help="take the times from this engine log")
     ap.add_argument("--ctx", type=int)
     ap.add_argument("--tmax", type=int, default=2048)
     ap.add_argument("--kv", default="bf16")
@@ -103,13 +161,30 @@ def main() -> int:
         if not i:
             sys.exit(f"{e} is not a build with the split")
     tables = [stage_table(e, c, model, ctx, a.tmax, a.kv, drafter if s == len(stages) - 1 else "") for s, (e, c) in enumerate(stages)]
-    fits = cuts(tables, DRAFT_HOLD_GIB if drafter else 0.0)
+    keep = numbers(ap, "--keep-gib", a.keep_gib, len(stages)) if a.keep_gib else None
+    source = "given"
+    if a.measured:
+        try:
+            layer_ms = measured_layer_ms(Path(a.measured).expanduser().read_text(encoding="utf-8", errors="replace"), len(stages), a.host_ms)
+        except (OSError, ValueError) as e:
+            sys.exit(f"--measured: {e}")
+        source = "measured"
+    elif a.layer_ms:
+        layer_ms = numbers(ap, "--layer-ms", a.layer_ms, len(stages))
+    else:
+        layer_ms, source = [LAYER_MS.get(i["backend"], 0.4) for i in infos], "assumed: RTX 4070 Ti SUPER, Radeon AI PRO R9700"
+    by_time = a.balance == "time"
+    fits = cuts(tables, DRAFT_HOLD_GIB if drafter else 0.0, layer_ms if by_time else None, a.host_ms, keep)
     for s, t in enumerate(tables):
         print(f"stage {s}{' (host)' if s == len(tables) - 1 else ''}: {infos[s]['backend']} card {stages[s][1]}, {t['card_gib']:.1f} GiB, {t['budget_gib']:.1f} usable now")
     print(f"context {ctx}, cache {a.kv}, chunks of {a.tmax}, drafter {'on the host' if drafter else 'off'}: {len(fits)} cuts fit")
-    print("  layers          expert layers   GiB left per card")
+    if by_time:
+        print(f"even load: {' / '.join(f'{x:g}' for x in layer_ms)} ms per layer ({source}), {a.host_ms:g} ms more on the host")
+    if keep:
+        print(f"left free on purpose: {' / '.join(f'{x:g}' for x in keep)} GiB")
+    print("  layers          expert layers   GiB left per card" + ("       ms per window and card" if by_time else ""))
     for c in (sorted(fits, key=lambda c: c["layers"]) if len(stages) == 2 else fits[:12]):
-        print(f"  {'+'.join(map(str, c['layers'])):15} {'+'.join(map(str, c['expert_layers'])):15} {' / '.join(f'{x:.2f}' for x in c['spare_gib'])}{'   <- default' if c is fits[0] else ''}")
+        print(f"  {'+'.join(map(str, c['layers'])):15} {'+'.join(map(str, c['expert_layers'])):15} {' / '.join(f'{x:.2f}' for x in c['spare_gib']):22} {' / '.join(f'{x:.1f}' for x in c['ms'])}{'   <- default' if c is fits[0] else ''}")
     if not fits and not a.layers:
         return 1
     if a.what == "plan":
@@ -118,7 +193,7 @@ def main() -> int:
     if len(layers) != len(stages) - 1:
         sys.exit(f"--layers needs {len(stages) - 1} number(s), one per worker")
     if not any(c["layers"][:-1] == layers for c in fits):
-        print(f"WARNING: {layers} does not fit by this estimate; the engine will refuse to start if that is true")
+        print(f"WARNING: {layers} does not fit by this estimate{' or leaves less free than --keep-gib' if keep else ''}; the engine refuses to start if the memory is not enough")
     cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"])
     out = Path(a.out).expanduser()
     if out.resolve() == Path(a.base).expanduser().resolve():

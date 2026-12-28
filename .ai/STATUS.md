@@ -1,10 +1,10 @@
 # Status: Mistral split
 
-Turn holder: **the Human User:** listen to `two` and `triple` in real work and choose, and finish his own tasks on Nano (gate 1). No handoff is open.
+Turn holder: **the Human User:** he works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+(gate 1). No handoff is open. **Next for Chat AI:** a start script with a clear name; then images in the split (wanted, not urgent).
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
-not justify the split (report m0003). **Order:** cuts for even load in the planner, then daily use,
-then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
+not justify the split (report m0003). **Order:** daily use, then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
 
 **Report m0005 (2026-12-28): passed; M3 and M4 are done.** CUDA and HIP run Nano together: the 4070 with one R9700 (`pair`) and with both
 (`triple`). `ident2` 0 rows differ, two sessions identical, 125,000-token prompts complete, a lost middle stage ends cleanly. Sustained load,
@@ -19,7 +19,9 @@ one run each, without the first minute, IQ3_XXS at 128K:
 
 - The splits use about 10 GiB of RAM in all, `one` 38. No sound level was measured, and each load was short.
 - **Time per layer and window:** 4070 0.26 ms, R9700 about 0.40, head and drafter about 2 ms on the host. The 4070 holds at most 15 layers at 128K.
-- **Open in the planner:** its default balances free memory, not time (3+18+19 for three cards). Until that is changed, give `--layers 15,15`.
+- **The planner balances computing time** since 2026-12-28 (`ncx_mixed_setup.py`; before, free memory: 3+18+19). `--keep-gib` leaves room for other
+  programs, `--measured LOG` takes the times from a run with `NCX_SPLIT_TIME=1`. Checked with report m0005's figures and with simulated cards,
+  not yet on the test machine.
 
 **Report m0001 (2026-12-28): passed.** IQ3_XXS and IQ3_S are intact. HIP and CUDA build without changes, with and without the split. On
 one R9700, IQ3_XXS answers through the Strata server with drafting (127 to 137 tok/s, single runs), golden files repeat, and two sessions
