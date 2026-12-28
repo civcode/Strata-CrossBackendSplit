@@ -44,6 +44,8 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 ## Model
 
 - Default build: ISTA-DASLab `GSQ-RCO-IQ3_XXS`, with Strata's DMTP5 drafter.
+- Files: `~/data/models/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF/<build>/`, Strata's own extras (drafter, tokenizer) in
+  `~/data/models/nemochonk/`. **The disk is short of space:** no download beyond what a handoff names.
 - Other makers' GGUFs (Unsloth, for example) do not load in `ncx`.
 
 ## Implementation contract (applies once split code starts)
@@ -77,7 +79,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 | --- | --- | --- |
 | The repository | code, handoffs, reports, short summaries; no host name, boot IDs or other system details | per turn ownership |
 | `out/` (git-ignored) | run outputs: `out/handoff-m0001/` per turn, `out/shared/` for reused inputs | delete nothing |
-| `~/models/`, `~/workspace/Strata-data-mistral/` | model files and Strata's data | used in place; do not change or delete files |
+| `~/data/models/` (moved from `~/models/` on 2026-12-28), `~/workspace/Strata-data-mistral/` | model files and Strata's data | used in place; do not change or delete files. New files only where a handoff allows it |
 | `~/workspace/Strata-data/`, `~/workspace/strata-local-archive/` | the Qwen project's data and archive | read-only |
 
 ## GPU use and safety
