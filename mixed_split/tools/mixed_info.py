@@ -412,10 +412,17 @@ def amd_hardware() -> list[dict]:
     return [{**c, "arch": a, "built_in": a in BUILT_IN or (not a and (c.get("vram_mib") or 1 << 20) < 3000)} for c, a in zip(cards, archs)]
 
 
-def nvidia_hardware(cards: list[dict]) -> list[dict]:
-    caps = [x.strip() for x in sb.run_cmd(["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"]).splitlines() if x.strip()]
-    return [{**c, "arch": "sm_" + cap.replace(".", "") if re.fullmatch(r"\d+\.\d", cap) else ""}
-            for c, cap in zip(cards, caps + [""] * len(cards))]
+def nvidia_hardware(cards: list[dict], pci: Path = Path("/sys/bus/pci/devices")) -> list[dict]:
+    """The cards with their architecture and the PCIe link of their slot.  nvidia-smi's maximum is the card's own (x16), not
+    the slot's; the kernel names both ends of each link.  The PCI address is only used to find the card, never printed."""
+    ask = lambda q: [x.strip() for x in sb.run_cmd(["nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader"]).splitlines() if x.strip()]  # noqa: E731
+    caps, ids, out = ask("compute_cap"), ask("pci.bus_id"), []
+    for i, c in enumerate(cards):
+        cap, bus = caps[i] if i < len(caps) else "", ids[i].lower() if i < len(ids) else ""
+        dev = pci / re.sub(r"^0000(?=[0-9a-f]{4}:)", "", bus)                      # 00000000:04:00.0 -> 0000:04:00.0
+        link = sb.amd_slot_link(Path(os.path.realpath(dev))) if bus and dev.exists() else None
+        out.append({**c, "arch": "sm_" + cap.replace(".", "") if re.fullmatch(r"\d+\.\d", cap) else "", **({"pcie": link} if link else {})})
+    return out
 
 
 def rocm_version() -> str | None:
@@ -433,6 +440,25 @@ def toolkit_version(front: dict | None) -> str | None:
     if m:
         return m.group(1)
     return ", ".join(dict.fromkeys(re.findall(r"\((\d[\d.]*)\)$", "\n".join(cuda_toolkits()), re.M))) or None
+
+
+def pcie_text(link: str) -> str:
+    """What the slot can do first: an idle card slows its link down, so the speed at this moment says little."""
+    m = re.fullmatch(r"(.+?) \(the slot can do (.+)\)", link) or re.fullmatch(r"(?P<b>.+?) \(at most; (?P<a>.+) now\)", link)
+    if not m:
+        return link
+    now, top = (m["a"], m["b"]) if "a" in m.groupdict() else m.groups()
+    return top if now == top else f"{top} ({now} at the moment)"
+
+
+def table_row(h: dict) -> str:
+    """The row of the README's hardware table: NVIDIA, AMD, OS, CUDA, ROCm, status."""
+    def names(cards):
+        short = [re.sub(r"^Radeon (AI PRO |PRO |Pro )?", "", short_card(c.get("name"))) for c in cards]
+        return " + ".join((f"{short.count(n)}× " if short.count(n) > 1 else "") + n for n in dict.fromkeys(short)) or "?"
+    system = re.sub(r"(\d+\.\d+)\.\d+", r"\1", re.sub(r" (LTS|\(.*\))", "", h["distribution"] or "?"))
+    rocm = re.match(r"\d+\.\d+", h["rocm"] or "")
+    return "| " + " | ".join([names(h["nvidia"]), names(h["amd"]), system.strip(), h["cuda_toolkit"] or "?", rocm.group(0) if rocm else "?", "STATUS"]) + " |"
 
 
 def short_card(name: str) -> str:
@@ -464,12 +490,8 @@ def hardware(cfg: dict) -> dict:
 
 def render_hardware(h: dict) -> str:
     dash = lambda v: v if v not in (None, "") else "not found"  # noqa: E731
-    pcie = lambda cards: "; ".join(f"{short_card(c.get('name'))}: {c['pcie']}" for c in cards if c.get("pcie")) or "not read"  # noqa: E731
+    pcie = lambda cards: "; ".join(f"{short_card(c.get('name'))}: {pcie_text(c['pcie'])}" for c in cards if c.get("pcie")) or "not read"  # noqa: E731
     c = h.get("config")
-    model = (c or {}).get("model_name") or "MODEL"
-    kernel = re.match(r"[\d.]+", h["kernel"] or "")
-    row = [grouped(h["nvidia"]), grouped(h["amd"]), dash(h["nvidia_driver"]), dash(h["cuda_toolkit"]), dash(h["rocm"]),
-           f"{dash(h['distribution'])}, Linux {kernel.group(0) if kernel else h['kernel']}", model, "STATUS"]
     rows = [("NVIDIA", grouped(h["nvidia"])), ("AMD", grouped(h["amd"])),
             *([("Built-in graphics (not used by the split)", grouped(h["built_in"]))] if h["built_in"] else []),
             ("PCIe", "; ".join(x for x in (pcie(h["nvidia"]), pcie(h["amd"])) if x != "not read") or "not read"),
@@ -482,9 +504,9 @@ def render_hardware(h: dict) -> str:
         o = c["options"]
         rows.append(("Run config", ", ".join(x for x in (c.get("model_name"), f"{o.get('--front-layers')} layers on the NVIDIA card",
                                                          f"layer split {c['layer_split']}" if c.get("layer_split") else "", f"context {o.get('--max-context', 'default')}") if x)))
-    L = ["### My hardware", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
-         "Row for the table (please replace STATUS" + ("" if c else " and MODEL") + "):", "", "```text", "| " + " | ".join(row) + " |", "```", "",
-         "**STATUS:** works / works with problems / does not work", "**What I tested:** ", "**Notes:** "]
+    L = ["### Hardware report", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
+         "Row for the hardware table:", "", "```text", table_row(h), "```", "",
+         "**Status:** works / works with issues / does not work / not tried yet", "**What I tested:** ", "**Notes:** "]
     return "\n".join(L) + "\n"
 
 

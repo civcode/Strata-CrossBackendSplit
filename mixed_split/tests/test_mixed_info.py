@@ -178,16 +178,41 @@ class Hardware(unittest.TestCase):
                 mock.patch.object(mi, "cuda_toolkits", return_value=["/usr/local/cuda-13.0 (13.0)", "/usr/local/cuda (13.0)"]):
             return mi.render_hardware(mi.hardware(self.CFG if cfg is None else cfg))
 
+    @staticmethod
+    def row(text):
+        return next(ln for ln in text.splitlines() if ln.endswith("| STATUS |"))
+
     def test_row_for_the_table(self):
-        row = next(ln for ln in self.report().splitlines() if ln.startswith("| GeForce") or ln.startswith("| RTX"))
-        cells = [x.strip() for x in row.strip("|").split("|")]
-        self.assertEqual(cells[:5], ["RTX 4070 Ti SUPER, 16 GB (sm_89)", "2x Radeon AI PRO R9700, 32 GB (gfx1201)", "580.1", "13.0", "10.1.0"])
-        self.assertEqual(cells[6:], ["qwen3.8-flash-next-iq3_xxs", "STATUS"])
+        with mock.patch.object(mi, "read", side_effect=lambda p: 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\n' if str(p) == "/etc/os-release" else ""):
+            self.assertEqual(self.row(self.report()), "| RTX 4070 Ti SUPER | 2\u00d7 R9700 | Ubuntu 24.04 | 13.0 | 10.1 | STATUS |")
+        self.assertIn("| RTX 4070 Ti SUPER | RX 7900 XTX |", self.row(self.report(amd=[{"name": "AMD Radeon RX 7900 XTX", "vram_mib": 24560}], smi=("gfx1100",))))
+
+    def test_pcie_names_the_slot_first(self):
+        self.assertEqual(mi.pcie_text("gen1 x4 (the slot can do gen4 x4)"), "gen4 x4 (gen1 x4 at the moment)")
+        self.assertEqual(mi.pcie_text("gen4 x16 (at most; gen1 x4 now)"), "gen4 x16 (gen1 x4 at the moment)")
+        self.assertEqual(mi.pcie_text("gen5 x8"), "gen5 x8")
+
+    def test_nvidia_link_comes_from_the_slot(self):
+        """A card that could do x16 in a slot with 4 lanes: nvidia-smi names x16 as its maximum."""
+        with tempfile.TemporaryDirectory() as d:
+            port = Path(d) / "pci0000:00" / "0000:00:01.1"
+            card = port / "0000:04:00.0"
+            card.mkdir(parents=True)
+            for node, top, width in ((port, "32.0", "4"), (card, "16.0", "16")):
+                for n, v in (("current_link_speed", "2.5 GT/s PCIe"), ("current_link_width", "4"), ("max_link_speed", top + " GT/s PCIe"), ("max_link_width", width)):
+                    (node / n).write_text(v)
+            devices = Path(d) / "devices"
+            devices.mkdir()
+            (devices / "0000:04:00.0").symlink_to(card)
+            with mock.patch.object(mi.sb, "run_cmd", lambda c, timeout=15: "00000000:04:00.0\n" if "pci.bus_id" in c[1] else "8.9\n"):
+                got = mi.nvidia_hardware([{"name": "NVIDIA GeForce RTX 4070 Ti SUPER", "pcie": "gen4 x16 (at most; gen1 x4 now)"}], devices)
+        self.assertEqual((got[0]["arch"], mi.pcie_text(got[0]["pcie"])), ("sm_89", "gen4 x4 (gen1 x4 at the moment)"))
+        self.assertNotIn("04:00", json.dumps(got))
 
     def test_built_in_graphics_are_not_a_card_of_the_split(self):
         text = self.report()
         self.assertIn("| Built-in graphics (not used by the split) | Radeon Graphics (gfx1036) |", text)
-        self.assertNotIn("Radeon Graphics", next(ln for ln in text.splitlines() if ln.startswith("| RTX")))
+        self.assertNotIn("Graphics", self.row(text))
 
     def test_no_serial_numbers_and_no_paths(self):
         text = self.report()
@@ -203,7 +228,7 @@ class Hardware(unittest.TestCase):
 
     def test_before_an_install(self):
         text = self.report(cfg={})
-        self.assertIn("replace STATUS and MODEL", text)
+        self.assertTrue(self.row(text))
         self.assertNotIn("Run config", text)
 
     def test_gfx_name(self):
