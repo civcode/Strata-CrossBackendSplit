@@ -65,6 +65,34 @@ The 16 GB case is a simulation and will be measured again. Details: [docs/MIXED_
 
 The machine, its configuration and every result: **[docs/TEST_SETUP.md](docs/TEST_SETUP.md)**.
 
+## Tested hardware
+
+Only one PC so far, and that is where you can help: **which cards do you have?**
+
+| NVIDIA card | AMD cards | NVIDIA driver | CUDA toolkit | ROCm | System | Model | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| RTX 4070 Ti SUPER, 16 GB (sm_89) | 2x Radeon AI PRO R9700, 32 GB (gfx1201) | 580 | 13.0 | 10.1 | Ubuntu 24.04, Linux 7.0 | Qwen3.8-Flash-Next IQ3_XXS | ✅ works, in daily use |
+| RTX 4070 Ti SUPER, 16 GB (sm_89) | 1x Radeon AI PRO R9700, 32 GB (gfx1201) | 580 | 13.0 | 10.1 | Ubuntu 24.04, Linux 7.0 | Qwen3.8-Flash-Next IQ3_XXS | ✅ works |
+| Another RTX 20, 30, 40 or 50 | RX 9060 XT, RX 9070, RX 9070 XT (gfx1200, gfx1201) | | | | | | ❔ not tested yet: be the first |
+| Another RTX 20, 30, 40 or 50 | RX 7700 XT to RX 7900 XTX (gfx1100, gfx1101) | | | | | | ❔ not tested yet: be the first |
+
+✅ works · ⚠️ works with problems · ❌ does not work · ❔ not tested yet. Strata itself runs on the cards in the last two
+rows, on one make at a time; nobody has reported the two makes together yet. A 16 GB AMD card has only been simulated so
+far, by limiting an R9700.
+
+**Add your PC in two steps:**
+
+1. In the `Strata-MixedGPU` folder, print your cards, drivers and versions. This changes nothing and also works before setup:
+
+   ```sh
+   python3 mixed_split/tools/mixed_info.py --hardware
+   ```
+
+2. Paste the output into the pinned issue
+   **[Which hardware do you run?](https://github.com/civcode/Strata-MixedGPU/issues)** and say whether it works.
+
+The output has no serial numbers, and home folders, user and computer names are replaced. "It does not work" helps too.
+
 ## Try it
 
 You need Linux, an NVIDIA card, at least one AMD card, the NVIDIA driver and ROCm.
@@ -138,8 +166,8 @@ share it. All tests and options: [docs/COMMUNITY_BENCHMARKS.md](docs/COMMUNITY_B
 
 This project is for people who like to dig in. If you have an NVIDIA card and AMD cards in one PC and can debug a
 build or a crash yourself, or with an AI coding agent, your help is very welcome: **pull requests, and issues that come
-with a diagnosis**. The developer cannot work through reports that only say something went wrong. Start every
-report with the output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with
+with a diagnosis**. (To tell us only which cards work, use the [hardware table](#tested-hardware).) The developer cannot
+work through reports that only say something went wrong. Start every report with the output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with
 paths and names removed); for a report that it works, or about speed, add the report of `./bench.sh`.
 
 To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works),
