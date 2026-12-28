@@ -127,3 +127,6 @@ node_modules/
 
 # scratch folder of local audit scripts (never committed)
 _tmp_audit/
+
+# run outputs of agent turns: the local archive (.ai/WORKFLOW.md, Section 3)
+/out/

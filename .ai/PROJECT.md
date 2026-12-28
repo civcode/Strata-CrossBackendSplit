@@ -1,0 +1,97 @@
+# Project rules: Mistral
+
+Read this file at the start of every turn. The collaboration protocol is `.ai/WORKFLOW.md`.
+
+> **FIRST RULE: `HSA_ENABLE_SDMA=0` in EVERY run.** SDMA has a known bug in the AMD driver. Every process that touches a
+> GPU runs with it, and every run config's `"env"` has `"HSA_ENABLE_SDMA": "0"`. Upstream's setup does not write it: add
+> it after every setup run and check it before every start. A run without it is invalid: its results are discarded and
+> the report says so.
+
+## What this project is
+
+Mistral 5 Nano (NemoChonk-Nano-95B-A7B) across NVIDIA (CUDA) and AMD (HIP) cards, on upstream Strata. It is a sister
+project of the Qwen split in the same repository (`civcode/Strata-MixedGPU`), with its own branch, folder, handoffs and
+status.
+
+Upstream runs this model in its own engine, `ncx` (`engine/src/nemochonk/ncx`). It does not use `generate.cpp`,
+`verify.cpp` or `prefill.cpp`, so the Qwen hooks do not apply. Only the library in `mixed_split/` is reused.
+
+**Stage: evaluation.** No split code is written until the Human User decides to go on after this comparison: Mistral 5
+Nano on plain 0.2.44 against Qwen3.8-Flash-Next, each on one R9700, on his own agent tasks. Compared are task success,
+total time and tokens written, not tok/s alone.
+
+## Repository and folders
+
+| What | Where |
+| --- | --- |
+| Base | upstream `v0.2.44`, commit `464a7bde8c67caf98a65a971fa8bc9856720941c` |
+| Working branch | `feat/mistral-split` |
+| Branches per handoff | `mistral/<topic>` |
+| **The one working directory** | `~/workspace/Strata-MixedGPU-mistral` |
+| Qwen project, read-only here | `~/workspace/Strata-heterogeneous` |
+| Vanilla checkout, read-only | `~/workspace/Strata` |
+
+- **Only the Human User creates worktrees.** Chat AI and agents never do.
+- **Never merge or rebase** between this branch and the Qwen branches. Fixes to `mixed_split/` that both need are
+  commits of their own, moved with `git cherry-pick`.
+- `.ai/WORKFLOW.md` is a copy; the master is on the Qwen branch. Do not edit it here.
+- **Numbering:** where the workflow says `NNNN`, this project uses `m0001`, `m0002` and so on: `handoff-m0001.md`,
+  `report-m0001.md`, `out/handoff-m0001/`.
+
+## Model
+
+- Default build: ISTA-DASLab `GSQ-RCO-IQ3_XXS`, with Strata's DMTP5 drafter.
+- Other makers' GGUFs (Unsloth, for example) do not load in `ncx`.
+
+## Implementation contract (applies once split code starts)
+
+1. Use upstream code wherever possible. Add only what the split needs, inside `#if defined(STRATA_MIXED_SPLIT)`.
+2. A build without the option behaves exactly as upstream 0.2.44. Any carried fix is labelled and listed in
+   `.ai/DIVERGENCE.md`.
+3. **One process per card.** `ncx` always opens device 0, so the launcher shows each process only its own card. The last
+   process is the host: output head, drafter, sampling and serve loop.
+4. Hooks go into one include file of their own where possible, to keep upstream updates easy.
+5. Do not hard-code Nano's layer count or row size in the seam: read them from the model.
+6. First version: every stage holds all its experts in VRAM, text only, one request at a time.
+7. `ncx` ignores unknown options silently. The host therefore prints its layer range and refuses to start without its
+   workers.
+8. CUDA and HIP results differ slightly. Compare against each card alone; never expect bit-identical mixed output.
+
+## Environment (test machine)
+
+- Cards: NVIDIA RTX 4070 Ti SUPER (16 GB, sm_89, narrow PCIe link) and two AMD Radeon AI PRO R9700 (32 GB, gfx1201).
+  Drivers: `nvidia`, `amdgpu`. The abnormal-state check covers them, their PCIe links and the NVMe drives.
+- ROCm: `/opt/rocm/core-10.1`. CUDA: 13.0 at `/usr/local/cuda-13.0` (leave `/usr/local/cuda`, 12.0, alone).
+- HIP build: `cmake -S engine/src/nemochonk/hip` with `-DNC_HIP_ARCH=gfx1201`. CUDA build: `cmake -S engine/src/nemochonk`.
+  In both, the program to test is the target `ncx`. **Not yet tried on this machine.**
+- **Setup always runs with its own settings and data,** so it cannot change the Qwen setup:
+  `STRATA_SETTINGS_FILE=$HOME/workspace/Strata-data-mistral/settings.json` and
+  `--data-dir $HOME/workspace/Strata-data-mistral`.
+
+## Storage locations
+
+| Location | Holds | Agents |
+| --- | --- | --- |
+| The repository | code, handoffs, reports, short summaries; no host name, boot IDs or other system details | per turn ownership |
+| `out/` (git-ignored) | run outputs: `out/handoff-m0001/` per turn, `out/shared/` for reused inputs | delete nothing |
+| `~/models/`, `~/workspace/Strata-data-mistral/` | model files and Strata's data | used in place; do not change or delete files |
+| `~/workspace/Strata-data/`, `~/workspace/strata-local-archive/` | the Qwen project's data and archive | read-only |
+
+## GPU use and safety
+
+- **The Human User decides which project uses the GPUs.** A handoff with GPU runs starts only on his word.
+- Budget: up to 30 minutes of GPU time per handoff, runs one after another, never two GPU jobs at once.
+- After each GPU run, make the abnormal-state check of `.ai/WORKFLOW.md`, Section 12. On a symptom: no further GPU runs
+  in this turn, and report `Stopped (safety)`.
+- **Never SIGKILL a GPU process.** Stop it with SIGINT, then SIGTERM. If it survives both, start nothing more and report.
+- The tools in `mixed_split/tools/` were written for the Qwen engine. Check that one works with `ncx` before relying on it.
+- **Open risk: saved conversation state on AMD.** `ncx` copies its checkpoints from the GPU straight into ordinary
+  (pageable) RAM. The Qwen branch replaced this kind of copy with a pinned buffer after the host crash of 19 November,
+  where that path was suspected but not proven (`.ai/HARDENING.md` there). Until the Human User has decided on a similar
+  fix here: keep `--conversation-cache-mib` off, keep runs short, and stop the run if swap use grows.
+
+## Measuring
+
+The rules for benchmarks, replays, decode phases and J/tok are the Qwen project's. Read them with
+`git show release/mixed-split-preview:.ai/PROJECT.md`. In addition, every comparison with Qwen states both builds, the
+cards used, the drafter, the context limit and the reasoning setting.
