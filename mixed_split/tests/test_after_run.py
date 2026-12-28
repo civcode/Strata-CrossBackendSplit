@@ -6,6 +6,8 @@
 import datetime
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -65,6 +67,18 @@ class Check(unittest.TestCase):
         self.assertIn(os.getpid(), ar.own_tree())
         self.assertIn(os.getppid(), ar.own_tree())
         self.assertFalse([x for x in ar.leftovers() if f"pid {os.getpid()}" in x])
+
+    def test_an_engine_of_either_project_is_a_leftover(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("strata", "ncx", "strata-nemochonk"):
+                exe = Path(d) / name
+                shutil.copy(shutil.which("sleep"), exe)
+                p = subprocess.Popen([str(exe), "30"])
+                try:
+                    self.assertTrue([x for x in ar.leftovers() if f"pid {p.pid}:" in x], name)
+                finally:
+                    p.terminate()
+                    p.wait()
 
     def test_end_names_a_restart_a_lost_card_and_kernel_lines(self):
         before = {"since": "2026-12-17 18:00:00", "nvidia": 1, "amd": 2, "boot_id": "a"}

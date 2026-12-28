@@ -44,6 +44,8 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 ## Model
 
 - Default build: ISTA-DASLab `GSQ-RCO-IQ3_XXS`, with Strata's DMTP5 drafter.
+- Files: `~/data/models/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF/<build>/`, Strata's own extras (drafter, tokenizer) in
+  `~/data/models/nemochonk/`. **The disk is short of space:** no download beyond what a handoff names.
 - Other makers' GGUFs (Unsloth, for example) do not load in `ncx`.
 
 ## Implementation contract (applies once split code starts)
@@ -66,10 +68,13 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
   Drivers: `nvidia`, `amdgpu`. The abnormal-state check covers them, their PCIe links and the NVMe drives.
 - ROCm: `/opt/rocm/core-10.1`. CUDA: 13.0 at `/usr/local/cuda-13.0` (leave `/usr/local/cuda`, 12.0, alone).
 - HIP build: `cmake -S engine/src/nemochonk/hip` with `-DNC_HIP_ARCH=gfx1201`. CUDA build: `cmake -S engine/src/nemochonk`.
-  In both, the program to test is the target `ncx`. **Not yet tried on this machine.**
+  In both, the target is `ncx`; both build on this machine (report m0001). **The program's name differs:**
+  `build-ncx-hip*/strata-nemochonk`, but `build-ncx-cuda*/ncx`.
 - **Setup always runs with its own settings and data,** so it cannot change the Qwen setup:
   `STRATA_SETTINGS_FILE=$HOME/workspace/Strata-data-mistral/settings.json` and
   `--data-dir $HOME/workspace/Strata-data-mistral`.
+- **Never use the `"exe"` that setup writes for AMD:** with `--backend hip` it installed a CUDA engine here (report
+  m0001). Copy the config and put in the absolute path of our own build.
 
 ## Storage locations
 
@@ -77,7 +82,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 | --- | --- | --- |
 | The repository | code, handoffs, reports, short summaries; no host name, boot IDs or other system details | per turn ownership |
 | `out/` (git-ignored) | run outputs: `out/handoff-m0001/` per turn, `out/shared/` for reused inputs | delete nothing |
-| `~/models/`, `~/workspace/Strata-data-mistral/` | model files and Strata's data | used in place; do not change or delete files |
+| `~/data/models/` (moved from `~/models/` on 2026-12-28), `~/workspace/Strata-data-mistral/` | model files and Strata's data | used in place; do not change or delete files. New files only where a handoff allows it |
 | `~/workspace/Strata-data/`, `~/workspace/strata-local-archive/` | the Qwen project's data and archive | read-only |
 
 ## GPU use and safety
@@ -90,8 +95,9 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 - The tools in `mixed_split/tools/` were written for the Qwen engine. Check that one works with `ncx` before relying on it.
 - **Open risk: saved conversation state on AMD.** `ncx` copies its checkpoints from the GPU straight into ordinary
   (pageable) RAM. The Qwen branch replaced this kind of copy with a pinned buffer after the host crash of 19 November,
-  where that path was suspected but not proven (`.ai/HARDENING.md` there). Until the Human User has decided on a similar
-  fix here: start every process with `--conversation-cache-mib 0`, keep runs short, and stop the run if swap use grows.
+  where that path was suspected but not proven (`.ai/HARDENING.md` there). This branch carries the same kind of fix
+  (`.ai/DIVERGENCE.md`); two 14-turn sessions passed with it (report m0001). Longer runs are still untested: start every
+  process with `--conversation-cache-mib 0`, and watch RAM and swap.
   `ncx` turns this cache on by itself (up to 8 GiB) when the option is missing.
 
 ## Measuring
