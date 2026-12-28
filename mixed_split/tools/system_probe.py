@@ -140,6 +140,8 @@ def classify(cmdline):
         return "server"
     if exe == "strata" or c.endswith("/strata") or "/strata " in c:
         return "front" if "--front-stage" in c else "engine"
+    if exe in ("ncx", "strata-nemochonk"):               # the Mistral engine: `ncx serve ...`, `ncx front-stage ...`
+        return "front" if cmdline[1:2] == ["front-stage"] else "engine"
     if "pi" == exe or "/pi " in c or "pi-coding-agent" in c or ("node" in exe and "--mode" in c):
         return "pi"
     if exe in ("cc1plus", "cc1", "c++", "g++", "gcc", "clang", "clang++", "ld", "ld.lld", "cmake", "ninja", "make",

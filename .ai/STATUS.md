@@ -1,6 +1,10 @@
 # Status: Mistral split
 
-Turn holder: **the Human User: gate 1, go on with the split or not.** No handoff is open; m0004 is not to be started without his word.
+Turn holder: **Coding Agent, handoff m0005** on `mistral/m4-mixed-cards`.
+
+**The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
+not justify the split (report m0003). **Order:** m0005 (4070 + one R9700, then all three cards), then cuts for even load, then daily use,
+then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
 
 **Report m0001 (2026-12-28): passed.** IQ3_XXS and IQ3_S are intact. HIP and CUDA build without changes, with and without the split. On
 one R9700, IQ3_XXS answers through the Strata server with drafting (127 to 137 tok/s, single runs), golden files repeat, and two sessions
@@ -21,14 +25,14 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
   experts are on it. Otherwise long prompts are read in other chunks and the answers differ. This applies to m0004 and m0005, too.
 - **More speed needs both cards working at once:** reading (M5) at most about 1.7 times as fast by the measured stage times; writing (M7) is uncertain.
 
-**Gate 1** stays the Human User's: his own agent tasks on Nano and on Qwen, each on one R9700. Possible now.
+**Gate 1** stays the Human User's: his own agent tasks on Nano and on Qwen, each on one R9700. Under way.
 
 | Branch, each built on the one before | Content | Handoff |
 | --- | --- | --- |
 | `mistral/m0-pinned-checkpoints` | upstream 0.2.44 with pinned copies of saved state on AMD | m0001: model check, builds, first tests |
 | `mistral/m1-exact-cut` | layer ranges, row hand-off, worker and host | m0002 |
 | `mistral/m2-serving` | draft windows, server, failures, time records | m0003 |
-| `mistral/m3-sessions` | checkpoints on every stage | m0004 |
+| `mistral/m3-sessions` | checkpoints on every stage | m0004 skipped, checked in m0005 |
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
 
 - **From m0002 on, all work and all handoffs are on `mistral/m4-mixed-cards`,** which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
