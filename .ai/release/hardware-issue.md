@@ -35,4 +35,4 @@ The script only reads information. It prints your cards, driver versions, CUDA, 
 
 **After it is opened:** pin it ("Pin issue" in the right-hand column of the issue page).
 
-**The statuses in the README's table:** Developer verified; Community verified (a report that it works); Known issues (a report that it works with issues or does not work); Wanted.
+**The statuses in the README's table:** Developer verified; Community verified (a report that it works); Known issues (a report that it works with issues or does not work); Wanted. Each status is an image in `docs/media/`, for example `<img src="docs/media/status-community-verified.svg" alt="Community verified">` (also `status-developer-verified`, `status-known-issues`, `status-wanted`).
