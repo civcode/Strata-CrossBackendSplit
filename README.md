@@ -47,23 +47,10 @@ keep this overlap with one or more AMD cards. Requests with repetition penalties
 
 ![MTP overlap: window 2 starts on the NVIDIA GPU on a guess while the AMD GPUs still check window 1; if all of window 1 was accepted the head start is kept, otherwise window 2 is rolled back](docs/media/mixedgpu-mtp-overlap.svg)
 
-## Results
+## Performance
 
-On the test machine (an RTX 4070 Ti SUPER and two Radeon AI PRO R9700, with Qwen3.8-Flash-Next), a coding agent ran
-at **146 tokens per second** over a whole 15-minute session with an earlier configuration, and at 163 while writing
-tool calls. Speed depends strongly on the task.
-
-Against the RTX 4070 Ti SUPER alone, over three recorded agent sessions (medians, one run each):
-
-| | Decode | Reading prompts, average over a session |
-|---|---|---|
-| with one R9700 limited to 16 GB | on par (+1%) | 2.3 times as fast |
-| with one R9700, 32 GB | +11% | 3 times as fast |
-| with two R9700s ([`c3df14-32`](docs/MIXED_SPLIT.md#performance)) | +29% | 3.8 times as fast |
-
-The 16 GB case is a simulation and will be measured again. Details: [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md#performance).
-
-The machine, its configuration and every result: **[docs/TEST_SETUP.md](docs/TEST_SETUP.md)**.
+Benchmark results for this preview are in preparation and will be published here. To measure your own system, see
+[Benchmarking](#benchmarking).
 
 ## Hardware compatibility
 
@@ -199,7 +186,7 @@ change sits behind the `STRATA_MIXED_SPLIT` build flag, and with that flag off t
 | | |
 | --- | --- |
 | [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md) | Setup, configuration, tuning, limits, known issues |
-| [docs/TEST_SETUP.md](docs/TEST_SETUP.md) | The test machine, its configuration and results |
+| [docs/TEST_SETUP.md](docs/TEST_SETUP.md) | The test machine, its configuration and stability record |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works inside: what is reused, what is added, how the pipelining works |
 | [.ai/](.ai/) | The development record: every plan, handoff and report |
 | [README.upstream.md](README.upstream.md) | Vanilla Strata's README: models, the desktop app, the API, other backends |

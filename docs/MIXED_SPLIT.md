@@ -18,14 +18,14 @@ the NVIDIA card's VRAM and compute to work on the same model instead of leaving 
 ## Tested setup
 
 Everything here has been tested on **one machine only**. Other cards, drivers or models may work, or may not.
-The full description of that machine, its daily configuration and its results: **[TEST_SETUP.md](TEST_SETUP.md)**.
+The full description of that machine, its configuration and its stability record: **[TEST_SETUP.md](TEST_SETUP.md)**.
 Reports from other systems are welcome: [Hardware compatibility](../README.md#hardware-compatibility).
-The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link was tried, so results there may differ.
+The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link was tried.
 
 | | |
 | --- | --- |
 | NVIDIA | ASUS GeForce RTX 4070 Ti SUPER, 16 GB (sm_89), connected over OCuLink from the first M.2 slot (PCIe 4.0 x4); driver 580; CUDA toolkit 13.0 |
-| AMD | 2× Gigabyte Radeon AI PRO R9700, 32 GB each (gfx1201), each on PCIe 5.0 x8; ROCm 10.1 |
+| AMD | 2× Gigabyte Radeon AI PRO R9700, 32 GB each (gfx1201), each in a PCIe 5.0 x8 slot (the second one currently runs at 4.0 x8); ROCm 10.1 |
 | CPU | AMD Ryzen 9 9950X (16 cores) |
 | Mainboard | ASUS ProArt X870E-Creator WiFi, BIOS 2503 |
 | Memory | 64 GB DDR5-5600 (Crucial, 2× 32 GB, CT2K32G56C46U5) |
@@ -35,26 +35,13 @@ The NVIDIA card sits on a narrow link (PCIe 4.0 x4 over OCuLink); no wider link 
 
 ## Performance
 
-**Whole agent sessions, against the NVIDIA card alone** (2026-12-24, [report 0174](../.ai/reports/report-0174.md)). Three recorded
-coding-agent sessions with contexts of up to 240K tokens, replayed in nine slices of about 10 minutes; medians over the nine, one run
-each. RTX 4070 Ti SUPER and R9700s, IQ3_XXS:
+Benchmark results for this preview are in preparation and will be published here. To measure your own system, see
+[Benchmarking](../README.md#benchmarking).
 
-| | Decode, tok/s | | Prompts, average over all of a session, tok/s | |
-|---|---:|---|---:|---|
-| RTX 4070 Ti SUPER alone | 111 | | 511 | |
-| + one R9700 limited to 16 GB | 113 | +1%: no measurable difference | 1,196 | +127% |
-| + one R9700, 32 GB | 125 | **+11%** (+8 to +16) | 1,594 | **+198%** |
-| + two R9700s | 144 | **+29%** (+23 to +35) | 1,964 | **+278%** |
+## Reference configuration
 
-How much sooner a whole session is done is not stated here yet: a replay reads more than twice the new tokens of the recorded session, because the
-model's own answers differ from the recorded ones and are read again as text. The prompt figure is every newly read token of a session over all the time spent reading. It is low because the requests mostly add a few hundred to a
-few thousand tokens, and each has a fixed cost. A single long prompt is read
-at about 7,100 tok/s on all three cards, up to the full 256K context, and at about 3,700 tok/s with one R9700 at 16 GB (128K). The limit to
-16 GB is a simulation on a 32 GB card, and those runs kept fewer of the context's K/V cells in VRAM (4,096 per layer) than a real 16 GB card would
-(32,768; [report 0177](../.ai/reports/report-0177.md)): they will be measured again. Setup writes these settings, with small differences that cost no measurable speed
-([report 0176](../.ai/reports/report-0176.md)): its own VRAM reserve on the AMD cards (700 MiB, measured with 500) and no `HIP_FORCE_DEV_KERNARG=0`.
-
-The configuration of the last row, with two R9700s, is called **`c3df14-32`** in the reports, and setup writes it for these cards:
+The configuration for an RTX 4070 Ti SUPER and two R9700s with this model in IQ3_XXS and a 256K context. Setup writes it
+for these cards; the development reports call it **`c3df14-32`**.
 
 | | |
 |---|---|
@@ -67,35 +54,6 @@ The configuration of the last row, with two R9700s, is called **`c3df14-32`** in
 | VRAM left after loading, 256K context | 0.5 / 9.4 / 10.1 GiB |
 
 The whole file with placeholders for the paths: [`iq3_xxs-c3df14-32.example.json`](../mixed_split/configs/iq3_xxs-c3df14-32.example.json).
-
-**Earlier results,** with an earlier configuration: 15 layers on the NVIDIA card and the drafter on the second R9700. A 15-minute coding-agent session (IQ3_XXS)
-ran at **146 tokens per second** of decoding over the whole session, 163 while writing tool calls, with 83.6% of drafts
-accepted. Details and the speed
-per phase: [TEST_SETUP.md](TEST_SETUP.md#results).
-
-Speed depends strongly on the task, because thinking, answering and writing tool calls run at different speeds.
-Single live sessions vary by about ±7%.
-
-With **one R9700**, three short IQ3_XXS text runs at a 32K context limit gave a median of **116 decode tok/s** with
-MixedGPU (RTX 4070 Ti SUPER + R9700), versus **90 tok/s** on the R9700 alone. Median prompt reading was about
-**1,305 vs 899 tok/s** for a 1,421-token prompt. These are short-run results, not long agent sessions.
-See [report 0099](../.ai/reports/report-0099.md) for the serial-window results. In the follow-up with penalties off,
-the **pipelined** decode on the same pair, a preview option, reached a median of **146 vs 138 tok/s** for three short requests (prose, Python
-and counting). It was faster for Python and counting but slower for that prose prompt. See
-[report 0100](../.ai/reports/report-0100.md) for the ranges and the settings. Setup uses serial windows with one AMD card, vanilla's own choice for two stages.
-
-Settings of the earlier results: the developer's own config up to December 2026, in daily agent use for two weeks without failures. It is published with
-placeholders for the paths as [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json).
-The options that matter for speed:
-
-```text
---spec 5 --mtp-max-t 2 --spec-min-p 0.5 --mtp-window 16384 --pipeline-windows 2
---vram-reserve-mib 700 --front-layers 15 --front-arg --vram-reserve-mib --front-arg 450
-```
-
-with `"layer_split": "auto"` for the AMD cards, `--mmap-experts`, `--kv int8`, a 256K context, and in `"env"`:
-`HSA_ENABLE_SDMA=0`, `STRATA_SPLIT_OVERLAP=1`, `STRATA_PIPELINE_AUTO=0`, `STRATA_MTP_STAGE0=0`,
-`HIP_FORCE_DEV_KERNARG=0`, `GPU_MAX_HW_QUEUES=4`.
 
 ## Before you start: two rules for your system's safety
 
@@ -297,16 +255,16 @@ given to the host. Useful ones:
 | `"backend"` | `"hip"` | The host is the HIP engine. |
 | `"exe"` | the HIP build's `strata` (`engine/strata`) | Built with `STRATA_MIXED_SPLIT`. |
 | `"gpu"` | `0` for one AMD card, or a list such as `[0, 1]` for more | Selects the AMD cards. |
-| `"layer_split"` | `"32"` for the tested 1+2, else `"auto"` for two or more; omit for one | The first layer of the second AMD card. `"auto"`: vanilla spreads the remaining layers over the AMD cards; on the test machine it chose 31, equally fast ([report 0160](../.ai/reports/report-0160.md)). If you change `--front-layers`, change it too or use `"auto"`. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
+| `"layer_split"` | `"32"` for the tested 1+2, else `"auto"` for two or more; omit for one | The first layer of the second AMD card. `"auto"`: vanilla spreads the remaining layers over the AMD cards; on the test machine it chose 31, which works as well ([report 0160](../.ai/reports/report-0160.md)). If you change `--front-layers`, change it too or use `"auto"`. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose MixedGPU; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose MixedGPU again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
 | `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
-| `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster ([0168](../.ai/reports/report-0168.md): +4%, [0169](../.ai/reports/report-0169.md): +5 to 6% decode at a simulated 16 GB). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
-| `STRATA_MIXED_PF_PLAN` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)): on one NVIDIA and two AMD cards 2,000 to 8,000 new tokens 23 to 41% faster, on one NVIDIA and one 32 GB AMD card 4,000 to 13,000 tokens 9 to 20%. Setup writes it for these two (this model in IQ3_XXS) since 2026-12-26. Do not use it with a 16 GB AMD card: up to 27% slower. In a coding-agent session it saves less than 1% of the time, because most reads there are shorter. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
+| `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster (reports [0168](../.ai/reports/report-0168.md) and [0169](../.ai/reports/report-0169.md)). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
+| `STRATA_MIXED_PF_PLAN` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)). It shortens the reading of medium-sized prompts (about 2,000 to 8,000 new tokens with two AMD cards, 4,000 to 13,000 with one 32 GB AMD card); in a coding-agent session the effect is small, because most reads there are shorter. Setup writes it for one NVIDIA card with two AMD cards or with one 32 GB AMD card (this model in IQ3_XXS). Do not use it with a 16 GB AMD card, where it makes reading slower. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
 | `--mmap-experts` | in `"args"`, only when the cards hold every expert | Setup writes it for an NVIDIA card with 16 GB and AMD cards with 64 GB together (this model in IQ3_XXS): no copy of the experts in RAM then, which leaves about 45 GB free on a 64 GB PC, for example for parked conversations. |
 | (none) | | Otherwise the server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup does not write `--mmap-experts` there (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
-| `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card the engine's pipeline gained nothing even with the drafter on the NVIDIA card ([report 0166](../.ai/reports/report-0166.md)). With one AMD card, `0` also keeps all the AMD layers in one stage. |
+| `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card the engine's pipeline showed no benefit even with the drafter on the NVIDIA card ([report 0166](../.ai/reports/report-0166.md)). With one AMD card, `0` also keeps all the AMD layers in one stage. |
 
 Refused beside the mixed split (the engine stops with a message): `--split-skip-if-fits`, `--batch` / `--slots`,
 `--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
@@ -314,7 +272,7 @@ front stage itself.
 
 **Environment variables** (in `"env"`, optional): `STRATA_MIXED_PF_AHEAD=0` turns off pipelined prefill (each prompt
 chunk waits for the previous one); `STRATA_MIXED_CKPT_AHEAD=0` stops the NVIDIA card from reading ahead past a checkpoint (every 16K
-tokens; with it, 128K prompts are read 37% faster on three cards, [report 0173](../.ai/reports/report-0173.md)); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
+tokens; reading ahead makes long prompts faster, [report 0173](../.ai/reports/report-0173.md)); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
 
 A shortened example of what setup writes for two AMD cards, `c3df14-32` (paths abbreviated; the developer's earlier config, with the drafter on the last
 AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json)):
@@ -345,15 +303,13 @@ options when it runs again.
 
 - **The drafter** (`"drafting"` in the run config): MixedGPU uses the MTP draft layer, and setup writes
   `"drafting": "mtp"`. Vanilla's Auto picks DFlash2 on a layer split. DFlash2 has not been tested with MixedGPU. The
-  drafter changes both speeds: on two R9700s alone, DFlash2 read a 32K prompt about 20% faster than the MTP, and the
-  MTP decoded agent turns faster. Compare MixedGPU with another setup only when both use the same drafter; the
+  drafter affects both prompt and generation speed. Compare MixedGPU with another setup only when both use the same drafter; the
   benchmark report names the drafter that ran.
 
 - **Layers on the NVIDIA card** (`--front-layers K`): more layers move work off the AMD cards but leave less of the
   NVIDIA card's VRAM for experts. Check the front stage's start-up log for its expert cache: if it reports fewer slots
-  than it wants, use fewer layers or a smaller reserve. With one R9700 at 16 GB, 16 and 17 layers no longer fitted: the CPU had to compute
-  the missing experts, its load rose from 41 to 71% and every decode window took 9 to 14% longer
-  ([report 0174](../.ai/reports/report-0174.md)). With two R9700s, 13 layers read long prompts 3 to 5% faster than 14 and decode the same.
+  than it wants, use fewer layers or a smaller reserve. On a 16 GB NVIDIA card, 16 and 17 layers no longer fitted: the CPU
+  then has to compute the missing experts, which reduces generation speed ([report 0174](../.ai/reports/report-0174.md)).
 - **Pictures with one AMD card:** setup puts the picture reader on the CPU and starts it with the first picture; after two minutes without one it stops (`"elastic": true`
   in the `"vision"` section). On the card it would take the room of about 770 experts. A picture then takes seconds instead of a fraction of one, and is read at up to 300
   tokens (`--vision-tokens 1024` for small text). `--vision gpu` puts it on the card. With two or more AMD cards it is there already.
@@ -367,9 +323,8 @@ options when it runs again.
 - **The front stage's VRAM reserve** (`--front-arg --vram-reserve-mib --front-arg 300`): lower values give the front
   stage more expert slots. Setup writes 300 MiB when the NVIDIA card drives no display; with a display it leaves the
   host's reserve (`--vram-reserve-mib`, 700 by default), because the desktop needs VRAM too. The front stage should hold
-  every expert of its layers (with this model 512 per layer: 7,680 for 15 layers): on the test machine at 262K context,
-  450 MiB left it at 7,513 slots and chat decode at 84 tok/s; 300 MiB filled all 7,680 and brought it back to 98
-  ([report 0105](../.ai/reports/report-0105.md)). A longer context or wider speculative windows take more of the
+  every expert of its layers (with this model 512 per layer: 7,680 for 15 layers): with a
+  larger reserve, some of them may no longer fit, which reduces generation speed ([report 0105](../.ai/reports/report-0105.md)). A longer context or wider speculative windows take more of the
   card's VRAM.
 - **Speculative windows**: `--spec 5 --mtp-max-t 2` limits the model's own draft (MTP) to 2 tokens and lets drafts
   copied from earlier text (repeated code, tool calls) run to 5. Without `--mtp-max-t`, the engine sets the MTP cap to
@@ -380,33 +335,26 @@ options when it runs again.
   lend memory for; `auto:N` caps it at N; a fixed `N` takes the buffers from the expert cache for good, which costs
   decode. Setup writes `auto` for two or more AMD cards (8K chunks on the test machine; larger chunks were slower) and
   `auto:16384` for one AMD card. A bare `auto` reads up to 32K at once on gfx12 and leaves one side waiting
-  ([report 0103](../.ai/reports/report-0103.md)); with the shared expert arena, 16K chunks read 32K-128K prompts
-  15-32% faster than 8K chunks on an R9700 limited to 16 GB ([report 0118](../.ai/reports/report-0118.md)).
+  ([report 0103](../.ai/reports/report-0103.md)); with one AMD card and the shared expert arena, 16K chunks read
+  long prompts faster than 8K chunks ([report 0118](../.ai/reports/report-0118.md)).
 - `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. Setup turns it
   on with two or more AMD cards. **A preview option on one AMD card** (off by default: setup writes `0` there): it costs a second set of
   window buffers and splits the AMD expert cache in two, which can mean smaller prompt chunks and slower prompt
-  reading. In short tests it was faster for code and counting but slower
-  for prose ([report 0100](../.ai/reports/report-0100.md)). Prompt chunks overlap across NVIDIA and AMD either way.
+  reading. Whether it helps depends on the task ([report 0100](../.ai/reports/report-0100.md)). Prompt chunks overlap across NVIDIA and AMD either way.
 - **A preview option on one AMD card, with `--pipeline-windows 2`:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
-  loan from the larger cache for both AMD prompt paths with `--mmap-experts`. On the tested RTX 4070 Ti SUPER + R9700
-  with IQ3_XXS, this restored prompt speed to within 2% of serial at 1,421 and 20,318 tokens, but the short decode
-  suite was 9% slower than serial. It is off by default. See [report 0101](../.ai/reports/report-0101.md).
-- **Quiet mode for one NVIDIA and two AMD cards.** With the drafter on the NVIDIA card, turning the decode pipeline off gives
-  up speed for much less power and noise. One replay of a recorded agent session each, on an RTX 4070 Ti SUPER and two R9700s
-  ([report 0170](../.ai/reports/report-0170.md)):
+  loan from the larger cache for both AMD prompt paths with `--mmap-experts`. It restores the prompt
+  speed that the second set of buffers costs, but generation can still be slower than with serial windows. It is off by
+  default. See [report 0101](../.ai/reports/report-0101.md).
+- **Quiet mode for one NVIDIA and two AMD cards.** With the drafter on the NVIDIA card, turning the decode pipeline off
+  lowers the speed, but also considerably lowers power consumption and noise ([report 0170](../.ai/reports/report-0170.md)):
 
   | | Fast mode | Quiet mode |
   |---|---:|---:|
   | Settings | `--pipeline-windows 2 --mtp-max-t 2`, `"STRATA_MIXED_C3": "1"` | `--pipeline-windows 0 --mtp-max-t 4` |
-  | Decode, tok/s | 138 | 113 (-18%) |
-  | Prompts, average over the session, tok/s | 1,629 | 1,567 (-4%) |
-  | Power of the three cards | 425 W | 288 W (-32%) |
-  | Energy per token, with the CPU | 4.44 J | 3.55 J (-20%) |
-  | Fans on average: NVIDIA / first / second R9700 | 37 / 41 / 33% | 31 / 27 / 27% |
 
   Setup writes the fast mode. For the quiet mode change the two options in `"args"`; the other settings are the same (`--front-layers 14`, the
-  drafter on the NVIDIA card), and the pipeline's entries in `"env"` have no effect then and can stay. The fans of other cards and cases will
-  differ; prompts still run the cards at full load for as long as they are read.
+  drafter on the NVIDIA card), and the pipeline's entries in `"env"` have no effect then and can stay. Prompts still run the cards at full load
+  for as long as they are read.
 
 ## Switch it off
 
@@ -438,7 +386,6 @@ split and removes the front stage from the model's config.
 - *A host crash* (19 November) on an earlier build, before the snapshot hardening this release carries, during a
   long stress run with swap in use and the AMD driver busy restoring user memory. The cause was not found; it led to
   that hardening and to the SDMA rule above. Details: [TEST_SETUP.md](TEST_SETUP.md#stability-record).
-- Run-to-run variation of about ±7% in live sessions (see [Performance](#performance)).
 
 ## Reporting a problem
 
