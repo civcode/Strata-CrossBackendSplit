@@ -99,6 +99,41 @@ CMake builds by design. The exact commands of the tested build are in
 [Build by hand](docs/MIXED_SPLIT.md#build-by-hand), and why it works this way is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-builds-two-processes).
 
+## Measure your speed
+
+After setup, one command measures your installation the way it is used:
+
+```sh
+./bench.sh
+```
+
+It starts the model, sends short questions, prompts of about 4,000 and 16,000 tokens and a short agent session, and
+stops the model again. That takes about 3 to 10 minutes once the model has loaded. Close other programs first.
+
+| To do this | Add |
+| --- | --- |
+| Test long prompts too, up to 256K | `--long 64k,128k,192k,256k` |
+| Choose the configuration, if you have several | `--config strata-<model>.json` |
+| Get a quick look: every test once instead of three times | `--runs 1` |
+| Compare with an earlier run | `--compare bench/results/<older folder>` |
+
+For example, everything up to the longest prompt that fits into a context of 256K:
+
+```sh
+./bench.sh --config strata-<model>.json --long 64k,128k,192k,256k
+```
+
+- Without `--config`, it takes the newest `strata-*.json` in the folder.
+- If a Strata server is already running on the configuration's port, the benchmark uses that server, with the
+  settings it was started with. Stop it first to test another configuration.
+- Prompts that are longer than your context are skipped.
+
+**Reading the result:** the prompt speeds show how fast your cards read. The writing speeds come from very short
+answers with thinking turned off, so they do not show how fast a coding agent will run.
+
+The report is saved in `bench/results/`; home folders, user and computer names are replaced. Read it once before you
+share it. All tests and options: [docs/COMMUNITY_BENCHMARKS.md](docs/COMMUNITY_BENCHMARKS.md#run-the-benchmark).
+
 ## Contributing
 
 This project is for people who like to dig in. If you have an NVIDIA card and AMD cards in one PC and can debug a
