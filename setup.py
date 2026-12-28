@@ -5354,11 +5354,11 @@ def mixed_offer_line(found: list, amd_ok: list) -> str:
     n = len(cards)
     words = {2: "both", 3: "all three", 4: "all four", 5: "all five", 6: "all six"}
     line = (f"  3) MixedGPU: {mixed_cards(cards)}, one model on {words.get(n, f'all {n}')}"
-            "   (experimental - docs/MIXED_SPLIT.md)")
+            "   (preview - docs/MIXED_SPLIT.md)")
     if len(amd_ok) > 1:                                # one AMD card of several: answer 4 (another one: --gpu N)
         one = ([front] if front else []) + [amd_ok[0]]
         line += (f"\n  4) MixedGPU: {mixed_cards(one)}, one model on both"
-                 "   (experimental; another AMD card: --gpu N)")
+                 "   (preview; another AMD card: --gpu N)")
     return line
 
 
@@ -5417,7 +5417,7 @@ def mixed_split_pick(a, found, amd_ok) -> None:
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
     ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
-       "one request at a time; experimental (docs/MIXED_SPLIT.md)")
+       "one request at a time; preview (docs/MIXED_SPLIT.md)")
 
 
 def vision_portable_def(meta: dict) -> str:
@@ -9983,7 +9983,7 @@ def main() -> int:
                     help="cuda = NVIDIA (default), hip = AMD RX 7900 / 7800 / 7700 XT, RX 9060 XT / 9070 / AI PRO R9700 on "
                          "Linux or Windows (chosen by itself when the PC has no NVIDIA card Strata can use), "
                          "sycl = Intel Arc, EXPERIMENTAL: Linux, built from source (docs/INTEL_ARC.md), "
-                         "mixed_split = an NVIDIA card and two or more AMD cards sharing one model, EXPERIMENTAL: Linux, "
+                         "mixed_split = an NVIDIA card and two or more AMD cards sharing one model, PREVIEW: Linux, "
                          "built from source (docs/MIXED_SPLIT.md)")
     ap.add_argument("--skip-build", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()

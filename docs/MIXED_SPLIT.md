@@ -1,6 +1,6 @@
 # Mixed split: one model on an NVIDIA card and AMD cards together
 
-**Experimental preview.** This fork of [Strata](https://github.com/Niko1221/Strata) splits one model across GPUs of
+**Preview.** This fork of [Strata](https://github.com/Niko1221/Strata) splits one model across GPUs of
 both makes. The model's first layers run on an NVIDIA card, in a CUDA engine called the *front stage*. The remaining
 layers run on one or more AMD cards in the HIP engine. With more than one AMD card, vanilla Strata's layer split
 shares those layers between them. The two engines run as separate processes on the same PC and pass each token's
@@ -79,7 +79,7 @@ With **one R9700**, three short IQ3_XXS text runs at a 32K context limit gave a 
 MixedGPU (RTX 4070 Ti SUPER + R9700), versus **90 tok/s** on the R9700 alone. Median prompt reading was about
 **1,305 vs 899 tok/s** for a 1,421-token prompt. These are short-run results, not long agent sessions.
 See [report 0099](../.ai/reports/report-0099.md) for the serial-window results. In the follow-up with penalties off,
-the experimental **pipelined** decode on the same pair reached a median of **146 vs 138 tok/s** for three short requests (prose, Python
+the **pipelined** decode on the same pair, a preview option, reached a median of **146 vs 138 tok/s** for three short requests (prose, Python
 and counting). It was faster for Python and counting but slower for that prose prompt. See
 [report 0100](../.ai/reports/report-0100.md) for the ranges and the settings. Setup uses serial windows with one AMD card, vanilla's own choice for two stages.
 
@@ -138,8 +138,8 @@ cards also a fourth:
 ```text
   1) NVIDIA: ...
   2) AMD: ...
-  3) MixedGPU: <NVIDIA card> + 2x <AMD card>, one model on all three   (experimental - docs/MIXED_SPLIT.md)
-  4) MixedGPU: <NVIDIA card> + <AMD card>, one model on both   (experimental; another AMD card: --gpu N)
+  3) MixedGPU: <NVIDIA card> + 2x <AMD card>, one model on all three   (preview - docs/MIXED_SPLIT.md)
+  4) MixedGPU: <NVIDIA card> + <AMD card>, one model on both   (preview; another AMD card: --gpu N)
 Which cards? [1]:
 ```
 
@@ -382,11 +382,11 @@ options when it runs again.
   ([report 0103](../.ai/reports/report-0103.md)); with the shared expert arena, 16K chunks read 32K-128K prompts
   15-32% faster than 8K chunks on an R9700 limited to 16 GB ([report 0118](../.ai/reports/report-0118.md)).
 - `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. Setup turns it
-  on with two or more AMD cards. **Experimental on one AMD card** (setup writes `0` there): it costs a second set of
+  on with two or more AMD cards. **A preview option on one AMD card** (off by default: setup writes `0` there): it costs a second set of
   window buffers and splits the AMD expert cache in two, which can mean smaller prompt chunks and slower prompt
   reading. In short tests it was faster for code and counting but slower
   for prose ([report 0100](../.ai/reports/report-0100.md)). Prompt chunks overlap across NVIDIA and AMD either way.
-- **Experimental on one AMD card, with `--pipeline-windows 2`:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
+- **A preview option on one AMD card, with `--pipeline-windows 2`:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
   loan from the larger cache for both AMD prompt paths with `--mmap-experts`. On the tested RTX 4070 Ti SUPER + R9700
   with IQ3_XXS, this restored prompt speed to within 2% of serial at 1,421 and 20,318 tokens, but the short decode
   suite was 9% slower than serial. It is off by default. See [report 0101](../.ai/reports/report-0101.md).
@@ -417,7 +417,7 @@ split and removes the front stage from the model's config.
 - Requests with repetition penalties (including presence or frequency penalties) or coupled draft sampling decode
   serially even if pipelining is enabled. This is also true with two AMD cards.
 - On one AMD card, let MixedGPU choose the local stages. Don't set `--split-device 0`: vanilla's same-card mode
-  shares a session and does not support parking conversations. The experimental shared prompt loan requires
+  shares a session and does not support parking conversations. The shared prompt loan, a preview option, requires
   file-mapped experts. The RAM-complement and prefill head-alias modes keep their existing loan rules.
 - One request at a time (`"parallel": 1`).
 - Options the engine refuses beside the mixed split, which setup leaves out and names: `--split-skip-if-fits`,

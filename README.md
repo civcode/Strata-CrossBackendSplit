@@ -15,7 +15,7 @@ only what is needed to connect the two kinds of card. Everything else is Strata 
 > to [Strata](https://github.com/Niko1221/Strata).
 
 > [!WARNING]
-> **Experimental preview.** Linux only, built from source, tested on one machine. See
+> **Preview.** Linux only, built from source, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
 
 ## How it works

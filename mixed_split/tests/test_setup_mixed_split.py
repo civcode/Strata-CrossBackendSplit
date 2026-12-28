@@ -735,9 +735,9 @@ class MixedGPUNames(unittest.TestCase):
         with mock.patch.object(setup, "gpu_problem", return_value=None):
             line = setup.mixed_offer_line([NV], AMD)
         self.assertEqual(line, "  3) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + 2x AMD Radeon AI PRO R9700 (32 GB), "
-                               "one model on all three   (experimental - docs/MIXED_SPLIT.md)\n"
+                               "one model on all three   (preview - docs/MIXED_SPLIT.md)\n"
                                "  4) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + AMD Radeon AI PRO R9700 (32 GB), "
-                               "one model on both   (experimental; another AMD card: --gpu N)")
+                               "one model on both   (preview; another AMD card: --gpu N)")
         self.assertEqual(setup.mixed_answers(AMD), ["1", "2", "3", "4"])
 
     def test_answer_four_only_with_several_amd_cards(self):
