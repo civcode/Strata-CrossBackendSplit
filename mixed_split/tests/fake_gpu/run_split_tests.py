@@ -253,6 +253,36 @@ def test_tools() -> None:
     check(r.returncode == 1 and "linked" in r.stdout, "and refuses the log of one process", r.stdout)
 
 
+def test_placement() -> None:
+    """M4: the planner agrees with what really loads."""
+    def plan(gib: float) -> tuple[dict, dict]:
+        t = json.loads(ncx("plan-stages", *BASE, env={"FAKE_GPU_GIB": f"{gib:.3f}"}).stdout)
+        return t, {(b, e): s for b, e, _, _, s in t["ranges"]}
+
+    t, spare = plan(16)
+    check(t["layers"] == 8 and len(spare) == 36 and abs(spare[(0, 3)] - spare[(0, 4)]) < 0.2, "every range is listed")
+    # a card with just enough and one with just too little for layers 0:3
+    for more, fits in (0.02, True), (-0.03, False):
+        gib = 16 - spare[(0, 3)] + more
+        gib += more - plan(gib)[1][(0, 3)]  # (the engine keeps a smaller reserve on a small card)
+        now = plan(gib)[1][(0, 3)]
+        check(abs(now - more) < 0.01, f"on a card of {gib:.2f} GiB it says {more:+.2f}", str(now))
+        w = (W / "small.sh")
+        w.write_text(f"#!/bin/sh\nFAKE_GPU_GIB={gib:.3f} exec {NCX} \"$@\"\n")
+        w.chmod(0o755)
+        r = ncx("gen", *BASE, "--gen", "5", *front(3, exe=w))
+        check((r.returncode == 0) == fits and ("GiB are missing" in r.stderr) != fits, "and the worker " + ("loads" if fits else "refuses"), r.stderr[-300:])
+    base = {"arch": "nemochonk", "exe": "component:strata-nemochonk", "args": ["--model", str(W / "toy.gguf"), "--ctx", "8192"]}
+    (W / "base.json").write_text(json.dumps(base))
+    tool = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_mixed_setup.py")]
+    r = subprocess.run([*tool, "config", str(W / "base.json"), str(W / "made.json"), "--stage", f"{NCX}:0", "--stage", f"{NCX}:1", "--stage", f"{NCX}:2", "--tmax", "512"],
+                       capture_output=True, text=True, env=ENV)
+    check(r.returncode == 0 and "<- default" in r.stdout, "the setup tool writes a config", r.stdout + r.stderr)
+    r = subprocess.run([sys.executable, str(HERE.parent.parent / "tools" / "ncx_session.py"), "run", str(W / "made.json"), str(W / "made-out.json"), "--turns", "3", "--start", "300", "--answer", "20",
+                        "--grow", "60"], capture_output=True, text=True, env=ENV)
+    check(r.returncode == 0 and "stages=3" in r.stdout, "and it starts", r.stdout + r.stderr)
+
+
 def main() -> int:
     W.mkdir(exist_ok=True)
     if not (W / "toy.gguf").exists():

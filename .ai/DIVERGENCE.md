@@ -28,12 +28,15 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_spec2.inc`, `ncx_dmtp.inc`, `ncx_fastmtp_ident2.inc` | The commit of a draft window goes to every stage. `ident2` also runs without a drafter |
 | `ncx_serve.inc`, checkpoints | A checkpoint counts only when every worker saved its part; the host's list of checkpoints goes with it. Before a restore every worker goes back first; if one cannot, all stages read the prompt again |
 | `ncx_serve.inc`, requests | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
-| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build and backend |
+| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build and backend; `ncx plan-stages` prints what every range of layers would need on this card |
 | `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
 
 `mixed_split/` differs from the Qwen branch in: protocol 9 (layer range, place in the chain, chunk rows, cache format, build
 name), environment variables for a worker, `stage_chain.hpp`, `cmake/`, `tests/fake_gpu/`, and the include path of upstream's
 headers. `cache_drop_test` is gone: it tests a hook in the Qwen engine.
+
+Tools for `ncx` in `mixed_split/tools/`: `ncx_mixed_setup.py` (cuts and run config), `ncx_check_launch.py`, `ncx_session.py`,
+`ncx_golden_diff.py`, `ncx_prompts.py`, `check_off_is_upstream.py`. The other tools there belong to the Qwen engine.
 
 Switches: `NCX_SPLIT_TIME=1` prints the time per stage after every request, `NCX_FRONT_TIMEOUT_MS` bounds one reply
 (default 120,000), loading may take 30 minutes.

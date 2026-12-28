@@ -14,6 +14,38 @@ struct MixedError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+/// `pack` as a model of the entries [begin, end) of its layer list; the head stays with the last stage only.
+/// `drop`: also free the converted tensors of the other layers.
+static void ncx_shrink_pack(ncx::Pack& pack, ms::StageRange range, bool last, bool drop) {
+    const std::vector<int> all = pack.layer_ids;
+    std::vector<char> keep((size_t)(*std::max_element(all.begin(), all.end()) + 1), 0);
+    for (int i = range.begin; i < range.end; ++i) keep[(size_t)all[(size_t)i]] = 1;
+    auto mine = [&](int lid) { return lid >= 0 && (size_t)lid < keep.size() && keep[(size_t)lid] != 0; };
+
+    std::vector<ncx::Expert> ex;
+    std::vector<int> moe;
+    uint64_t bytes = 0;
+    for (size_t m = 0; m < pack.moe_ids.size(); ++m) {
+        if (!mine(pack.moe_ids[m])) continue;
+        moe.push_back(pack.moe_ids[m]);
+        for (int e = 0; e < pack.n_experts; ++e) { ex.push_back(pack.expert((int)m, e)); bytes += ex.back().bytes; }
+    }
+    std::vector<ncx::Tensor> ts;
+    for (ncx::Tensor& t : pack.tensors) {
+        const bool layer = t.name.rfind("layers.", 0) == 0;
+        const bool tail = t.name == "output.weight" || t.name == "norm.weight" || t.name.rfind("wide_residual_readout.", 0) == 0;
+        if (layer ? mine(std::atoi(t.name.c_str() + 7)) : (!tail || last)) ts.push_back(std::move(t));
+        else if (drop && t.synth_idx >= 0) std::vector<uint8_t>().swap(pack.synth_bufs[(size_t)t.synth_idx]);
+    }
+    pack.tensors.swap(ts);
+    pack.index.clear();
+    for (size_t i = 0; i < pack.tensors.size(); ++i) pack.index[pack.tensors[i].name] = (int)i;
+    pack.layer_ids.assign(all.begin() + range.begin, all.begin() + range.end);
+    pack.moe_ids.swap(moe);
+    pack.experts.swap(ex);
+    pack.sec_len[4] = bytes;
+}
+
 struct NcxMixed {
     static constexpr int kWindowRows = HIST_SLOTS;
     static constexpr size_t kRowBytes = (size_t)R * H * sizeof(float);
@@ -84,35 +116,9 @@ struct NcxMixed {
             err = "layers " + std::to_string(range.begin) + ":" + std::to_string(range.end) + " do not fit a model with " + std::to_string(n_layers);
             return false;
         }
-        const std::vector<int> all = pack.layer_ids;
-        std::vector<char> keep((size_t)(*std::max_element(all.begin(), all.end()) + 1), 0);
-        for (int i = range.begin; i < range.end; ++i) keep[(size_t)all[(size_t)i]] = 1;
-        auto mine = [&](int lid) { return lid >= 0 && (size_t)lid < keep.size() && keep[(size_t)lid] != 0; };
-
-        std::vector<ncx::Expert> ex;
-        std::vector<int> moe;
-        uint64_t bytes = 0;
-        for (size_t m = 0; m < pack.moe_ids.size(); ++m) {
-            if (!mine(pack.moe_ids[m])) continue;
-            moe.push_back(pack.moe_ids[m]);
-            for (int e = 0; e < pack.n_experts; ++e) { ex.push_back(pack.expert((int)m, e)); bytes += ex.back().bytes; }
-        }
-        std::vector<ncx::Tensor> ts;
-        for (ncx::Tensor& t : pack.tensors) {
-            const bool layer = t.name.rfind("layers.", 0) == 0;
-            const bool tail = t.name == "output.weight" || t.name == "norm.weight" || t.name.rfind("wide_residual_readout.", 0) == 0;
-            if (layer ? mine(std::atoi(t.name.c_str() + 7)) : (!tail || last())) ts.push_back(std::move(t));
-            else if (t.synth_idx >= 0) std::vector<uint8_t>().swap(pack.synth_bufs[(size_t)t.synth_idx]);
-        }
-        pack.tensors.swap(ts);
-        pack.index.clear();
-        for (size_t i = 0; i < pack.tensors.size(); ++i) pack.index[pack.tensors[i].name] = (int)i;
-        pack.layer_ids.assign(all.begin() + range.begin, all.begin() + range.end);
-        pack.moe_ids.swap(moe);
-        pack.experts.swap(ex);
-        pack.sec_len[4] = bytes;
+        ncx_shrink_pack(pack, range, last(), true);
         std::fprintf(stderr, "[ncx] mixed split: stage %d/%d holds layers %d:%d of %d, %zu of %d expert layers (%.2f GiB of experts)\n", stage, n_stages,
-                     range.begin, range.end, n_layers, pack.moe_ids.size(), n_moe, bytes / 1073741824.0);
+                     range.begin, range.end, n_layers, pack.moe_ids.size(), n_moe, pack.sec_len[4] / 1073741824.0);
         return true;
     }
     /// Version 1 keeps every expert of a stage in its card's memory.

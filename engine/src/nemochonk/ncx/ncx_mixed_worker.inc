@@ -133,6 +133,55 @@ static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
     return rc;
 }
 
+/// `ncx plan-stages`: what every possible stage would need on this card, as JSON.  Reads the model's header and the card's free
+/// memory, loads nothing.  A range that ends with the last layer is a host (head, drafter when --dmtp5 is given), any other a worker.
+static int cmd_plan_stages(const std::string& model, int ctx, int tmax, NcKvType kv, bool drafter, double cap_gib) {
+    Engine pe;
+    std::string err;
+    if (!pe.pack.open(model, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    if (!pe.pack.is_gguf) { std::fprintf(stderr, "a split needs a GSQ-RCO GGUF\n"); return 1; }
+    size_t fb = 0, tb = 0;
+    CK(cudaSetDevice(0));
+    ncx_mem_info(&fb, &tb);
+    if (!ncx::detect_arch(0, pe.arch)) { std::fprintf(stderr, "no card\n"); return 1; }
+    pe.acfg = ncx::arch_table(pe.arch.cls);
+    ncx::arch_vram_rules(pe.acfg, pe.arch, cap_gib);
+    ncx::arch_apply_env(pe.acfg);
+    if (g_vram_reserve_mib >= 0 && cap_gib <= 0) pe.acfg.reserve_gib = g_vram_reserve_mib / 1024.0;
+    pe.arch_ready = true;
+    pe.max_ctx = ctx;
+    pe.Tmax = tmax;
+    pe.kv_type = kv;
+    pe.want_hist = true;
+    constexpr double GIB = 1073741824.0;
+    const double base = std::min((double)tb, (double)fb + 0.78 * GIB) / GIB;  // as Engine::load
+    const double budget = cap_gib > 0 ? std::min(base, cap_gib) : base;
+    const int hot = default_mtp_hot_experts(budget);
+    const double mtp = !drafter ? 0 : (hot > 0 && hot < NEXP) ? 0.36 : 1.07;   // as main() before Engine::load
+    const auto tensors = pe.pack.tensors;
+    const auto layers = pe.pack.layer_ids, moe = pe.pack.moe_ids;
+    const auto experts = pe.pack.experts;
+    const int n = (int)layers.size();
+    std::printf("{\"layers\":%d,\"expert_layers\":%zu,\"card_gib\":%.3f,\"budget_gib\":%.3f,\"ranges\":[", n, moe.size(), tb / GIB, budget);
+    bool comma = false;
+    for (int b = 0; b < n; ++b)
+        for (int e = b + 1; e <= n; ++e) {
+            pe.pack.tensors = tensors;
+            pe.pack.layer_ids = layers;
+            pe.pack.moe_ids = moe;
+            pe.pack.experts = experts;
+            ncx_shrink_pack(pe.pack, {b, e}, e == n, false);
+            pe.mtp_gib_plan = e == n ? mtp : 0;
+            const Engine::Plan p = pe.plan(base, cap_gib);
+            const double x = pe.pack.sec_len[4] / GIB;
+            // free after loading, beyond the reserve; below zero: that much is missing
+            std::printf("%s[%d,%d,%zu,%.3f,%.3f]", comma ? "," : "", b, e, pe.pack.moe_ids.size(), x, p.budget - (p.total - p.experts) - pe.acfg.reserve_gib - x - 0.0625);
+            comma = true;
+        }
+    std::printf("]}\n");
+    return 0;
+}
+
 /// The split's options.  On the host, `--front-exe` starts a new worker and the options after it belong to that one.
 struct MixedArgs {
     std::vector<NcxMixed::WorkerSpec> workers;
