@@ -89,17 +89,32 @@ The "Wanted" rows are examples. Any other combination of NVIDIA and AMD cards is
 The output contains no serial numbers, and user names, computer names and home folders are replaced. Results from
 systems where something did not work are equally valuable.
 
-## Try it
+## Getting started
 
-You need Linux, an NVIDIA card, at least one AMD card, the NVIDIA driver and ROCm.
+**Requirements**
+
+| | |
+| --- | --- |
+| Operating system | Linux |
+| Graphics cards | One NVIDIA card and at least one AMD card |
+| Drivers | NVIDIA driver, AMD `amdgpu` driver |
+| Software | ROCm. The CUDA toolkit is installed by setup if it is missing. |
+| Memory | Tested with 64 GB of RAM |
+
+**Installation**
 
 ```sh
 git clone https://github.com/civcode/Strata-MixedGPU.git
 cd Strata-MixedGPU
-./setup.sh --setup        # answer 3: MixedGPU
+./setup.sh --setup
 ```
 
-**Already have a Strata install or the model?** Name them, and setup downloads nothing it can find:
+When setup asks which cards to use, select **MixedGPU**. Setup then builds both engines, downloads the model and writes
+the configuration. To start the server again later, run `./setup.sh`.
+
+**Using existing files**
+
+If you already have a Strata installation or the model files, setup can use them instead of downloading them again:
 
 ```sh
 ./setup.sh --setup \
@@ -107,21 +122,24 @@ cd Strata-MixedGPU
     --gguf-dir ~/models/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/IQ3_XXS
 ```
 
-- `--data-dir`: the `Strata-data` folder of your existing Strata install (prepared packs and the MTP draft layer).
-- `--gguf-dir`: the folder with the model's GGUF files, under their original names.
-- ROCm not in `/opt/rocm`? Put `ROCM_PATH=/path/to/rocm` in front of `./setup.sh`.
+| Option | Purpose |
+| --- | --- |
+| `--data-dir` | The `Strata-data` folder of an existing installation |
+| `--gguf-dir` | The folder with the model's GGUF files, under their original names |
+| `ROCM_PATH=/path/to/rocm` | Set before `./setup.sh` if ROCm is not in `/opt/rocm` |
 
-More on this: [using model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have).
+See [Use model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have) for details.
 
-Two rules before your first run: keep `HSA_ENABLE_SDMA=0` (setup writes it; it avoids a known AMD driver fault), and
-stop the server with Ctrl-C, never `kill -9`. Everything else, including tuning and switching it off, is in
-[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md).
+> [!IMPORTANT]
+> - Keep `HSA_ENABLE_SDMA=0`, which setup writes to the configuration. It avoids a known fault in the AMD driver.
+> - Stop the server with Ctrl+C and allow it to finish. Terminating it with `kill -9` can leave the graphics driver in
+>   an unstable state.
 
-**Prefer to build it yourself?** The mixed split runs two engines built from the same source, one for HIP (the AMD
-cards) and one for CUDA (the NVIDIA card); vanilla Strata builds one GPU backend at a time, so these are two separate
-CMake builds by design. The exact commands of the tested build are in
-[Build by hand](docs/MIXED_SPLIT.md#build-by-hand), and why it works this way is in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#two-builds-two-processes).
+**Further information**
+
+- [Mixed split guide](docs/MIXED_SPLIT.md): configuration, tuning and known issues
+- [Build by hand](docs/MIXED_SPLIT.md#build-by-hand): the exact build commands for both engines
+- [Architecture](docs/ARCHITECTURE.md#two-builds-two-processes): why the mixed split uses two separate builds
 
 ## Benchmarking
 
