@@ -160,5 +160,55 @@ class LayoutSummary(unittest.TestCase):
         self.assertEqual(mi.layout_summary(["strata serve: something else"], {}, INFO), [])
 
 
+class Hardware(unittest.TestCase):
+    """--hardware: the short report for the hardware table"""
+    NV = {"gpus": [{"name": "NVIDIA GeForce RTX 4070 Ti SUPER", "vram_mib": 16376, "driver": "580.1", "pcie": "gen4 x4"}], "cuda": "13.0"}
+    AMD = [{"name": "AMD Radeon AI PRO R9700", "vram_mib": 32624, "driver": "amdgpu in kernel 7.0.0", "pcie": "gen5 x8"}] * 2 + [
+        {"name": "AMD Radeon Graphics", "vram_mib": 512, "driver": "amdgpu in kernel 7.0.0"}]
+    CFG = {**CFG, "model_name": "qwen3.8-flash-next-iq3_xxs", "layer_split": "32"}
+
+    def report(self, amd=None, smi=("gfx1201", "gfx1201", "gfx1036"), cfg=None, kfd=()):
+        def cmd(c, timeout=15):
+            if c[:2] == ["amd-smi", "static"]:
+                return json.dumps({"gpu_data": [{"gpu": i, "asic": {"market_name": "x", "asic_serial": "0xSERIAL", "target_graphics_version": a}} for i, a in enumerate(smi)]})
+            return "8.9\n" if "--query-gpu=compute_cap" in c else "Cuda compilation tools, release 13.0, V13.0.88\n" if c[-1] == "--version" else ""
+        with mock.patch.object(mi.sb, "run_cmd", cmd), mock.patch.object(mi.sb, "gpu_info_local", return_value=json.loads(json.dumps(self.NV))), \
+                mock.patch.object(mi.sb, "amd_cards_local", return_value=self.AMD if amd is None else amd), mock.patch.object(mi, "amd_without_smi", return_value=[]), \
+                mock.patch.object(mi, "kfd_archs", return_value=list(kfd)), mock.patch.object(mi, "rocm_facts", return_value={"ROCm version": "10.1.0"}), \
+                mock.patch.object(mi, "cuda_toolkits", return_value=["/usr/local/cuda-13.0 (13.0)", "/usr/local/cuda (13.0)"]):
+            return mi.render_hardware(mi.hardware(self.CFG if cfg is None else cfg))
+
+    def test_row_for_the_table(self):
+        row = next(ln for ln in self.report().splitlines() if ln.startswith("| GeForce") or ln.startswith("| RTX"))
+        cells = [x.strip() for x in row.strip("|").split("|")]
+        self.assertEqual(cells[:5], ["RTX 4070 Ti SUPER, 16 GB (sm_89)", "2x Radeon AI PRO R9700, 32 GB (gfx1201)", "580.1", "13.0", "10.1.0"])
+        self.assertEqual(cells[6:], ["qwen3.8-flash-next-iq3_xxs", "STATUS"])
+
+    def test_built_in_graphics_are_not_a_card_of_the_split(self):
+        text = self.report()
+        self.assertIn("| Built-in graphics (not used by the split) | Radeon Graphics (gfx1036) |", text)
+        self.assertNotIn("Radeon Graphics", next(ln for ln in text.splitlines() if ln.startswith("| RTX")))
+
+    def test_no_serial_numbers_and_no_paths(self):
+        text = self.report()
+        self.assertNotIn("SERIAL", text)
+        self.assertNotIn("/x/engine", text)
+        self.assertNotIn("/usr/local", text)
+
+    def test_architecture_unknown_rather_than_wrong(self):
+        two = self.AMD[:1] + [{**self.AMD[0], "name": "AMD Radeon RX 7900 XTX", "vram_mib": 24560}]
+        text = self.report(amd=two, smi=(), kfd=("gfx1100", "gfx1201"))              # the kernel's order may be another one
+        self.assertIn("Radeon AI PRO R9700, 32 GB + Radeon RX 7900 XTX, 24 GB", text)
+        self.assertIn("2x Radeon AI PRO R9700, 32 GB (gfx1201)", self.report(amd=self.AMD[:2], smi=(), kfd=("gfx1201", "gfx1201")))
+
+    def test_before_an_install(self):
+        text = self.report(cfg={})
+        self.assertIn("replace STATUS and MODEL", text)
+        self.assertNotIn("Run config", text)
+
+    def test_gfx_name(self):
+        self.assertEqual([mi.gfx_name(x) for x in (120001, 110000, 100306, 90012)], ["gfx1201", "gfx1100", "gfx1036", "gfx90c"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """MixedGPU facts for a report: the machine, both engines' builds, the run config and what the last server log says.
 
+    python3 mixed_split/tools/mixed_info.py --hardware         # only the cards, drivers and versions, for the hardware table
     python3 mixed_split/tools/mixed_info.py                    # the newest strata-*.json here, its log
     python3 mixed_split/tools/mixed_info.py --config strata-x.json [--log strata-x.log] [--out info.md] [--json]
 
@@ -363,18 +364,143 @@ def layout_summary(lines: list[str], cfg: dict, info: dict) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------------------------------------ the hardware report
+# AMD chips that share the system's memory (strata_control/drafting.py IGPU_ARCHS): named, but not as a card of the split
+BUILT_IN = ("gfx1035", "gfx1036", "gfx1037", "gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx90c")
+
+
+def gfx_name(target: int) -> str:
+    """KFD's gfx_target_version (120001) as the compiler writes it (gfx1201)."""
+    return f"gfx{target // 10000}{target // 100 % 100:x}{target % 100:x}"
+
+
+def kfd_archs(root: Path = Path("/sys/class/kfd/kfd/topology/nodes")) -> list[str]:
+    out = []
+    for node in sorted(root.glob("[0-9]*"), key=lambda p: int(p.name)):
+        m = re.search(r"^gfx_target_version (\d+)$", read(node / "properties"), re.M)
+        if m and int(m.group(1)):                              # 0: a processor
+            out.append(gfx_name(int(m.group(1))))
+    return out
+
+
+def amd_without_smi() -> list[dict]:
+    """The AMD cards from the kernel, for a PC without amd-smi (setup's own ROCm brings none)."""
+    cards, seen = [], set()
+    for dev in sorted(Path("/sys/class/drm").glob("card[0-9]*/device")):
+        real = Path(os.path.realpath(dev))
+        if real in seen or read(dev / "vendor").strip() != "0x1002":
+            continue
+        seen.add(real)
+        m = re.search(r'"[^"]*" "[^"]*" "([^"]*)"', sb.run_cmd(["lspci", "-mm", "-s", real.name]))
+        vram = read(dev / "mem_info_vram_total").strip()
+        cards.append({"name": m.group(1) if m else "AMD GPU", "vram_mib": int(vram) >> 20 if vram.isdigit() else None,
+                      "driver": "amdgpu in kernel " + platform.release()})
+    return cards
+
+
+def amd_hardware() -> list[dict]:
+    cards = sb.amd_cards_local() or amd_without_smi()
+    try:                                                       # the same call and order as sb.amd_cards_local
+        smi = json.loads(sb.run_cmd(["amd-smi", "static", "--asic", "--json"]).strip() or "{}").get("gpu_data") or []
+        archs = [str((e.get("asic") or {}).get("target_graphics_version") or "") for e in smi]
+    except (ValueError, AttributeError):
+        archs = []
+    if len(archs) != len(cards) or not all(a.startswith("gfx") for a in archs):
+        archs = kfd_archs()
+        # another order than the cards': only used if it cannot name a card wrongly
+        archs = archs if len(archs) == len(cards) and len(set(archs)) == 1 else [""] * len(cards)
+    return [{**c, "arch": a, "built_in": a in BUILT_IN or (not a and (c.get("vram_mib") or 1 << 20) < 3000)} for c, a in zip(cards, archs)]
+
+
+def nvidia_hardware(cards: list[dict]) -> list[dict]:
+    caps = [x.strip() for x in sb.run_cmd(["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"]).splitlines() if x.strip()]
+    return [{**c, "arch": "sm_" + cap.replace(".", "") if re.fullmatch(r"\d+\.\d", cap) else ""}
+            for c, cap in zip(cards, caps + [""] * len(cards))]
+
+
+def rocm_version() -> str | None:
+    v = rocm_facts().get("ROCm version")
+    if v:
+        return v
+    wheel = next(iter(sorted((ROOT / ".venv").glob("lib/python3*/site-packages/rocm-*.dist-info"))), None)
+    return f"{wheel.name[5:-10]} (setup's own)" if wheel else None
+
+
+def toolkit_version(front: dict | None) -> str | None:
+    """The CUDA toolkit the front stage was built with; without a build, the ones that are installed."""
+    nvcc = ((front or {}).get("cmake") or {}).get("CMAKE_CUDA_COMPILER")
+    m = re.search(r"release (\S+?),", sb.run_cmd([nvcc, "--version"])) if nvcc else None
+    if m:
+        return m.group(1)
+    return ", ".join(dict.fromkeys(re.findall(r"\((\d[\d.]*)\)$", "\n".join(cuda_toolkits()), re.M))) or None
+
+
+def short_card(name: str) -> str:
+    return re.sub(r"^(NVIDIA GeForce|NVIDIA|AMD) ", "", name or "?")
+
+
+def grouped(cards: list[dict]) -> str:
+    """"2x Radeon AI PRO R9700, 32 GB (gfx1201)": identical cards together."""
+    texts = []
+    for c in cards:
+        gb = f", {round(c['vram_mib'] / 1024)} GB" if c.get("vram_mib") and not c.get("built_in") else ""      # built-in: a share of the RAM
+        texts.append(short_card(c.get("name")) + gb + (f" ({c['arch']})" if c.get("arch") else ""))
+    return " + ".join((f"{texts.count(t)}x " if texts.count(t) > 1 else "") + t for t in dict.fromkeys(texts)) or "none found"
+
+
+def hardware(cfg: dict) -> dict:
+    s, g, git = system_facts(), gpu_facts(), git_facts()
+    amd = amd_hardware()
+    front = build_facts(None if not cfg else next((str(b) for a, b in zip(cfg.get("args") or [], (cfg.get("args") or [])[1:]) if a == "--front-exe"), None),
+                        ROOT / "build-front-cuda")
+    c = config_facts(cfg) if cfg else None
+    return {"nvidia": nvidia_hardware(g["nvidia"]), "amd": [x for x in amd if not x["built_in"]], "built_in": [x for x in amd if x["built_in"]],
+            "nvidia_driver": next((x.get("driver") for x in g["nvidia"] if x.get("driver")), None), "cuda_driver_supports": g.get("cuda_driver_supports"),
+            "amd_driver": next((x.get("driver") for x in amd if x.get("driver")), None), "cuda_toolkit": toolkit_version(front), "rocm": rocm_version(),
+            "distribution": s["distribution"], "kernel": platform.release(), "cpu": s["cpu"], "threads": s["threads"], "ram_gib": s["ram_gib"], "swap_gib": s["swap_gib"],
+            "version": f"{git.get('describe') or 'unknown'}" + (f", {git['changed_files']} changed files" if git.get("changed_files") else ""),
+            "config": c if c and c["mixedgpu"] else None}
+
+
+def render_hardware(h: dict) -> str:
+    dash = lambda v: v if v not in (None, "") else "not found"  # noqa: E731
+    pcie = lambda cards: "; ".join(f"{short_card(c.get('name'))}: {c['pcie']}" for c in cards if c.get("pcie")) or "not read"  # noqa: E731
+    c = h.get("config")
+    model = (c or {}).get("model_name") or "MODEL"
+    kernel = re.match(r"[\d.]+", h["kernel"] or "")
+    row = [grouped(h["nvidia"]), grouped(h["amd"]), dash(h["nvidia_driver"]), dash(h["cuda_toolkit"]), dash(h["rocm"]),
+           f"{dash(h['distribution'])}, Linux {kernel.group(0) if kernel else h['kernel']}", model, "STATUS"]
+    rows = [("NVIDIA", grouped(h["nvidia"])), ("AMD", grouped(h["amd"])),
+            *([("Built-in graphics (not used by the split)", grouped(h["built_in"]))] if h["built_in"] else []),
+            ("PCIe", "; ".join(x for x in (pcie(h["nvidia"]), pcie(h["amd"])) if x != "not read") or "not read"),
+            ("NVIDIA driver", f"{dash(h['nvidia_driver'])}" + (f" (supports CUDA {h['cuda_driver_supports']})" if h.get("cuda_driver_supports") else "")),
+            ("CUDA toolkit", dash(h["cuda_toolkit"])), ("ROCm", dash(h["rocm"])), ("AMD driver", dash(h["amd_driver"])),
+            ("System", f"{dash(h['distribution'])}, Linux {h['kernel']}"),
+            ("Processor and memory", f"{dash(h['cpu'])}, {h['threads']} threads; {h['ram_gib']} GiB RAM, {h['swap_gib']} GiB swap"),
+            ("Strata-MixedGPU", h["version"])]
+    if c:
+        o = c["options"]
+        rows.append(("Run config", ", ".join(x for x in (c.get("model_name"), f"{o.get('--front-layers')} layers on the NVIDIA card",
+                                                         f"layer split {c['layer_split']}" if c.get("layer_split") else "", f"context {o.get('--max-context', 'default')}") if x)))
+    L = ["### My hardware", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
+         "Row for the table (please replace STATUS" + ("" if c else " and MODEL") + "):", "", "```text", "| " + " | ".join(row) + " |", "```", "",
+         "**STATUS:** works / works with problems / does not work", "**What I tested:** ", "**Notes:** "]
+    return "\n".join(L) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, help="the run config (default: the newest strata-*.json in this checkout)")
     ap.add_argument("--log", type=Path, help="the server log (default: the config's \"log\")")
+    ap.add_argument("--hardware", action="store_true", help="only the cards, drivers and versions, short enough to paste into an issue")
     ap.add_argument("--out", type=Path, help="write the report here (default: print it)")
     ap.add_argument("--json", action="store_true", help="JSON instead of Markdown")
     ap.add_argument("--no-kernel", action="store_true", help="leave out the kernel lines")
     a = ap.parse_args()
     config = a.config or newest_config()
-    info = collect(config, a.log, kernel=not a.no_kernel)
+    info = hardware(load_config(config)) if a.hardware else collect(config, a.log, kernel=not a.no_kernel)
     red = sb.redactor()
-    text = json.dumps(sb.redact_obj(info, red), indent=1) if a.json else red(render(info))
+    text = json.dumps(sb.redact_obj(info, red), indent=1) if a.json else red((render_hardware if a.hardware else render)(info))
     if a.out:
         a.out.write_text(text, encoding="utf-8")
         print(f"written: {a.out}")
