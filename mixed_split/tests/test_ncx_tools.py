@@ -1,11 +1,14 @@
 """The Mistral split's launch tools, without a GPU:  python3 -m pytest mixed_split/tests/test_ncx_tools.py   (or run it directly)"""
 import copy
+import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ncx_check_launch as chk  # noqa: E402
+import ncx_golden_diff as gd  # noqa: E402
 import ncx_mixed_setup as mk  # noqa: E402
 
 INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
@@ -81,6 +84,22 @@ class Setup(unittest.TestCase):
         self.assertEqual((cfg["exe"], cfg["gpu"], cfg["backend"], cfg["env"]), ("/hip", 1, "hip", {"A": "1", "HSA_ENABLE_SDMA": "0"}))
         self.assertIn("nemochonk_dmtp5", cfg)
         self.assertFalse([k for k in cfg if "vision" in k])
+
+
+class GoldenDiff(unittest.TestCase):
+    def test_differences(self):
+        def write(d: str, first: list[float], shift: float) -> Path:
+            """100 positions; `first`: the best token's logit at position 0, everything moved by `shift` from position 1 on."""
+            rows = b"".join(gd.POS.pack(12.0, *range(64), *[(first[i] if p == 0 and i < 2 else 10.0 - i * 0.25 + (shift if p and i == 3 else 0)) for i in range(64)], *[0.0] * 64) for p in range(100))
+            (Path(d) / "p.bin").write_bytes(struct.pack("<i", 100) + rows)
+            return Path(d)
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b, tempfile.TemporaryDirectory() as c:
+            ref = write(a, [10.0, 9.75], 0)
+            self.assertEqual({k: gd.compare(ref, write(b, [10.0, 9.75], 0))[k] for k in ("same", "max")}, {"same": 1.0, "max": 0.0})
+            r = gd.compare(ref, write(c, [10.0, 10.5], 0.01))
+            self.assertAlmostEqual(r["same"], 0.99)
+            self.assertAlmostEqual(r["max"], 0.75, places=5)
+            self.assertEqual(r["median"], 0.0)
 
 
 if __name__ == "__main__":
