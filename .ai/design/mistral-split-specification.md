@@ -6,7 +6,7 @@
 
 The mixed split runs one copy of Mistral 5 Nano (NemoChonk-Nano-95B-A7B) across several graphics cards, NVIDIA and AMD in any order. Each card holds a contiguous range of layers in its own process. The processes pass intermediate rows through shared memory.
 
-**Status:** draft for review. No split code exists yet. Building starts only after the one-card comparison with Qwen (`.ai/PROJECT.md`, stage “evaluation”).
+**Status:** draft. Code is being written on `mistral/…` branches and has not run on a GPU yet. The one-card comparison with Qwen (M0) decides whether the split is continued.
 
 **Base:** upstream Strata 0.2.44 (`464a7bde8`), engine `ncx` in `engine/src/nemochonk/ncx`, branch `feat/mistral-split`.
 

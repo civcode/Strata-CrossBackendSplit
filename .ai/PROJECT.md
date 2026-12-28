@@ -16,9 +16,12 @@ status.
 Upstream runs this model in its own engine, `ncx` (`engine/src/nemochonk/ncx`). It does not use `generate.cpp`,
 `verify.cpp` or `prefill.cpp`, so the Qwen hooks do not apply. Only the library in `mixed_split/` is reused.
 
-**Stage: evaluation.** No split code is written until the Human User decides to go on after this comparison: Mistral 5
-Nano on plain 0.2.44 against Qwen3.8-Flash-Next, each on one R9700, on his own agent tasks. Compared are task success,
-total time and tokens written, not tok/s alone.
+**Stage: early development.** The split's code (preparation and milestones M1 to M4 of
+`.ai/design/mistral-split-roadmap.md`) may be written now, on `mistral/<topic>` branches, and is labelled as untested
+until it has passed on the test machine. **M0 still decides whether the split is continued:** Mistral 5 Nano on plain
+0.2.44 against Qwen3.8-Flash-Next, each on one R9700, on the Human User's own agent tasks. Compared are task success,
+total time and tokens written, not tok/s alone. `feat/mistral-split` takes only code that has passed its milestone's
+check. The design is in `.ai/design/mistral-split-specification.md`.
 
 ## Repository and folders
 
