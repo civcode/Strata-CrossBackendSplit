@@ -24,6 +24,7 @@ KERNEL_SCOPE = re.compile(r"(?i)amdgpu|amdkfd|kfd|drm|NVRM|nvidia|Xid|pcieport|A
                           r"I/O error|BUG:|Oops|general protection|page fault|gfxhub|GCVM|Bad page|rcu.*stall")
 # display-engine register waits on the AMD card that drives the desktop: logged on every mode set, not a fault
 NOT_ABNORMAL = re.compile(r"REG_WAIT timeout.*(optc|dcn|dce|hubp)|(optc|dcn|dce|hubp).*REG_WAIT timeout")
+ENGINES = {"strata", "ncx", "strata-nemochonk"}
 SINCE_FMT = "%Y-%m-%d %H:%M:%S"            # the form journalctl --since takes
 
 
@@ -61,7 +62,7 @@ def own_tree() -> set:
 
 
 def leftovers() -> list:
-    """Engines (the `strata` executables) and servers (python running serve/server.py), by argv, not by a substring
+    """Engines (the `strata` executables, and `ncx`, which the HIP build calls `strata-nemochonk`) and servers (python running serve/server.py), by argv, not by a substring
     of a command line."""
     out, mine = [], own_tree()
     for d in os.listdir("/proc"):
@@ -75,7 +76,7 @@ def leftovers() -> list:
         if not argv:
             continue
         exe = os.path.basename(argv[0])
-        if exe == "strata" or exe.startswith("strata-vision"):
+        if exe in ENGINES or exe.startswith("strata-vision"):
             out.append(f"engine pid {d}: {argv[0]}")
         elif exe.startswith("python") and any(a.endswith("serve/server.py") for a in argv[1:3]):
             out.append(f"server pid {d}")
