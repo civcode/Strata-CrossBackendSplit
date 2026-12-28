@@ -36,6 +36,25 @@ class Layers(unittest.TestCase):
         self.assertEqual(len({gdp, dsa, experts}), 3)
 
 
+class ServerKeepsTheWorkers(unittest.TestCase):
+    """The base config setup wrote has "args_written"; the server then sorts every changed option by name."""
+    BASE = {"arch": "nemochonk", "exe": "/x", "args": ["--model", "m", "--ctx", "131072"], "args_written": ["--model", "m", "--ctx", "131072"], "user_args": ["--ctx", "8192"]}
+
+    def started(self, cfg):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "terminal"))
+        from strata_control import user_args
+        return user_args.merge(cfg["args"], user_args.capture(cfg))
+
+    def test_three_cards(self):
+        cfg = mk.make_config(self.BASE, [("/cuda", "0"), ("/hip", "0"), ("/hip", "1")], [14, 15], 262144, 2048, "bf16", "hip")
+        self.assertEqual([(w["exe"], w["layers"], w["gpu"]) for w in chk.workers(self.started(cfg))], [("/cuda", 14, "0"), ("/hip", 15, "0")])
+        self.assertEqual(chk.value(self.started(cfg), "--ctx"), "262144")
+        self.assertFalse(chk.problems(cfg, lambda e: INFO.get(e, {})))
+        torn = {**cfg, "args_written": self.BASE["args_written"]}
+        self.assertNotEqual([w["layers"] for w in chk.workers(self.started(torn))], [14, 15])
+        self.assertTrue(any("args_written" in b for b in chk.problems(torn, lambda e: INFO.get(e, {}))))
+
+
 class CheckLaunch(unittest.TestCase):
     def bad(self, change) -> list[str]:
         cfg = copy.deepcopy(GOOD)

@@ -25,6 +25,10 @@ DROP = {"--serve": 0, "--vision": 1, "--vision-mode": 1, "--gpus": 1, "--gpu-ids
         "--peer-auto": 0, "--peer-pool": 0, "--peer-staged": 0, "--conversation-cache-mib": 1, "--ctx": 1, "--tmax": 1, "--kv": 1, "--front-exe": 1, "--front-layers": 1,
         "--front-gpu": 1, "--front-arg": 1}
 
+# Strata's server takes options that differ from "args_written" for changes by hand and sorts them by name. That tears the options of
+# two workers apart, so a split's config has neither key: its "args" are final.
+SERVER_KEYS = ("args_written", "user_args")
+
 
 def kept_args(args: list[str]) -> list[str]:
     """The base config's arguments without those the split sets itself or cannot have."""
@@ -64,7 +68,7 @@ def cuts(tables: list[dict], hold: float) -> list[dict]:
 
 
 def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str) -> dict:
-    cfg = {k: v for k, v in base.items() if not k.startswith("nemochonk_vision") and k not in ("vision", "vision_device", "gpus")}
+    cfg = {k: v for k, v in base.items() if not k.startswith("nemochonk_vision") and k not in ("vision", "vision_device", "gpus", *SERVER_KEYS)}
     exe, card = stages[-1]
     args = [*kept_args([str(a) for a in base["args"]]), "--ctx", str(ctx), "--tmax", str(tmax), "--kv", kv, "--conversation-cache-mib", "0"]
     for (w_exe, w_card), k in zip(stages, layers):

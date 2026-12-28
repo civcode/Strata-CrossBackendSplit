@@ -51,6 +51,8 @@ def problems(cfg: dict, info=split_info) -> list[str]:
     ws = workers(args)
     if not ws:
         bad.append("no --front-exe: this is not a split")
+    if len(ws) > 1 and ("args_written" in cfg or cfg.get("user_args")):
+        bad.append('remove "args_written" and "user_args": with them Strata\'s server sorts the options and mixes up the workers')
     exe = str(cfg.get("exe", ""))
     if not exe.startswith("/"):
         bad.append(f'"exe" must be the absolute path of the split build, not {exe!r}')
