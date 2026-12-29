@@ -13,7 +13,7 @@ card = int(os.environ["HIP_VISIBLE_DEVICES"])
 assert os.environ["HSA_ENABLE_SDMA"] == "0" and sys.argv[1] == "vision-worker"
 dev = Path(os.environ["FAKE_SYS"]) / "class/drm" / f"card{card + 1}" / "device"
 hw = dev / "hwmon/hwmon3"
-peak, gap, bits = [(88, 20, 1 << 1), (int(os.environ.get("FAKE_PEAK", "109")), 34, 1 << 1 | 1 << 36)][card]
+peak, gap, bits = [(88, 20, 1 << 1 | 1 << 36), (int(os.environ.get("FAKE_PEAK", "109")), 34, 1 << 1 | 1 << 36)][card]
 def put(hot, vram, b):
     for f, v in (("temp1_input", int(hot - gap) * 1000), ("temp2_input", int(hot) * 1000), ("temp3_input", 80000), ("fan1_input", int(hot * 30)), ("power1_average", 290000000)):
         (hw / f).write_text(str(v))
@@ -72,7 +72,13 @@ class Cooling(unittest.TestCase):
             keep = os.environ.get("KEEP")
             if keep:
                 Path(keep).write_text((d / "out/report.html").read_text())
-            return json.loads((d / "out/result.json").read_text())["runs"], (d / "out/report.md").read_text(), p.stdout
+            res, md = (d / "out/result.json").read_text(), (d / "out/report.md").read_text()
+            subprocess.run([sys.executable, os.path.join(TOOLS, "card_cooling.py"), "--again", str(d / "out")], check=True, capture_output=True, timeout=30)
+            new, old = json.loads((d / "out/result.json").read_text()), json.loads(res)
+            self.assertEqual([r["card"] for r in new["runs"]], [r["card"] for r in old["runs"]])
+            for k in ("hot_max", "pictures", "s_last", "ended", "watt_limit"):
+                self.assertEqual([r[k] for r in new["runs"]], [r[k] for r in old["runs"]], k)
+            return old["runs"], md, p.stdout
 
     def test_two_cards(self):
         runs, md, said = self.run_it(0.25)
@@ -83,8 +89,8 @@ class Cooling(unittest.TestCase):
         self.assertAlmostEqual(a["gap"], 20, delta=2)  # the tool may read while the stand-in writes
         self.assertAlmostEqual(b["gap"], 34, delta=2)
         self.assertEqual((a["hot_limit"], a["watt_limit"]), (110, 300))
-        self.assertRegex(said, r"R9700 1 .*: not throttled by temperature; held by its power limit \d")
-        self.assertRegex(md, r"R9700 2 .*: throttled by temperature: hotspot \d")
+        self.assertRegex(said, r"R9700 1 .*: not slowed down by heat: it kept 97% of its power limit, 22 ")
+        self.assertRegex(md, r"R9700 2 .*: slowed down by heat in \d")
         self.assertGreater(a["pictures"], 20)
 
     def test_too_hot_ends_the_load(self):

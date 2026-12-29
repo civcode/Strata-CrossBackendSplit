@@ -150,33 +150,41 @@ def summary(run: dict) -> dict:
     for w in {x for r in known for x in r}:
         why[w] = round(100 * sum(w in r for r in known) / len(known), 1)
     pics = [s for _, s in run["pictures"]]
+    limit, cap = run["limits"]["hot"], run["watt_limit"]
+    held = [r for r in rows if any(w.startswith("temperature") for w in r["why"] or []) and ((limit and (r["junction"] or 0) >= limit - 2) or "power" not in r["why"])]
     hot, edge = mean("junction"), mean("temp")
     return {"card": run["card"], "round": run["round"], "load_s": round(run["load_s"]), "ended": run["ended"], "watt": mean("w"), "watt_limit": run["watt_limit"], "hot": hot, "hot_max": top("junction"),
             "hot_limit": run["limits"]["hot"], "edge": edge, "gap": round(hot - edge, 1) if None not in (hot, edge) else None, "memory": mean("mem_temp"), "fan_rpm": mean("fan_rpm"),
-            "fan_pct": mean("fan_pct"), "mhz": mean("sclk_mhz"), "mhz_start": mean("sclk_mhz", [r for r in rows if r["t"] < 25]), "db": mean("db"), "why": why if known else None,
+            "fan_pct": mean("fan_pct"), "mhz": mean("sclk_mhz"), "mhz_start": mean("sclk_mhz", [r for r in rows if r["t"] < 25]), "db": mean("db"), "why": why if known else None, "slowed": round(100 * len(held) / len(rows), 1) if rows else None, "power_kept": round(100 * mean("w") / cap) if cap and mean("w") else None,
             "s_first": round(st.median(pics[1:4]), 2) if len(pics) > 3 else None, "s_last": round(st.median(pics[-3:]), 2) if len(pics) > 3 else None, "pictures": len(pics)}
 
 
 def verdict(s: dict) -> str:
+    """The driver's flag alone proves nothing: it is set as soon as a regulator acts by 1% (ThrottlingPercentage != 0), on a cool card, too."""
     if s["why"] is None:
-        return "the driver names no reasons; compare clock and time per picture"
-    heat = {k: v for k, v in s["why"].items() if k.startswith("temperature")}
-    if heat:
-        return "throttled by temperature: " + ", ".join(f"{k[13:-1] or k} {v:g}% of the time" for k, v in sorted(heat.items(), key=lambda x: -x[1]))
-    power = s["why"].get("power", 0)
-    return f"not throttled by temperature; held by its power limit {power:g}% of the time" if power else "not throttled"
+        return "the driver names no reasons; compare power, clock and time per picture"
+    room = f", {s['hot_limit'] - s['hot_max']:.0f} °C below its limit at the hottest moment" if s["hot_limit"] and s["hot_max"] else ""
+    if s["slowed"] and s["slowed"] >= 5:
+        return f"slowed down by heat in {s['slowed']:g}% of the time"
+    if s["power_kept"] and s["power_kept"] >= 95:
+        return f"not slowed down by heat: it kept {s['power_kept']}% of its power limit{room}"
+    return f"no slowdown by heat seen{room}"
+
+
+def flags(s: dict) -> str | None:
+    return None if s["why"] is None else ", ".join(f"{k} {v:g}%" for k, v in sorted(s["why"].items())) or "none"
 
 
 HEADS = [("card", "Card"), ("round", "Round"), ("verdict", "Throttling"), ("watt", "Power, W"), ("watt_limit", "Power limit, W"), ("hot", "Hotspot, °C"), ("hot_max", "Hotspot max, °C"), ("edge", "Edge, °C"),
          ("gap", "Hotspot minus edge, K"), ("memory", "Memory, °C"), ("fan_rpm", "Fan, RPM"), ("fan_pct", "Fan, %"), ("mhz_start", "Clock at the start, MHz"), ("mhz", "Clock at the end, MHz"),
-         ("s_first", "Seconds per picture, first"), ("s_last", "Seconds per picture, last"), ("db", "Sound, dB(A)"), ("load_s", "Load, s"), ("ended", "Ended by")]
+         ("s_first", "Seconds per picture, first"), ("s_last", "Seconds per picture, last"), ("db", "Sound, dB(A)"), ("load_s", "Load, s"), ("ended", "Ended by"), ("flags", "Driver flags, share of the time")]
 
 
 def table(sums: list[dict]) -> list[list[str]]:
     """One line per value, one column per run."""
     out = []
     for key, name in HEADS:
-        vals = [verdict(s) if key == "verdict" else s.get(key) for s in sums]
+        vals = [verdict(s) if key == "verdict" else flags(s) if key == "flags" else s.get(key) for s in sums]
         if any(v is not None for v in vals):
             out.append([name] + ["–" if v is None else f"{v:g}" if isinstance(v, float) else str(v) for v in vals])
     return out
@@ -219,17 +227,29 @@ $('charts').onpointerleave=()=>{lines.forEach(l=>l.setAttribute('visibility','hi
 </script></html>"""
 
 
+def again(out: Path) -> tuple[list[dict], float | None, dict]:
+    """The runs of a finished test, from its files."""
+    old = json.loads((out / "result.json").read_text())
+    rows: dict = {}
+    for line in (out / "samples.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        rows.setdefault((r["round"], r["name"]), []).append(r)
+    runs = [{"card": name, "round": rnd, "rows": rs, "limits": {"hot": s["hot_limit"]}, "watt_limit": s["watt_limit"], "ended": s["ended"], "load_s": s["load_s"], "pictures": [],
+             "kept": {k: s[k] for k in ("s_first", "s_last", "pictures")}} for ((rnd, name), rs), s in zip(rows.items(), old["runs"])]
+    return runs, old["room"], {r["card"]: s["card"] for r, s in zip(runs, old["runs"])}
+
+
 def write(out: Path, runs: list[dict], room: float | None, names: dict) -> list[dict]:
-    sums = [summary(r) for r in runs]
+    sums = [{**summary(r), **r.get("kept", {})} for r in runs]
     for s in sums:
         s["card"] = names[s["card"]]
     (out / "result.json").write_text(json.dumps({"room": room, "runs": sums}, indent=2) + "\n")
     head = ["", *(f"{s['card']}" + (f", round {s['round']}" if max(x["round"] for x in runs) > 1 else "") for s in sums)]
     body = [r for r in table(sums) if r[0] not in ("Card", "Round")]
-    when = time.strftime("%Y-%m-%d %H:%M")
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime((out / "samples.jsonl").stat().st_mtime if (out / "samples.jsonl").exists() else None))
     sub = f"{when}. The same picture encoder on one card after the other, {round(runs[0]['load_s'])} s each." + (f" Room: {room:g} °C." if room is not None else "")
     say = [f"{s['card']}: {verdict(s)}." for s in sums]
-    foot = "A large hotspot-minus-edge gap at the same power speaks for poor contact between chip and cooler; hotspot and edge both high speak for too little air. The throttle reasons come from the driver."
+    foot = "A large hotspot-minus-edge gap at the same power speaks for poor contact between chip and cooler; hotspot and edge both high speak for too little air. A driver flag only says that a regulator is active, from 1% on; the verdict therefore goes by power, hotspot and the card's limit."
     md = [f"# Cooling of the AMD cards\n\n{sub}\n", *(f"- {x}" for x in say), "", "Means of the last minute of load, unless named otherwise.\n", "| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
     md += ["| " + " | ".join(r) + " |" for r in body]
     (out / "report.md").write_text("\n".join([*md, "", foot, ""]), encoding="utf-8")
@@ -258,7 +278,14 @@ def main() -> int:
     ap.add_argument("--cool-minutes", type=float, default=2, help="how long the cooling down is recorded")
     ap.add_argument("--out")
     ap.add_argument("--sys", default="/sys", help=argparse.SUPPRESS)
+    ap.add_argument("--again", metavar="FOLDER", help="no test: write the report of a finished one anew")
     a = ap.parse_args()
+    if a.again:
+        out = Path(a.again)
+        for s in write(out, *again(out)):
+            print(f"{s['card']}: {verdict(s)}")
+        print(f"report: {out / 'report.html'}")
+        return 0
     vision, order = str(Path(a.vision).expanduser()), a.cards.split(",")
     for f in (a.exe, vision):
         if not Path(f).is_file():
