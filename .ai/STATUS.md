@@ -1,15 +1,16 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0011** on `mistral/vision`: the encoder on the processor ends with its engine; then the open tasks of m0010. Meanwhile **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **the Human User.** No handoff is open. Pictures are done and merged (report m0011). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
-and the builds `build-ncx-hip-pictures` and `build-ncx-cuda-pictures`, which m0011 rebuilds while his server is off. Way back: `--build vision`, then `--build split` (before pictures): **do not delete or rebuild these two.**
+and the builds `build-ncx-hip-pictures` and `build-ncx-cuda-pictures`, both from `b9c8ca730`. Way back: `--build vision`, then `--build split` (before pictures). **Do not delete or rebuild any of these while he works with them.**
 
 **Pictures, decided by the Human User on 2026-12-29:** encoded on the processor by default; `./nano NAME --vision 4070|r9700-1|r9700-2` uses a card. Everywhere loaded only when needed.
 **Report m0009: passed.** The helper reads every picture right on the 4070 and the first R9700, frees the card after 60 s and gives way when it is full. Full page, first token: processor 38.8 s,
 4070 4.0 s (58 dB(A) with twenty in a row), first R9700 6.5 s (98 C, 53 dB(A)). On the 4070 its stage goes without the R4 cache.
-**Report m0010: tasks 1 to 5 done.** Loaded only when needed, the engine takes 3.9 GiB of RAM after the start instead of 5.7, with identical answers and speed. After Ctrl+C in the middle of a page the
-helper went on for up to half a minute; corrected, m0011 checks it. The merge waits for that.
+**Report m0010: tasks 1 to 5 done.** Loaded only when needed, the engine takes 3.9 GiB of RAM after the start instead of 5.7, with identical answers and speed. 
+**Report m0011: passed.** Ctrl+C during a page on the processor ends everything in 0.93 s, a client that goes away stops the page, the cards and `--vision-idle -1` work.
+Open, small: the coding request ran at 168 instead of 176 tok/s, one run, same answer.
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
 not justify the split (report m0003). **Order:** daily use, then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
@@ -82,7 +83,7 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/m2-serving` | draft windows, server, failures, time records | m0003 |
 | `mistral/m3-sessions` | checkpoints on every stage | m0004 skipped, checked in m0005 |
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
-| `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006 passed; merged. Work goes on here |
+| `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, m0009 to m0011 passed; merged on 2026-12-29. Work goes on here |
 
 - **From m0006 on, work and handoffs are on `mistral/vision`;** from m0002 to m0005 they were on `mistral/m4-mixed-cards`, which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
 - `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. `mistral/m4-mixed-cards` followed as a whole after report m0005, because that is the build that was tested.

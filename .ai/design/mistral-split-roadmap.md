@@ -20,14 +20,16 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 
 | Milestone | What works afterwards | Cards | Status |
 | --- | --- | --- | --- |
-| M0 Go or no-go | A decision and a one-card baseline | 1× R9700 | Not started |
-| M1 Exact cut | Prompts and plain steps over two processes | 2× R9700 | Not started |
-| M2 Serving | Drafting and the Strata server | 2× R9700 | Not started |
-| M3 Sessions | Agent conversations with checkpoints | 2× R9700 | Not started |
-| M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Not started |
+| M0 Go or no-go | A decision and a one-card baseline | 1× R9700 | Under way: the Human User compares in his daily work |
+| M1 Exact cut | Prompts and plain steps over two processes | 2× R9700 | Done (m0002) |
+| M2 Serving | Drafting and the Strata server | 2× R9700 | Done (m0003) |
+| M3 Sessions | Agent conversations with checkpoints | 2× R9700 | Done (m0005) |
+| M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Done (m0005) |
 | M5 Overlap | Faster prompts, three cards | all | Not started |
 | M6 RAM cache | Fast switching between conversations | all | Not started |
 | M7 Pipelining | Faster writing | all | Not started |
+
+Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 
 The [architecture specification](mistral-split-specification.md) says how each part works. This roadmap says in which order it is built and when it counts as done.
 
