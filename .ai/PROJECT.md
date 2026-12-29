@@ -98,8 +98,9 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 - After each GPU run, make the abnormal-state check of `.ai/WORKFLOW.md`, Section 12. On a symptom: no further GPU runs
   in this turn, and report `Stopped (safety)`.
 - **Never SIGKILL a GPU process.** Stop it with SIGINT, then SIGTERM. If it survives both, start nothing more and report.
-- **Temperature:** sample every card during a GPU run. At a hotspot of 100 C or more for 10 seconds, or 105 C at any time, end the
-  run with SIGINT and report it, unless a handoff names another limit. The R9700s' own limit is 110 C; the second one reached 108 C (report m0007).
+- **Temperature:** sample every card during a GPU run. The limit is the card's own rated one: 110 C hotspot
+  on the R9700s (Human User, 2026-12-29). A run up to it is allowed, and the card slows itself down there. End the run with SIGINT and report it when the hotspot
+  stays 2 C above that limit for 3 seconds, or the memory reaches its limit (`temp3_crit`). Always report the highest hotspot.
 - The tools in `mixed_split/tools/` were written for the Qwen engine. Check that one works with `ncx` before relying on it.
 - **Open risk: saved conversation state on AMD.** `ncx` copies its checkpoints from the GPU straight into ordinary
   (pageable) RAM. The Qwen branch replaced this kind of copy with a pinned buffer after the host crash of 19 November,

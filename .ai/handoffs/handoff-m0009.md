@@ -20,7 +20,7 @@ The picture encoder runs in a process of its own on a card of our choice, frees 
 - Report m0007: with the encoder the second R9700 reached 108 C. The first had 92 C, the 4070 76 C, both with fewer pictures.
 
 ## Temperature limit
-Sample hotspot, memory temperature, power and fan of all cards once per second, with a script that acts by itself. **At 100 C or more for 10 seconds, or 105 C once, on any card: SIGINT to the server, and no more runs with the encoder on that card.** The other card is still tested.
+Sample hotspot, memory temperature, power and fan of all cards once per second, with a script that acts by itself. **The R9700s may run up to their rated 110 C hotspot. At 112 C or more for 3 seconds, or when the memory reaches its limit (`temp3_crit`): SIGINT to the server, and no more runs with the encoder on that card** (changed on 2026-12-29 by the Human User; before: 100 C for 10 seconds or 105 C). The other card is still tested.
 
 ## Tasks
 1. **Without a GPU:** `check_off_is_upstream.py`, `test_ncx_tools.py`, `test_nano.py`, `test_system_probe.py`, and the stand-in tests into `out/handoff-m0009/fake` (136 checks).

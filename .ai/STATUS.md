@@ -14,7 +14,7 @@ hotspot reached **108 C** and the sound 64 dB(A); on the first R9700 92 C and 41
 
 **Cooling of the two R9700s, for the Human User, not a handoff:** `mixed_split/tools/card_cooling.py` puts the picture encoder's full load on one card after the other,
 beside the loaded model, and reports temperatures, fan, power, clock and the driver's throttle reasons. It needs the `build-ncx-hip-pictures` build of m0009. Throttling only shows
-near the card's own hotspot limit, so the Human User's test goes past the 105 C of PROJECT.md: it ends at 2 C above the card's limit. Agents run it only when a handoff says so.
+near the card's own hotspot limit of 110 C, which is also the limit in PROJECT.md. Agents run it only when a handoff says so.
 The Qwen project saw the hotspot of `07:00.0` 28 to 41 C above its edge, against 16 to 27 C on `03:00.0`, and suspected the contact between chip and cooler. Tested with stand-ins only.
 
 **Report m0006 (2026-12-29): passed. Nano reads pictures in the split.** Two R9700s give the answers of one for 17 of 17 requests, all three cards read five test
