@@ -1,11 +1,12 @@
-// ncx_pictures.inc - pictures encoded by a helper process on any card (STRATA_MIXED_SPLIT).
+// ncx_pictures.inc - pictures encoded by a helper process, on any card or the processor (STRATA_MIXED_SPLIT).
 //
 // The encoder does not depend on the model or on the order of the stages: it turns a picture into rows, and the rows go
 // to the first stage (NcxMixed::images).  So it can run in a process of its own, built for either GPU runtime:
-//     ncx serve ... --vision PACK --vision-exe EXE --vision-gpu CARD [--vision-idle SECONDS]
+//     ncx serve ... --vision PACK --vision-exe EXE --vision-gpu CARD|cpu [--vision-idle SECONDS]
 // The helper (`EXE vision-worker`) starts with the first picture and ends by itself after SECONDS without one, which
-// frees its card.  Below 0 it starts with the engine and stays.  When it cannot do its work (too little free memory, an
-// error, no reply), the processor encodes that picture, so the request goes on.  The helper is never signalled.
+// frees its card, or with `cpu` its RAM.  Below 0 it starts with the engine and stays.  When it cannot do its work (too
+// little free memory, an error, no reply), this process encodes that picture on the processor and forgets the encoder
+// again, so the request goes on.  The helper is never signalled.
 
 // Included by ncx_main.cu before ncx_serve.inc, inside the anonymous namespace.
 
@@ -67,18 +68,20 @@ static Io get(int fd, Frame& f, std::vector<char>& data, double until) {
 struct Helper {
     std::string exe, card, pack;
     double idle_s = 60.0;
-    double limit_s = std::getenv("NCX_PICTURE_LIMIT_S") ? std::atof(std::getenv("NCX_PICTURE_LIMIT_S")) : 120.0;  // for loading and for one picture
-    int drain_ms = std::getenv("NCX_PICTURE_LIMIT_S") ? 500 : 10000;
+    const char* limit = std::getenv("NCX_PICTURE_LIMIT_S");  // seconds for loading and for one picture
+    int drain_ms = limit ? 500 : 10000;
     strata::mixed_split::WorkerProcess proc;
-    std::unique_ptr<NcxVision> cpu;
     bool stuck = false;
 
     bool on() const { return !exe.empty(); }
+    bool on_cpu() const { return card == "cpu"; }
+    std::string place() const { return on_cpu() ? "the processor" : "card " + card; }
+    double until() const { return now_s() + (limit ? std::atof(limit) : on_cpu() ? 900.0 : 120.0); }  // a full page took 38 s on 16 threads
 
-    void drop() {  // the socket is closed, so the helper ends; one that does not is left alone, and its card is not used again
+    void drop(bool quiet = false) {  // the socket is closed, so the helper ends; one that does not is left alone, and its card is not used again
         std::string err;
         if (!proc.started()) return;
-        if (!proc.finish(err) && !err.empty()) std::fprintf(stderr, "[ncx] pictures: helper: %s\n", err.c_str());
+        if (!proc.finish(err) && !err.empty() && !quiet) std::fprintf(stderr, "[ncx] pictures: helper: %s\n", err.c_str());
         stuck = !proc.ended();
         if (!stuck) proc = strata::mixed_split::WorkerProcess();
     }
@@ -91,17 +94,18 @@ struct Helper {
         if (proc.started()) return true;
         char idle[32];
         std::snprintf(idle, sizeof idle, "%g", idle_s);
-        if (!strata::mixed_split::WorkerProcess::launch(exe, {"vision-worker", "--vision", pack, "--vision-idle", idle}, drain_ms, proc, err,
-                                                        {{"CUDA_VISIBLE_DEVICES", card}, {"HIP_VISIBLE_DEVICES", card}})) return false;
+        const std::string see = on_cpu() ? "-1" : card;  // -1: no card at all
+        if (!strata::mixed_split::WorkerProcess::launch(exe, {"vision-worker", "--vision", pack, "--vision-mode", on_cpu() ? "cpu" : "gpu", "--vision-idle", idle}, drain_ms, proc, err,
+                                                        {{"CUDA_VISIBLE_DEVICES", see}, {"HIP_VISIBLE_DEVICES", see}})) return false;
         Frame f;
         std::vector<char> why;
-        const Io r = get(proc.socket(), f, why, now_s() + limit_s);
+        const Io r = get(proc.socket(), f, why, until());
         if (r == Io::Ok && !f.failed) {
-            std::fprintf(stderr, "[ncx] pictures: helper started on card %s (PID %ld, %.1f s)\n", card.c_str(), (long)proc.pid(), f.seconds);
+            std::fprintf(stderr, "[ncx] pictures: helper started on %s (PID %ld, %.1f s)\n", place().c_str(), (long)proc.pid(), f.seconds);
             return true;
         }
         err = r == Io::Ok ? std::string(why.begin(), why.end()) : r == Io::Timeout ? "it did not start in time" : "it ended while starting";
-        drop();
+        drop(true);  // the caller names the reason
         return false;
     }
     bool ask(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string& err) {
@@ -111,9 +115,9 @@ struct Helper {
             Frame f;
             f.a = h; f.b = w;
             std::vector<char> data;
-            const double until = now_s() + limit_s;
-            Io r = put(proc.socket(), f, chw, (uint64_t)3 * h * w * sizeof(float), until);
-            if (r == Io::Ok) r = get(proc.socket(), f, data, until);
+            const double end = until();
+            Io r = put(proc.socket(), f, chw, (uint64_t)3 * h * w * sizeof(float), end);
+            if (r == Io::Ok) r = get(proc.socket(), f, data, end);
             if (r == Io::Ok && !f.failed) {
                 gh = f.a; gw = f.b;
                 if (gh == h / 28 && gw == w / 28 && data.size() == (size_t)gh * gw * 3072 * 2) {
@@ -128,6 +132,7 @@ struct Helper {
             drop();
             // a helper that was waiting may have ended for want of work just now: once more with a new one
             if (!(was_running && turn == 0 && r == Io::Closed)) return false;
+            std::fprintf(stderr, "[ncx] pictures: the helper had ended; a new one starts\n");
         }
     }
     /// In place of NcxVision::encode.  `local` is this process's own encoder, used when there is no helper.
@@ -136,18 +141,15 @@ struct Helper {
         std::string where = local.on_gpu() ? "this stage's card" : "the processor";
         bool ok = false;
         if (on()) {
-            where = "card " + card;
+            where = place();
             ok = ask(chw, h, w, out, gh, gw, err);
             if (!ok) {
-                std::fprintf(stderr, "[ncx] pictures: card %s: %s; the processor encodes this one\n", card.c_str(), err.c_str());
+                std::fprintf(stderr, "[ncx] pictures: %s: %s; %s encodes this one\n", place().c_str(), err.c_str(), on_cpu() ? "the engine itself" : "the processor");
                 where = "the processor";
                 err.clear();
-                if (!cpu) {
-                    auto enc = std::make_unique<NcxVision>();
-                    if (!enc->load(pack, false, err)) return false;
-                    cpu = std::move(enc);
-                }
-                ok = cpu->encode(chw, h, w, out, gh, gw, err);
+                NcxVision once;  // about 1.8 GiB of RAM, given back after this picture
+                if (!once.load(pack, false, err)) return false;
+                ok = once.encode(chw, h, w, out, gh, gw, err);
             }
         } else {
             ok = local.encode(chw, h, w, out, gh, gw, err);

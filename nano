@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
 
-    ./nano NAME [--port 8080] [--pictures cpu|4070|r9700-1|r9700-2] [--dry-run] [--build vision]
+    ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--dry-run] [--build pictures]
+
+--vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one.
 
 Writes the run config to out/nano/NAME.json, checks it, and starts Strata's server with it. Ctrl+C stops it. What the server prints
 is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
@@ -44,9 +46,9 @@ def listing() -> str:
     return "\n".join([__doc__.split("\n")[0], ""] + [f"  {n:22} {c // 1024}K context, {w}" for n, (_, _, c, w) in LAYOUTS.items()])
 
 
-def make(name: str, folder: Path, build: str, pictures_on: str, idle: float) -> tuple[dict, Path]:
+def make(name: str, folder: Path, build: str, vision_on: str, idle: float) -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
-    if pictures_on == "4070" and NVIDIA in stages:
+    if vision_on == "4070" and NVIDIA in stages:
         layers = [12, 16]  # room for the encoder beside the layers (about 4.4 GiB)
     stages = [(str(ROOT / exe.format(build)), card) for exe, card in stages]
     if not BASE.is_file():
@@ -55,9 +57,12 @@ def make(name: str, folder: Path, build: str, pictures_on: str, idle: float) -> 
         if not os.access(exe, os.X_OK):
             stop(f"not built yet: {Path(exe).relative_to(ROOT)}")
     base = json.loads(BASE.read_text(encoding="utf-8"))
-    pictures = Path(str(base.get("nemochonk_dmtp5", ""))).parent / VISION  # setup keeps both files in one folder
-    reads = pictures.is_file() and bool(check.split_info(stages[-1][0]).get("images"))
-    cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", str(pictures) if reads else "", "cpu" if pictures_on == "cpu" else str(ROOT / PLACES[pictures_on][0].format(build)) + ":" + PLACES[pictures_on][1], idle)
+    module, can = Path(str(base.get("nemochonk_dmtp5", ""))).parent / VISION, check.split_info(stages[-1][0])  # setup keeps both files in one folder
+    if vision_on != "cpu":
+        where = str(ROOT / PLACES[vision_on][0].format(build)) + ":" + PLACES[vision_on][1]
+    else:
+        where = stages[-1][0] + ":cpu" if can.get("picture_helper_cpu") else "cpu"  # an older build has the encoder in RAM all the time
+    cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", str(module) if module.is_file() and can.get("images") else "", where, idle)
     cfg["log"] = str(folder / f"{name}.log")
     model = Path(check.value(cfg["args"], "--model"))
     if not model.is_file():
@@ -68,6 +73,12 @@ def make(name: str, folder: Path, build: str, pictures_on: str, idle: float) -> 
     out = folder / f"{name}.json"
     out.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     return cfg, out
+
+
+def words(cfg: dict, place: str, idle: float) -> str:
+    if "nemochonk_vision" not in cfg:
+        return "text only"
+    return f"text and pictures ({place}, {'loaded when needed' if '--vision-exe' in cfg['args'] and idle >= 0 else 'loaded at the start'})"
 
 
 def port_free(port: int) -> bool:
@@ -102,9 +113,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=listing(), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?", metavar="NAME")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--pictures", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works). r9700-2 got very hot with it (report m0007)")
-    ap.add_argument("--pictures-idle", type=float, default=60, metavar="S", help="the card is free again S seconds after the last picture; below 0: it stays ready")
-    ap.add_argument("--build", default="vision", help="the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD")
+    ap.add_argument("--vision", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works). r9700-2 got very hot with it (report m0007)")
+    ap.add_argument("--vision-idle", type=float, default=60, metavar="S", help="the encoder's memory is free again S seconds after the last picture; below 0: it is loaded at the start and stays")
+    ap.add_argument("--build", default="pictures", help="the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD; `vision`: the ones before, the encoder only on the processor")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
     a = ap.parse_args()
     if not a.name:
@@ -114,10 +125,10 @@ def main() -> int:
         stop(f"there is no {a.name!r}.\n\n{listing()}")
     folder = ROOT / "out" / "nano"
     folder.mkdir(parents=True, exist_ok=True)
-    cfg, path = make(a.name, folder, a.build, a.pictures, a.pictures_idle)
+    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_idle)
     n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; {'text and pictures (' + a.pictures + ')' if 'nemochonk_vision' in cfg else 'text only'}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_idle)}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()

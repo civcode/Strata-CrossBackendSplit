@@ -32,8 +32,8 @@ class Nano(unittest.TestCase):
         (self.root / "mixed_split").mkdir()
         shutil.copy(REPO / "nano", self.root / "nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
-        for path, backend in (("build-ncx-cuda-vision/ncx", "cuda"), ("build-ncx-hip-vision/strata-nemochonk", "hip")):
-            self.write(path, ENGINE.format(backend, ', "images": true, "picture_helper": true')).chmod(0o755)
+        for path, backend in (("build-ncx-cuda-pictures/ncx", "cuda"), ("build-ncx-hip-pictures/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "images": true, "picture_helper": true, "picture_helper_cpu": true')).chmod(0o755)
         self.write("terminal/serve/server.py", SERVER)
         (self.root / "terminal/.venv/bin").mkdir(parents=True)
         (self.root / "terminal/.venv/bin/python").symlink_to(sys.executable)
@@ -85,25 +85,32 @@ class Nano(unittest.TestCase):
         self.assertNotIn("nemochonk_vision", config("--build", "split")[0])  # the older build
         cfg, words = config()
         self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
-        self.assertIn("text and pictures", words)
-        self.assertIn("build-ncx-hip-vision", cfg["exe"])
-        self.assertNotIn("--vision-exe", cfg["args"])
+        self.assertIn("text and pictures (cpu, loaded when needed)", words)
+        self.assertIn("build-ncx-hip-pictures", cfg["exe"])
+        at = cfg["args"].index("--vision-exe")
+        self.assertEqual(cfg["args"][at + 1:at + 6], [cfg["exe"], "--vision-gpu", "cpu", "--vision-idle", "60"])
+        self.assertIn("(cpu, loaded at the start)", config("--vision-idle", "-1")[1])
         for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "15"]), ("r9700-2", "hip", "1", ["14", "15"])):
-            args = config("--pictures", place, "--pictures-idle", "5")[0]["args"]
+            args = config("--vision", place, "--vision-idle", "5")[0]["args"]
             at = args.index("--vision-exe")
-            self.assertIn(f"build-ncx-{build}-vision", args[at + 1])
+            self.assertIn(f"build-ncx-{build}-pictures", args[at + 1])
             self.assertEqual(args[at + 2:at + 6], ["--vision-gpu", card, "--vision-idle", "5"])
             self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--front-layers"], layers)
-        self.write("build-ncx-hip-vision/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
-        self.assertIn("no build with a picture helper", self.nano("two-128k", "--dry-run", "--pictures", "r9700-1").stderr)
+        self.write("build-ncx-hip-pictures/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true'))  # the build of report m0009
+        cfg, words = config()
+        self.assertNotIn("--vision-exe", cfg["args"])
+        self.assertIn("(cpu, loaded at the start)", words)
+        self.assertIn("--vision-exe", config("--vision", "r9700-1")[0]["args"])
+        self.write("build-ncx-hip-pictures/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
+        self.assertIn("no build with a picture helper", self.nano("two-128k", "--dry-run", "--vision", "r9700-1").stderr)
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)
         self.assertIn("no 'x'", self.nano("x").stderr)
         (self.root / "m.gguf").unlink()
         self.assertIn("model file is not there", self.nano("two-128k", "--dry-run").stderr)
-        (self.root / "build-ncx-cuda-vision/ncx").unlink()
-        self.assertIn("not built yet: build-ncx-cuda-vision/ncx", self.nano("triple-256k").stderr)
+        (self.root / "build-ncx-cuda-pictures/ncx").unlink()
+        self.assertIn("not built yet: build-ncx-cuda-pictures/ncx", self.nano("triple-256k").stderr)
 
     def test_start_stop_and_logs(self):
         for sig, whole in ((signal.SIGINT, True), (signal.SIGTERM, False), (signal.SIGHUP, False)):

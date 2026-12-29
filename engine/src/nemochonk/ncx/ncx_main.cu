@@ -5854,9 +5854,9 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (cmd == "split-info") {  // what ncx_check_launch.py compares
 #if defined(STRATA_USE_HIP)
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #else
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #endif
         return 0;
     }
@@ -5972,7 +5972,7 @@ int main(int argc, char** argv) {
     if (cmd == "vision-worker") return ncx_pic::worker(vision_pack, vision_mode != "cpu", g_pictures.idle_s);
     if (g_pictures.on()) {
         if (vision_pack.empty() || cmd != "serve" || g_pictures.card.empty()) {
-            std::fprintf(stderr, "[ncx] pictures: --vision-exe goes with serve, --vision PACK and --vision-gpu CARD\n");
+            std::fprintf(stderr, "[ncx] pictures: --vision-exe goes with serve, --vision PACK and --vision-gpu CARD or cpu\n");
             return 2;
         }
         g_pictures.pack = vision_pack;
@@ -6181,8 +6181,8 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
         if (g_pictures.on()) {
             std::string err;
-            if (g_pictures.idle_s >= 0) std::fprintf(stderr, "[ncx] pictures: on card %s, started when one comes, ended after %g s without one\n", g_pictures.card.c_str(), g_pictures.idle_s);
-            else if (!g_pictures.start(err)) std::fprintf(stderr, "[ncx] pictures: card %s: %s; tried again with the first picture\n", g_pictures.card.c_str(), err.c_str());
+            if (g_pictures.idle_s >= 0) std::fprintf(stderr, "[ncx] pictures: on %s, loaded when one comes, freed after %g s without one\n", g_pictures.place().c_str(), g_pictures.idle_s);
+            else if (!g_pictures.start(err)) std::fprintf(stderr, "[ncx] pictures: %s: %s; tried again with the first picture\n", g_pictures.place().c_str(), err.c_str());
         }
 #endif
         return run_serve_ncx(e, tmax, prefix_cache_arg != 0, max_ckpts_arg, vision_pack.empty() ? nullptr : &vision_enc,

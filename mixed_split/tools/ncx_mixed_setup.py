@@ -119,9 +119,9 @@ def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ct
     for (w_exe, w_card), k in zip(stages, layers):
         args += ["--front-exe", w_exe, "--front-layers", str(k), "--front-gpu", w_card]
     cfg.update(exe=exe, gpu=int(card), backend=backend, ctx=ctx, args=args, env={**(base.get("env") or {}), "HSA_ENABLE_SDMA": "0"})
-    if vision:  # the server adds --vision. "cpu" and "gpu": in the host process, on the processor or on the host's card; EXE:CARD: a helper process
+    if vision:  # the server adds --vision. "cpu" and "gpu": in the host process from its start, on the processor or on the host's card; EXE:CARD and EXE:cpu: a helper process, only there while it is needed
         helper = vision_device not in ("cpu", "gpu")
-        cfg |= {"nemochonk_vision": vision, "nemochonk_vision_device": "cpu" if helper else vision_device, "nemochonk_vision_ram_gib": 2.0 if vision_device == "cpu" else 0.0}
+        cfg |= {"nemochonk_vision": vision, "nemochonk_vision_device": "cpu" if helper else vision_device, "nemochonk_vision_ram_gib": 2.0 if vision_device.endswith("cpu") else 0.0}
         if helper:
             exe, card = vision_device.rsplit(":", 1)
             args += ["--vision-exe", exe, "--vision-gpu", card, "--vision-idle", f"{vision_idle:g}"]
@@ -156,8 +156,8 @@ def main() -> int:
     ap.add_argument("--tmax", type=int, default=2048)
     ap.add_argument("--kv", default="bf16")
     ap.add_argument("--vision", metavar="FILE", default="", help="NemoChonk-Nano-95B-A7B-Vision.strata: the model reads pictures, too")
-    ap.add_argument("--vision-device", default="cpu", metavar="cpu|EXE:CARD|gpu", help="where pictures are encoded: the processor, any card (a helper process), or in the host process on its card")
-    ap.add_argument("--vision-idle", type=float, default=60, help="seconds without a picture after which the helper frees its card; below 0: never")
+    ap.add_argument("--vision-device", default="cpu", metavar="cpu|EXE:cpu|EXE:CARD|gpu", help="where pictures are encoded: the processor or a card; with EXE by a helper process that is loaded only when it is needed")
+    ap.add_argument("--vision-idle", type=float, default=60, help="seconds without a picture after which the helper ends and frees its memory; below 0: never")
     a = ap.parse_args()
     if (a.what == "config") != bool(a.out):
         ap.error("`config` needs OUT.json, `plan` does not take it")
@@ -178,8 +178,8 @@ def main() -> int:
     if a.vision and a.vision_device not in ("cpu", "gpu"):
         exe, _, card = a.vision_device.rpartition(":")
         where = (split_info(exe).get("backend"), card)
-        if not card.isdigit() or not where[0]:
-            ap.error("--vision-device needs cpu, gpu, or EXE:CARD with a build of the split")
+        if not (card.isdigit() or card == "cpu") or not where[0]:
+            ap.error("--vision-device needs cpu, gpu, EXE:cpu or EXE:CARD with a build of the split")
         shared = [s for s, (i, (_, c)) in enumerate(zip(infos, stages)) if (i["backend"], c) == where]
         for s in shared:  # the helper gets its room beside the layers of that stage
             keep = keep or [0.0] * len(stages)

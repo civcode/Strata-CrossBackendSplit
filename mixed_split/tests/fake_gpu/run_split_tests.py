@@ -327,6 +327,13 @@ def test_pictures() -> None:
                                  ("hang", "no reply in time", range(1, 99))):
         with_helper(f"helper fault `{fault}`: the processor", env={"NCX_FAKE_VISION": fault, "NCX_PICTURE_LIMIT_S": "2"}, starts=starts, says=words)
     with_helper("helper fault `die`: a new one does it", env={"NCX_FAKE_VISION": "die"}, starts=range(2, 99))
+    on_cpu = ("--vision-gpu", "cpu")
+    log = with_helper("on the processor, loaded when needed", *on_cpu, says="helper started on the processor")
+    check("vision encoder on" not in log and log.index("pictures: on the processor, loaded when one comes") < log.index("helper started"), "and the engine starts without it")
+    log = with_helper("on the processor, freed and loaded again", *on_cpu, "--vision-idle", "0.001", starts=range(2, 99), says="the helper had ended; a new one starts")
+    with_helper("on the processor it asks for no card memory", *on_cpu, env={"NCX_PICTURE_GIB": "1000"}, says="on the processor")
+    with_helper("a helper on the processor that dies: a new one", *on_cpu, env={"NCX_FAKE_VISION": "die-cpu"}, starts=range(2, 99), says="the helper had ended")
+    with_helper("one that cannot load: the engine itself", *on_cpu, env={"NCX_FAKE_VISION": "exit-cpu"}, starts=range(0, 1), says="the engine itself encodes this one")
     s = Serve("--spec", "0", *split_enc, "--vision-exe", "/nowhere/ncx", "--vision-gpu", "1", *front(3))
     got, _ = talk_pictures(s)
     check(s.end() == 0 and got == want and "cannot start" in s.err, "a program that is not there: the processor")

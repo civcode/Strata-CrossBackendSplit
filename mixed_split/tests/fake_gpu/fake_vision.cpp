@@ -5,20 +5,25 @@
 #include <cstring>
 #include <thread>
 
-struct NcxVisionImpl { bool gpu = false; int done = 0; };
+struct NcxVisionImpl { bool gpu = false, helper = false; int done = 0; };
 NcxVision::NcxVision() = default;
 NcxVision::~NcxVision() = default;
 bool NcxVision::load(const std::string& pack, bool use_gpu, std::string& err) {
     const char* f = std::getenv("NCX_FAKE_VISION");
     if (use_gpu && f && !std::strcmp(f, "load")) { err = "no load, for a test"; return false; }
     if (use_gpu && f && !std::strcmp(f, "exit")) std::_Exit(7);
+    const char* cards = std::getenv("CUDA_VISIBLE_DEVICES");
+    const bool helper = !use_gpu && cards && !std::strcmp(cards, "-1");  // a helper on the processor
+    if (helper && f && !std::strcmp(f, "exit-cpu")) std::_Exit(7);
     impl = std::make_unique<NcxVisionImpl>();
+    impl->helper = helper;
     impl->gpu = use_gpu;
     return !pack.empty();
 }
 bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string& err) {
     const char* f = std::getenv("NCX_FAKE_VISION");
     if (!impl) { err = "not loaded"; return false; }
+    if (impl->helper && f && !std::strcmp(f, "die-cpu") && ++impl->done == 2) std::_Exit(8);
     if (impl->gpu && f && ++impl->done == 2) {  // the second picture of a helper fails
         if (!std::strcmp(f, "error")) { err = "no picture, for a test"; return false; }
         if (!std::strcmp(f, "die")) std::_Exit(8);

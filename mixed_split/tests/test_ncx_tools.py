@@ -158,6 +158,12 @@ class Setup(unittest.TestCase):
             self.assertTrue(any("picture helper" in b for b in chk.problems(own, lambda e: can.get(e, {}))))
             can = {k: {**v, "picture_helper": True} for k, v in can.items()}
             self.assertEqual(chk.problems(own, lambda e: can.get(e, {})), [])
+            on_cpu = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/hip:cpu")
+            self.assertEqual(on_cpu["args"][-6:], ["--vision-exe", "/hip", "--vision-gpu", "cpu", "--vision-idle", "60"])
+            self.assertEqual((on_cpu["nemochonk_vision_ram_gib"], "NCX_R4_EXPERTS" in on_cpu["env"]), (2.0, False))
+            self.assertTrue(any("picture helper" in b for b in chk.problems(on_cpu, lambda e: can.get(e, {}))))  # the build of report m0009 cannot
+            newer = {k: {**v, "picture_helper_cpu": True} for k, v in can.items()}
+            self.assertEqual(chk.problems(on_cpu, lambda e: newer.get(e, {})), [])
             sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "terminal"))
             from serve import server
             started = server.engine_args({**own, "args": ["--model", "/m/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf", *own["args"][2:]]}, "/hip")
