@@ -113,6 +113,19 @@ class Nano(unittest.TestCase):
             self.write(path, ENGINE.format(backend, "").replace("10", "9")).chmod(0o755)
         self.assertIn("card after card", self.nano("triple-256k", "--dry-run", "--build", "pictures").stdout)
 
+    def test_own_layers(self):
+        def front(*args):
+            r = self.nano(*args, "--dry-run")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = json.loads((self.root / f"out/nano/{args[0]}.json").read_text())["args"]
+            return [got[i + 1] for i, x in enumerate(got) if x == "--front-layers"]
+        self.assertEqual(front("triple-256k"), ["14", "15"])
+        self.assertEqual(front("triple-256k", "--layers", "14,13,13"), ["14", "13"])
+        self.assertEqual(front("triple-256k", "--layers", "12,14,14", "--vision", "4070"), ["12", "14"])
+        self.assertEqual(front("two-128k", "--layers", "20,20"), ["20"])
+        for bad in ("14,13", "14,13,12", "40,0,0", "x"):
+            self.assertIn("3 numbers that add up to 40, for example 14,15,11", self.nano("triple-256k", "--dry-run", "--layers", bad).stderr)
+
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)
         self.assertIn("no 'x'", self.nano("x").stderr)
