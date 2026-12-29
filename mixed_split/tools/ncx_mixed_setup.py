@@ -27,7 +27,7 @@ from pathlib import Path
 from ncx_check_launch import problems, split_info, value
 
 DRAFT_HOLD_GIB = 0.35  # Strata's server starts a drafting engine with --vram-gib = card less this (nemochonk_family.DRAFT_HOLD_DMTP5_GIB)
-VISION_HOLD_GIB = 3.0  # the encoder on the host's card: 1.6 GiB of weights and up to about 1 GiB while it works
+VISION_HOLD_GIB = 4.1  # the encoder on the host's card: 2.2 GiB at rest, 4.0 at the peak (report m0007)
 LAYER_MS = {"cuda": 0.26, "hip": 0.40}  # per layer and drafting window of about 4 rows, report m0005
 HOST_MS = 2.0  # head, sampling and drafter, on the last stage
 DROP = {"--serve": 0, "--vision": 1, "--vision-mode": 1, "--gpus": 1, "--gpu-ids": 1, "--peer-device": 1, "--peer-share0": 1, "--vram-gib": 1, "--vram-gib1": 1, "--ram-gib": 1,

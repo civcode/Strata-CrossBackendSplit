@@ -1,12 +1,16 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0007** on `mistral/vision`: pictures encoded on the last R9700. Meanwhile **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **Coding Agent, handoff m0008** on `mistral/vision`: pictures encoded on the first R9700. Meanwhile **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-vision` and `build-ncx-cuda-vision` (`--build split`: the ones before pictures): **do not delete or rebuild these while he works with it.**
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
 not justify the split (report m0003). **Order:** daily use, then a decision on overlapped reading (M5). M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
+
+**Report m0007 (2026-12-29): the encoder works on both R9700s and the 4070, all pictures read right.** On the second R9700, where `nano` had it, the
+hotspot reached **108 C** and the sound 64 dB(A); on the first R9700 92 C and 41 dB(A), in a shorter run. A full page: 6 s instead of 38 s. Default stays
+`--pictures cpu`; `--pictures gpu` now puts the first R9700 last. Open: why the second card runs so much hotter, and why the same page took 5 or 16 s on it.
 
 **Report m0006 (2026-12-29): passed. Nano reads pictures in the split.** Two R9700s give the answers of one for 17 of 17 requests, all three cards read five test
 pictures without a mistake, text is unchanged. The encoder runs on the processor: about 3 s for a small picture, **37 s for one of 1540 pixels.** After a picture

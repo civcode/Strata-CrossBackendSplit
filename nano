@@ -45,6 +45,8 @@ def listing() -> str:
 
 def make(name: str, folder: Path, build: str, pictures_on: str) -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
+    if pictures_on == "gpu":  # the encoder runs on the last card. The second R9700 reached 108 C with it, the first one 92 C (report m0007)
+        stages = [{AMD_1: AMD_2, AMD_2: AMD_1}.get(s, s) for s in stages]
     stages = [(str(ROOT / exe.format(build)), card) for exe, card in stages]
     if not BASE.is_file():
         stop(f"the one-card config is missing: {BASE.relative_to(ROOT)}")
@@ -99,7 +101,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=listing(), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?", metavar="NAME")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--pictures", choices=("cpu", "gpu"), default="cpu", help="where pictures are encoded: the processor, or the last R9700 (about 3 GiB there)")
+    ap.add_argument("--pictures", choices=("cpu", "gpu"), default="cpu", help="where pictures are encoded: the processor, or the first R9700, which then comes last (about 4 GiB there; still being tested, watch the temperature)")
     ap.add_argument("--build", default="vision", help="the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
     a = ap.parse_args()

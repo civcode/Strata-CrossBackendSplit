@@ -87,7 +87,12 @@ class Nano(unittest.TestCase):
         self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
         self.assertIn("text and pictures", words)
         self.assertIn("build-ncx-hip-vision", cfg["exe"])
-        self.assertEqual(config("--pictures", "gpu")[0]["nemochonk_vision_device"], "gpu")
+        workers = [cfg["args"][i + 1] for i, a in enumerate(cfg["args"]) if a == "--front-gpu"]
+        self.assertEqual((workers, cfg["gpu"]), (["0", "0"], 1))
+        cfg = config("--pictures", "gpu")[0]
+        workers = [cfg["args"][i + 1] for i, a in enumerate(cfg["args"]) if a == "--front-gpu"]
+        self.assertEqual((cfg["nemochonk_vision_device"], workers, cfg["gpu"]), ("gpu", ["0", "1"], 0))  # the first R9700 is the last stage
+        self.assertIn("build-ncx-cuda-vision", cfg["args"][cfg["args"].index("--front-exe") + 1])
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)
