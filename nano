@@ -33,6 +33,7 @@ PLACES = {"4070": NVIDIA, "r9700-1": AMD_1, "r9700-2": AMD_2}
 #        name: cards in layer order (the last is the host), layers of all but the last, context, what it is for
 LAYOUTS = {
     "triple-256k": (ALL, [14, 15], 262144, "all three cards, even load: daily work"),
+    "triple-256k-even": (ALL, [14, 12], 262144, "all three cards, both R9700s with 14 layers: on trial (handoff m0013)"),
     "triple-256k-blender": (ALL, [12, 16], 262144, "all three cards, about 5 GiB free on the 4070 and 13 and 18 on the R9700s"),
     "triple-128k": (ALL, [15, 15], 131072, "all three cards, as measured in report m0005"),
     "two-128k": ([AMD_1, AMD_2], [21], 131072, "both R9700s; the 4070 stays off and free"),
@@ -50,7 +51,7 @@ def listing() -> str:
 def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True) -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
     if vision_on == "4070" and NVIDIA in stages:
-        layers = [12, 16]  # room for the encoder beside the layers (about 4.4 GiB)
+        layers = [12, 14 if name.endswith("-even") else 16]  # room for the encoder beside the layers (about 4.4 GiB)
     stages = [(str(ROOT / exe.format(build)), card) for exe, card in stages]
     if not BASE.is_file():
         stop(f"the one-card config is missing: {BASE.relative_to(ROOT)}")

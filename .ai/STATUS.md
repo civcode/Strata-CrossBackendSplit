@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **the Human User.** No handoff is open. M5 is done and merged (report m0012). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **Coding Agent, handoff m0013** on `mistral/m5-overlap`: the cut 14+12+14 against 14+15+11. M5 is done and merged (report m0012). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-overlap` and `build-ncx-cuda-overlap`, both from `8b045f672`. Way back: `--build pictures` (without read-ahead), then `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
@@ -14,7 +14,7 @@ Open, small: the coding request ran at 168 instead of 176 tok/s, one run, same a
 
 **Report m0012 (2026-12-29): M5 passed.** All cards read a long prompt at once; every answer is identical to reading card after card. `triple-256k`: 102,850 tokens in 15.8 s instead of 35.8,
 21,249 in 3.4 instead of 7.4, 4,533 in 1.1 instead of 1.8; no change below 2,048. `two-128k`: 1.55 times. Five long reads in a row: 51 instead of 42 dB(A), hotspot 93 instead of 86 C, 15% less energy.
-On by default in `./nano`; `--read-ahead off` is the quieter way. Open: the cut 14+12+14 could read about 7% faster (computed).
+On by default in `./nano`; `--read-ahead off` is the quieter way. Open: the cut 14+12+14 could read about 7% faster (computed; m0013 measures it as `triple-256k-even`).
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
 not justify the split (report m0003). **Order:** daily use. M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.

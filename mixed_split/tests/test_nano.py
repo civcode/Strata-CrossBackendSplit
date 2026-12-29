@@ -64,7 +64,7 @@ class Nano(unittest.TestCase):
         return p, seen
 
     def test_every_layout_gives_a_right_config(self):
-        for name in ("triple-256k", "triple-256k-blender", "triple-128k", "two-128k"):
+        for name in ("triple-256k", "triple-256k-even", "triple-256k-blender", "triple-128k", "two-128k"):
             r = self.nano(name, "--dry-run")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             cfg = json.loads((self.root / f"out/nano/{name}.json").read_text())
@@ -95,6 +95,10 @@ class Nano(unittest.TestCase):
             at = args.index("--vision-exe")
             self.assertIn(f"build-ncx-{build}-overlap", args[at + 1])
             self.assertEqual(args[at + 2:at + 6], ["--vision-gpu", card, "--vision-idle", "5"])
+            self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--front-layers"], layers)
+        for more, layers in (([], ["14", "12"]), (["--vision", "4070"], ["12", "14"])):
+            self.assertEqual(self.nano("triple-256k-even", "--dry-run", *more).returncode, 0)
+            args = json.loads((self.root / "out/nano/triple-256k-even.json").read_text())["args"]
             self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--front-layers"], layers)
         self.write("build-ncx-hip-overlap/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true'))  # the build of report m0009
         cfg, words = config()
