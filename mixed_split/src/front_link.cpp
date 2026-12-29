@@ -462,6 +462,27 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             ok = backend.prefill_wait((int) f.c, e);
             break;
         }
+        case Op::AheadBegin: {
+            const int64_t count = f.a, pos0 = f.b;
+            const size_t head = count > 0 && count <= (int64_t) kAheadMaxChunks ? (size_t) count * sizeof(AheadChunk) : 0;
+            if (head == 0 || f.payload.size() < head || pos0 < 0) { e = "bad prompt plan"; break; }
+            if (window != 0) { e = "a window is still waiting for its commit"; break; }
+            std::vector<AheadChunk> chunks((size_t) count);
+            std::memcpy(chunks.data(), f.payload.data(), head);
+            int64_t n = 0;
+            bool fits = true;
+            for (const AheadChunk& c : chunks) { fits = fits && c.rows > 0 && c.rows <= id.chunk_rows; n += c.rows; }
+            if (!fits || f.payload.size() != head + (size_t) n * sizeof(int32_t) || pos0 + n > id.max_context) { e = "bad prompt plan"; break; }
+            pl_t[0] = pl_t[1] = 0;
+            std::vector<int32_t> tok((size_t) n);
+            std::memcpy(tok.data(), f.payload.data() + head, tok.size() * sizeof(int32_t));
+            ok = backend.ahead_begin(chunks, tok.data(), pos0, e);
+            break;
+        }
+        case Op::AheadEnd: {
+            ok = backend.ahead_end(e);
+            break;
+        }
         case Op::Session: {
             if (f.a < (int64_t) SessionOp::Reset || f.a > (int64_t) kLastSessionOp) { e = "bad session operation"; break; }
             // a Snapshot may carry the host's checkpoint chain (its token counts); nothing else has a payload
@@ -890,6 +911,37 @@ bool RemoteFrontStage::prefill_wait(int buf, std::string& err) {
     f.op = Op::PfWait;
     f.c = buf;
     return call(f, -1, err);
+}
+
+bool RemoteFrontStage::ahead_begin(const std::vector<AheadChunk>& chunks, const int32_t* tokens, int64_t pos0, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    size_t n = 0;
+    for (const AheadChunk& c : chunks) n += c.rows > 0 ? (size_t) c.rows : 0;
+    const size_t head = chunks.size() * sizeof(AheadChunk);
+    if (chunks.empty() || chunks.size() > kAheadMaxChunks || n == 0 || tokens == nullptr || head + n * sizeof(int32_t) > kLinkMaxPayload) {
+        err = "front link: bad prompt plan";
+        return false;
+    }
+    Frame f;
+    f.op = Op::AheadBegin;
+    f.a = (int64_t) chunks.size();
+    f.b = pos0;
+    f.payload.resize(head + n * sizeof(int32_t));
+    std::memcpy(f.payload.data(), chunks.data(), head);
+    std::memcpy(f.payload.data() + head, tokens, n * sizeof(int32_t));
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::ahead_end(std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    Frame f;
+    f.op = Op::AheadEnd;
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::hung_up() const {
+    pollfd p{fd_, POLLRDHUP, 0};
+    return ::poll(&p, 1, 0) > 0 && (p.revents & (POLLRDHUP | POLLHUP | POLLERR | POLLNVAL)) != 0;
 }
 
 bool RemoteFrontStage::mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) {

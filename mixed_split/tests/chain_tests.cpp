@@ -6,7 +6,10 @@
 #include <cstdio>
 #include <cstring>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <map>
+#include <mutex>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -92,6 +95,14 @@ struct ToyWorker : FrontBackend {
     bool commit(int n, std::string&) override { toy.commit(n); pos = win0 + n; return true; }
     bool prefill(const int32_t* tok, int64_t n, int64_t pos0, bool, std::string& err) override { return step(tok, (int) n, pos0, false, false, err); }
     bool session(SessionOp op, int64_t a, int64_t b, std::string& err) override {
+        if (ahead.active() && op == SessionOp::Snapshot) {
+            ahead.reach(b);
+            std::lock_guard<std::mutex> lk(mu);
+            auto it = saved_at.find(b);
+            if (it == saved_at.end()) { err = "not planned"; return false; }
+            parts[{a, b}] = it->second;
+            return true;
+        }
         if (stage > 0) ends.reader.resync(static_cast<HandoffMark*>(region.slot(mark_slot(ends.in))));
         if (op == SessionOp::Reset) { toy.reset(); pos = 0; return true; }
         if (op == SessionOp::Snapshot) { parts[{a, b}] = toy.state; return true; }
@@ -103,6 +114,39 @@ struct ToyWorker : FrontBackend {
         }
         err = "refused"; return false;
     }
+    // a prompt read ahead: chunks take a time that varies, so that every stage is the slow one now and then
+    std::atomic<int> refuse_chunk{-1}, sleep_us{0}, busy{0};
+    static inline std::atomic<int> at_once{0}, most{0};
+    AheadRunner ahead;
+    bool ahead_begin(const std::vector<AheadChunk>& chunks, const int32_t* tok, int64_t pos0, std::string& err) override {
+        if (pos0 != pos) { err = "does not continue"; return false; }
+        size_t n = 0;
+        for (const auto& c : chunks) n += (size_t) c.rows;
+        AheadRing* in = stage ? ahead_ring(region.slot(mark_slot(ends.in))) : nullptr;
+        AheadRing* out = ahead_ring(region.slot(mark_slot(ends.out)));
+        ahead.start(chunks, std::vector<int32_t>(tok, tok + n), pos0, in, out, ahead_control(region.slot(mark_slot(0))),
+                    [this, in, out](uint64_t i, const int32_t* t, const AheadChunk& c, int64_t at, std::string& why) {
+            if (refuse_chunk == (int) i) { why = "refused for the test"; return false; }
+            std::vector<Row> rows((size_t) c.rows);
+            auto slot = [&](int hop) { return region.slot(i % 2 ? prompt_slot_b(hop) : prompt_slot(hop)); };
+            if (in) { std::memcpy(rows.data(), slot(ends.in), rows.size() * sizeof(Row)); ahead_taken(in, i); }
+            else for (int k = 0; k < c.rows; ++k) rows[(size_t) k] = embed(t[k]);
+            const int now = ++at_once;
+            for (int m = most; now > m && !most.compare_exchange_weak(m, now);) {}
+            if (sleep_us > 0) std::this_thread::sleep_for(std::chrono::microseconds((int) ((i * 7 + (uint64_t) stage * 5) % 4) * sleep_us));
+            toy.forward(rows, false);
+            --at_once;
+            pos = at + c.rows;
+            if (c.save) { std::lock_guard<std::mutex> lk(mu); saved_at[pos] = toy.state; }
+            std::memcpy(slot(ends.out), rows.data(), rows.size() * sizeof(Row));
+            ahead_publish(out, i, at, c.rows);
+            return true;
+        });
+        return true;
+    }
+    std::mutex mu;
+    std::map<int64_t, std::vector<uint32_t>> saved_at;
+    bool ahead_end(std::string& err) override { return ahead.end(err); }
     bool images(FrontImages&, std::string& err) override { err = "no images"; return false; }
     bool pl_run(int, int, const int32_t*, int64_t, std::string& err) override { err = "no"; return false; }
     bool pl_commit(int, int, std::string& err) override { err = "no"; return false; }
@@ -159,6 +203,29 @@ struct Host {
         return true;
     }
     bool commit(int n) { toy->commit(n); pos += n; return chain.commit(n, err); }
+    /// All of `tok` in chunks of the given sizes, read ahead.  `stop_after`: the host stops after that many chunks.
+    bool read_ahead(const std::vector<int32_t>& tok, const std::vector<AheadChunk>& chunks, std::vector<int32_t>& out, int stop_after = -1) {
+        const int hop = ends.in;
+        for (int h = 0; h <= hop; ++h) *ahead_ring(region.slot(mark_slot(h))) = AheadRing{};
+        AheadControl* ctl = ahead_control(region.slot(mark_slot(0)));
+        *ctl = AheadControl{};
+        if (!chain.ahead_begin(chunks, tok.data(), pos, err)) return false;
+        AheadRing* r = ahead_ring(region.slot(mark_slot(hop)));
+        for (uint64_t i = 0; i < chunks.size() && (int) i != stop_after; ++i) {
+            std::vector<Row> rows((size_t) chunks[i].rows);
+            if (!ahead_wait([&] { return ahead_ready(r, i); }, [&] { return ahead_stopped(ctl) || chain.hung_up(); })) break;
+            CHECK(ahead_is(r, i, pos, chunks[i].rows));
+            std::memcpy(rows.data(), region.slot(i % 2 ? prompt_slot_b(hop) : prompt_slot(hop)), rows.size() * sizeof(Row));
+            ahead_taken(r, i);
+            toy->forward(rows, false);
+            pos += chunks[i].rows;
+            out.clear();
+            for (const Row& x : rows) out.push_back(choose(x));
+            if (chunks[i].save) CHECK(chain.snapshot(1, pos, {pos}, err));
+        }
+        if (stop_after >= 0) ahead_stop(ctl);
+        return chain.ahead_end(err);
+    }
     bool reset() {
         toy->reset(); pos = 0;
         if (chain.workers()) ends.reader.resync(static_cast<HandoffMark*>(region.slot(mark_slot(ends.in))));
@@ -249,6 +316,56 @@ void test_failures() {
     CHECK(!h.chain.session(SessionOp::Restore, 9, 3, h.err) && !h.chain.broken());   // unknown checkpoint
 }
 
+void test_read_ahead() {
+    std::vector<AheadChunk> chunks;
+    std::vector<int32_t> tok;
+    for (int i = 0; i < 40; ++i) {
+        chunks.push_back({1 + (i * 11) % kChunk, i % 5 == 4 ? 1 : 0});
+        for (int k = 0; k < chunks.back().rows; ++k) tok.push_back((int32_t) (tok.size() * 13 % 50));
+    }
+    auto serial = [&](Host& h, std::vector<int32_t>& out) {
+        size_t at = 0;
+        for (const auto& c : chunks) {
+            if (!h.forward(std::vector<int32_t>(tok.begin() + (long) at, tok.begin() + (long) at + c.rows), false, out)) return false;
+            at += (size_t) c.rows;
+        }
+        return true;
+    };
+    std::vector<int32_t> want, more, out;
+    Host one({});
+    CHECK(one.reset() && serial(one, want) && one.forward({3, 4, 5}, false, more));
+    for (const std::vector<int>& cut : {std::vector<int>{4}, {2, 3}, {1, 1, 1}, {1, 2, 1, 2}})
+        for (const int us : {0, 300}) {
+            Host h(cut);
+            for (auto& w : h.workers) w->sleep_us = us;
+            ToyWorker::most = 0;
+            CHECK(h.reset() && h.read_ahead(tok, chunks, out) && out == want);
+            CHECK(us == 0 || cut.size() < 2 || ToyWorker::most > 1);   // the workers did work at the same time
+            for (auto& w : h.workers) CHECK(w->parts.size() == 8 && w->pos == h.pos);
+            CHECK(h.forward({3, 4, 5}, false, out) && out == more);     // ordinary steps go on after it
+            CHECK(h.reset() && h.read_ahead(tok, chunks, out, 7) && !h.chain.broken());   // a stop
+            CHECK(h.reset() && h.read_ahead(tok, chunks, out) && out == want);
+            CHECK(h.chain.session(SessionOp::Reset, 0, 0, h.err));
+            for (size_t s = 0; s < h.workers.size(); ++s) {             // each stage fails once
+                h.workers[s]->refuse_chunk = 9;
+                CHECK(h.reset() && !h.read_ahead(tok, chunks, out) && h.err == "stage " + std::to_string(s) + ": refused for the test");
+                h.workers[s]->refuse_chunk = -1;
+                CHECK(h.reset() && h.read_ahead(tok, chunks, out) && out == want);
+            }
+        }
+    {   // the host goes away in the middle
+        Host h({2, 3});
+        for (auto& w : h.workers) w->sleep_us = 2000;
+        CHECK(h.reset());
+        for (int k = 0; k < 2; ++k) { *ahead_ring(h.region.slot(mark_slot(k))) = AheadRing{}; }
+        CHECK(h.chain.ahead_begin(chunks, tok.data(), 0, h.err));
+    }
+    Host h({2, 3});
+    CHECK(h.reset() && !h.chain.ahead_end(h.err) && h.err.find("no prompt is read ahead") != std::string::npos);
+    CHECK(!h.chain.ahead_begin({{kChunk + 1, 0}}, tok.data(), 0, h.err) && h.err.find("bad prompt plan") != std::string::npos);
+    CHECK(!h.chain.ahead_begin({{8, 0}}, tok.data(), 4090, h.err) && !h.chain.broken());
+}
+
 void test_layers_and_marks() {
     std::vector<StageRange> r;
     std::string err;
@@ -256,7 +373,7 @@ void test_layers_and_marks() {
     CHECK(split_layers(40, {8, 16}, r, err) && r.size() == 3 && r[1].begin == 8 && r[1].end == 24 && r[2].size() == 16);
     CHECK(!split_layers(40, {40}, r, err) && !split_layers(40, {0}, r, err) && !split_layers(40, {}, r, err) && !split_layers(40, {20, 20}, r, err));
     const auto s = chain_slots(3, 8, 2048, 36864);
-    CHECK(s.size() == 8 && s[window_slot(1)] == 294912 && s[prompt_slot(1)] == 75497472 && s[mark_slot(0)] == 4096);
+    CHECK(s.size() == 8 && s[window_slot(1)] == 294912 && s[prompt_slot(1)] == 75497472 && s[mark_slot(0)] == 4096 && s[prompt_slot_b(1)] == 75497472);
     HandoffMark m{};
     MarkReader rd;
     CHECK(!rd.take(&m, 0, 4, true, err));
@@ -302,6 +419,7 @@ int main() {
     test_worker_environment();
     test_same_output();
     test_failures();
+    test_read_ahead();
     std::printf("stage chain: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

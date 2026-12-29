@@ -6,8 +6,11 @@ struct NcxFrontWorker final : ms::FrontBackend {
     NcxMixed& mx;
     ms::FrontSessionBook<NcxCkpt, int> book;  // the tokens this stage's state stands for, and its parts of the host's checkpoints
     int win_pos = 0;                          // where the open window started
+    std::mutex book_mu;                       // while a prompt is read ahead, its thread and the link's both use the book
+    std::vector<int64_t> ahead_saves;         // where the last plan keeps checkpoints
+    ms::AheadRunner ahead;                    // (last: its thread ends before the rest goes)
     // the host names the parts to keep with every checkpoint; the spare places only cover parts of a branch it has left
-    NcxFrontWorker(Engine& e_, NcxMixed& m_, int max_ckpts) : e(e_), mx(m_), book((size_t)std::max(1, max_ckpts) + 4, 0) {}
+    NcxFrontWorker(Engine& e_, NcxMixed& m_, int max_ckpts) : e(e_), mx(m_), book((size_t)std::max(1, max_ckpts) + 12, 0) {}  // (a plan is some checkpoints ahead of the host)
 
     bool one_token_windows_commit() const override { return true; }
     bool attach(const ms::LinkIdentity&, ms::SharedRegion&&, std::string& err) override { err = "already attached"; return false; }
@@ -16,7 +19,10 @@ struct NcxFrontWorker final : ms::FrontBackend {
         // NCX_SPLIT_TEST_REFUSE=N (tests): the first worker refuses its N-th step
         static int refuse_in = std::getenv("NCX_SPLIT_TEST_REFUSE") ? std::atoi(std::getenv("NCX_SPLIT_TEST_REFUSE")) : 0;
         if (refuse_in > 0 && mx.first() && --refuse_in == 0) { err = "refused for a test"; return false; }
+        // NCX_SPLIT_TEST_SLOW=MS (tests): a prompt chunk takes that much longer on every worker
+        static const int slow_ms = std::getenv("NCX_SPLIT_TEST_SLOW") ? std::atoi(std::getenv("NCX_SPLIT_TEST_SLOW")) : 0;
         const double t0 = now_s();
+        if (slow_ms > 0 && !NcxMixed::window_of(e, T)) ::usleep((useconds_t)slow_ms * 1000);
         NcxMixed::StepTimes& k = NcxMixed::window_of(e, T) ? mx.t_window : mx.t_chunk;
         bool ok = true;
         try {
@@ -51,10 +57,51 @@ struct NcxFrontWorker final : ms::FrontBackend {
         return book.on_prefill(tok, n, pos0, err) && forward(tok, (int)n, err);
     }
     bool keep_parts(const std::vector<int64_t>& lens, std::string&) override {
-        (void)book.keep_parts(lens.data(), lens.size());
+        std::lock_guard<std::mutex> lk(book_mu);
+        std::vector<int64_t> keep = lens;  // the host has not come to the later checkpoints of the plan yet
+        const int64_t upto = lens.empty() ? 0 : *std::max_element(lens.begin(), lens.end());
+        for (const int64_t n : ahead_saves) if (n > upto) keep.push_back(n);
+        (void)book.keep_parts(keep.data(), keep.size());
         return true;
     }
+    /// The state now, as this stage's part of the host's checkpoint at `n` tokens.
+    void save_part(int64_t key, int64_t n) {
+        static const bool lose = std::getenv("NCX_SPLIT_TEST_LOSE") != nullptr;  // tests: a part that is not kept
+        NcxCkpt c;
+        c.toks.assign(book.history().begin(), book.history().end());
+        ncx_ckpt_save(e, c);
+        std::lock_guard<std::mutex> lk(book_mu);
+        if (!lose || !mx.first()) book.put_part(key, n, std::move(c));
+    }
+    bool ahead_begin(const std::vector<ms::AheadChunk>& chunks, const int32_t* tok, int64_t pos0, std::string& err) override {
+        if (ahead.active()) { err = "a prompt is already read ahead"; return false; }
+        int64_t n = pos0;
+        ahead_saves.clear();
+        for (const auto& c : chunks) { n += c.rows; if (c.save) ahead_saves.push_back(n); }
+        ahead.start(chunks, std::vector<int32_t>(tok, tok + (n - pos0)), pos0, mx.first() ? nullptr : mx.ring(mx.stage - 1), mx.ring(mx.stage), mx.ahead_ctl(),
+                    [this](uint64_t i, const int32_t* t, const ms::AheadChunk& c, int64_t at, std::string& why) {
+                        { std::lock_guard<std::mutex> lk(book_mu); if (!book.on_prefill(t, c.rows, at, why)) return false; }
+                        mx.ahead_i = (int64_t)i;
+                        const bool ok = forward(t, c.rows, why);
+                        mx.ahead_i = -1;
+                        if (ok && c.save) save_part(book.key_at(at + c.rows), at + c.rows);
+                        return ok;
+                    });
+        return true;
+    }
+    bool ahead_end(std::string& err) override { return ahead.end(err); }
     bool session(ms::SessionOp op, int64_t key, int64_t n, std::string& err) override {
+        if (ahead.active()) {
+            if (op == ms::SessionOp::Snapshot) {  // saved in passing, or about to be
+                ahead.reach(n);
+                std::lock_guard<std::mutex> lk(book_mu);
+                if (book.find_part(key, n)) return true;
+                err = "no checkpoint at " + std::to_string(n) + " tokens was kept while the prompt is read ahead";
+                return false;
+            }
+            err = "a prompt is still read ahead";
+            return false;
+        }
         if (op == ms::SessionOp::Reset || op == ms::SessionOp::Restore) e.img_active = false;
         switch (op) {
             case ms::SessionOp::Reset:
@@ -63,12 +110,8 @@ struct NcxFrontWorker final : ms::FrontBackend {
                 book.clear_stores();  // the K/V rows below the old checkpoints are overwritten from now on
                 return true;
             case ms::SessionOp::Snapshot: {
-                static const bool lose = std::getenv("NCX_SPLIT_TEST_LOSE") != nullptr;  // tests: a part that is not kept
                 if (!book.check(key, n, "a checkpoint", err)) return false;
-                NcxCkpt c;
-                c.toks.assign(book.history().begin(), book.history().end());
-                ncx_ckpt_save(e, c);
-                if (!lose || !mx.first()) book.put_part(key, n, std::move(c));
+                save_part(key, n);
                 return true;
             }
             case ms::SessionOp::Restore: {
@@ -139,6 +182,7 @@ static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
     w.book.on_reset();
     const int rc = ms::serve_front_greeted(ms::kWorkerSocketFd, w, theirs, err);
     if (rc != 0) std::fprintf(stderr, "[ncx] stage %d: %s\n", mx.stage, err.c_str());
+    w.ahead.cancel();
     CK(cudaDeviceSynchronize());
     return rc;
 }

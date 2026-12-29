@@ -235,6 +235,76 @@ def test_sessions() -> None:
     check(sum(x[1].startswith("ERR") for x in a) == 1 and s.end() == 0, "a refused step in a session costs one request", str([x[1] for x in a]))
 
 
+def test_ahead() -> None:
+    """M5: prompts read ahead, every stage at a chunk of its own."""
+    long = prompts()[3][:6100]  # 12 chunks, one checkpoint at 4,096 tokens
+    one = Serve("--spec", "0", "--prefix-cache", "0")
+    want = [one.ask(long[:n], 12)[0] for n in (6100, 1537, 1025, 1024, 700)]
+    one.end()
+    for cut in [(3,), (2, 3), (1, 1, 4)]:
+        for on in "1", "0":
+            s = Serve("--spec", "1", *front(*cut), env={"NCX_SPLIT_AHEAD": on, "NCX_SPLIT_TIME": "1"})
+            got = [s.ask(long[:n], 12)[0] for n in (6100, 1537, 1025, 1024, 700)]
+            rc = s.end()
+            check(rc == 0 and got == want and ("read ahead" in s.err) == (on == "1"), f"same answers, workers {cut}, read ahead {on}", s.err[-400:])
+    took = {}
+    for on in "1", "0":
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_AHEAD": on, "NCX_SPLIT_TEST_SLOW": "100"})
+        t = time.monotonic()
+        got = s.ask(long, 12)[0]
+        took[on] = time.monotonic() - t
+        check(s.end() == 0 and got == want[0], f"slow workers, read ahead {on}")
+    check(took["0"] > 2.3 and took["1"] < 0.7 * took["0"], "the workers read at the same time", str(took))
+    for nth in (1, 2, 5, 11):  # the first worker refuses its n-th step
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_REFUSE": str(nth), "NCX_SPLIT_TEST_SLOW": "20"})
+        _, last = s.ask(long, 12)
+        check(last.startswith("ERR mixed split: stage 0: refused for a test"), f"a chunk refused at step {nth} ends the request", last)
+        check(s.ask(long, 12)[0] == want[0] and s.end() == 0, "and the next one is right")
+    for stop_at in (0.05, 0.35, 0.8):
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "100"})
+        timer = threading.Timer(stop_at, lambda: s.p.stdin.write("STOP\n"))
+        timer.start()
+        t = time.monotonic()
+        _, last = s.ask(long, 12)
+        took_s = time.monotonic() - t
+        check(last.split()[5:6] == ["stopped"] and took_s < stop_at + 0.9, f"a stop after {stop_at} s", f"{last} {took_s:.2f} s")
+        check(s.ask(long[:1537], 12)[0] == want[1] and s.ask(long, 12)[0] == want[0] and s.end() == 0, "and the next ones are right")
+    for which, what in ((0, signal.SIGTERM), (1, signal.SIGTERM), (0, signal.SIGSTOP), (1, signal.SIGSTOP)):
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "150", "NCX_FRONT_TIMEOUT_MS": "2500"})
+        pid = sorted(map(int, workers()))[which]
+        threading.Timer(0.5, os.kill, (pid, what)).start()
+        t = time.monotonic()
+        _, last = s.ask(long, 12)
+        took_s = time.monotonic() - t
+        check(last.startswith("ERR mixed split") and took_s < (4 if what == signal.SIGTERM else 9), f"worker {which} gets {what.name} while it reads", f"{last} {took_s:.1f} s")
+        os.kill(pid, signal.SIGCONT) if what == signal.SIGSTOP else None
+        check(s.p.wait(60) != 0 and not workers(), "and all end")
+    book = (prompts()[3] + prompts()[1]) * 8
+    big = book[:30000]  # 59 chunks, checkpoints at 4,096, 8,192 ... 28,672
+
+    def long_talk(s: Serve) -> tuple[list, list]:
+        out, kept = [], []
+        for ids in (big, big + book[5:900], big[:29000] + book[7:300], big[:21000] + book[3:5000], big[:4100] + book[9:3000], big):
+            out.append(s.ask(ids, 12)[0])
+            kept.append(s.resumed)
+        return out, kept
+    for room in ("12", "3"):
+        one = Serve("--spec", "1", "--ctx", "32768", "--max-ckpts", room)
+        want_long, kept = long_talk(one)
+        one.end()
+        for cut in [(3,), (2, 3)]:
+            s = Serve("--spec", "1", "--ctx", "32768", "--max-ckpts", room, *front(*cut))
+            got, k = long_talk(s)
+            check(s.end() == 0 and got == want_long and k == kept and any(kept) and "is lost" not in s.err and "no checkpoint" not in s.err,
+                  f"30,000 tokens, room for {room} checkpoints, workers {cut}", f"{k} instead of {kept} {s.err[-300:]}")
+    s = Serve(*front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "150"})
+    threading.Timer(0.5, s.p.send_signal, (signal.SIGTERM,)).start()
+    s.ask(long, 12)
+    s.p.wait(30)
+    time.sleep(1.5)
+    check(not workers(), "the workers end when the host is gone while they read")
+
+
 def picture(name: str, w: int, h: int, seed: int) -> tuple[Path, list[int]]:
     """A file with noise, and its tokens in the prompt: per row of cells one [IMG] each and an [IMG_BREAK], at the end [IMG_END]."""
     p = W / f"{name}.ppm"

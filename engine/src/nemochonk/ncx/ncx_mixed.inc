@@ -71,6 +71,7 @@ struct NcxMixed {
     cudaEvent_t ev_in = nullptr;         // the copy out of the hand-off that is still under way
     bool in_flight = false, linked = false;
 
+    static int timeout_ms() { return std::getenv("NCX_FRONT_TIMEOUT_MS") ? std::atoi(std::getenv("NCX_FRONT_TIMEOUT_MS")) : 120000; }
     bool host() const { return stage == n_stages - 1; }
     bool first() const { return stage == 0; }
     bool last() const { return host(); }
@@ -80,7 +81,6 @@ struct NcxMixed {
         n_stages = (int)specs.size() + 1;
         stage = n_stages - 1;
         if (n_stages > ms::kMaxStages) { err = "too many workers"; return false; }
-        const int timeout_ms = std::getenv("NCX_FRONT_TIMEOUT_MS") ? std::atoi(std::getenv("NCX_FRONT_TIMEOUT_MS")) : 120000;
         int at = 0;
         for (size_t s = 0; s < specs.size(); ++s) {
             const WorkerSpec& w = specs[s];
@@ -95,7 +95,7 @@ struct NcxMixed {
             // each process sees one card; which of the two variables counts depends on the worker's build
             if (!ms::WorkerProcess::launch(w.exe, a, 60000, p, err, {{"CUDA_VISIBLE_DEVICES", w.gpu}, {"HIP_VISIBLE_DEVICES", w.gpu}})) return false;
             std::fprintf(stderr, "[ncx] mixed split: stage %zu/%d started (PID %ld, card %s, %d layers)\n", s, n_stages, (long)p.pid(), w.gpu.c_str(), w.layers);
-            chain.add(p.socket(), timeout_ms);
+            chain.add(p.socket(), timeout_ms());
             procs.push_back(std::move(p));
         }
         range.begin = at;
@@ -141,6 +141,7 @@ struct NcxMixed {
     bool connect(Engine& e, std::string& err);
     void finish() {
         if (in_flight) { (void)cudaEventSynchronize(ev_in); in_flight = false; }
+        if (linked && !ahead.empty()) ms::ahead_stop(ahead_ctl());
         linked = false;
         chain.shutdown();
         for (auto& p : procs) { std::string err; if (!p.finish(err) && !err.empty()) std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); }
@@ -166,9 +167,36 @@ struct NcxMixed {
                          (double)k->rows / n, w.c_str(), host() ? "host with drafting" : "busy", k->own_ms / n);
         }
         if (time_on && host() && t_window.steps) std::fprintf(stderr, "[split] commits: %.3f ms per window, inside the host's share\n", t_commit_ms / (double)t_window.steps);
+        if (time_on && ahead_chunks)
+            std::fprintf(stderr, "[split] stage %d: %ld prompt chunks read ahead, %.1f rows each: one every %.3f ms, %.3f ms of it waiting for stage %d\n", stage,
+                         ahead_chunks, (double)ahead_rows / ahead_chunks, ahead_ms / ahead_chunks, ahead_wait_ms / ahead_chunks, stage - 1);
+        ahead_chunks = ahead_rows = 0;
+        ahead_ms = ahead_wait_ms = 0;
         t_window = t_chunk = StepTimes();
         t_commit_ms = 0;
     }
+    // ---- a prompt read ahead (prompt_ahead.hpp): the workers read all its chunks by themselves, every stage at another one
+    const bool ahead_wanted = !std::getenv("NCX_SPLIT_AHEAD") || std::atoi(std::getenv("NCX_SPLIT_AHEAD")) != 0;
+    std::vector<ms::AheadChunk> ahead;   // host: the plan under way (empty: none)
+    int64_t ahead_i = -1;                // the chunk that forward() is reading, on every stage; -1: an ordinary step
+    long ahead_chunks = 0, ahead_rows = 0;
+    double ahead_t0 = 0, ahead_ms = 0, ahead_wait_ms = 0;
+    ms::AheadRing* ring(int hop) { return ms::ahead_ring(region->slot(ms::mark_slot(hop))); }
+    ms::AheadControl* ahead_ctl() { return ms::ahead_control(region->slot(ms::mark_slot(0))); }
+    void* ahead_slot(int hop) { return region->slot(ahead_i % 2 ? ms::prompt_slot_b(hop) : ms::prompt_slot(hop)); }
+    /// The host, before the first of `chunks`.  Without it every chunk is a step of its own, stage after stage.
+    void ahead_begin(const Engine& e, const int* ids, const std::vector<ms::AheadChunk>& chunks);
+    /// The host, after the last chunk, or at a stop.
+    void ahead_finish(bool stop) {
+        if (ahead.empty()) return;
+        ahead_ms += 1e3 * (now_s() - ahead_t0);
+        ahead.clear();
+        ahead_i = -1;
+        if (stop) ms::ahead_stop(ahead_ctl());
+        std::string err;
+        if (!chain.ahead_end(err)) fail(err);
+    }
+
     std::string layer_words() const {
         std::string w;
         for (const auto& r : ranges) w += (w.empty() ? "" : ",") + std::to_string(r.begin) + ":" + std::to_string(r.end);
@@ -203,6 +231,7 @@ struct NcxMixed {
     /// Every worker goes back to the checkpoint of `toks`; the host restores its own part only after that.  False: a worker does
     /// not have it, and nothing may go on before a reset.
     bool restore(const std::vector<int>& toks) {
+        ahead_finish(true);
         if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
         std::string err;
         const int64_t n = (int64_t)toks.size();
@@ -243,6 +272,12 @@ struct NcxMixed {
         if (!linked) return;
         if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
         std::string err;
+        if (!ahead.empty()) {  // after a failure: only a broken link matters now
+            ahead.clear();
+            ahead_i = -1;
+            ms::ahead_stop(ahead_ctl());
+            if (!chain.ahead_end(err) && chain.broken()) fail(err);
+        }
         if (!host()) print_times();
         if (host() && !chain.session(ms::SessionOp::Reset, 0, 0, err)) fail(err);
         if (!first()) reader.resync(mark(stage - 1));
@@ -285,8 +320,59 @@ bool NcxMixed::connect(Engine& e, std::string& err) {
     return true;
 }
 
+void NcxMixed::ahead_begin(const Engine& e, const int* ids, const std::vector<ms::AheadChunk>& chunks) {
+    if (!linked || !ahead_wanted || chunks.size() < 2) return;
+    for (const auto& c : chunks) if (c.rows > e.Tmax) return;
+    if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+    close_step();
+    for (int h = 0; h < stage; ++h) *ring(h) = ms::AheadRing{};  // no worker looks at them between two plans
+    *ahead_ctl() = ms::AheadControl{};
+    ahead = chunks;
+    ahead_i = 0;
+    ahead_t0 = now_s();
+    std::string err;
+    if (!chain.ahead_begin(chunks, ids, e.pos, err)) fail(err);  // (the reset that follows ends what has begun)
+}
+
 void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
     if (!linked) fail("a step before the stages are linked");
+    if (host() && !ahead.empty() && ahead_i == (int64_t)ahead.size()) ahead_finish(false);
+    if (ahead_i >= 0) {
+        ms::AheadRing* r = ring(stage - 1);
+        const uint64_t i = (uint64_t)ahead_i;
+        if (host()) {
+            const double t0 = now_s(), until = t0 + timeout_ms() * 1e-3;
+            double look = t0 + 0.01;
+            const char* why = nullptr;
+            const bool there = ms::ahead_wait([&] { return ms::ahead_ready(r, i); }, [&] {
+                if (ms::ahead_stopped(ahead_ctl())) return true;
+                const double t = now_s();
+                if (t < look) return false;
+                look = t + 0.01;
+                if (chain.hung_up()) why = "a worker has ended while it read the prompt";
+                else if (t > until) why = "timed out waiting for the rows of a prompt chunk";
+                return why != nullptr;
+            });
+            ahead_wait_ms += 1e3 * (now_s() - t0);
+            if (!there) {
+                ahead.clear();
+                ahead_i = -1;
+                ms::ahead_stop(ahead_ctl());
+                std::string err;
+                if (chain.ahead_end(err) || err.empty()) err = why ? why : "the workers stopped reading";
+                fail(err);
+            }
+            ++ahead_chunks;
+            ahead_rows += T;
+        }
+        if (!ms::ahead_is(r, i, e.pos, T)) fail("prompt chunk " + std::to_string(i) + " is not the one expected");
+        CK(cudaMemcpyAsync(e.d_streams, ahead_slot(stage - 1), (size_t)T * kRowBytes, cudaMemcpyHostToDevice, e.st));
+        CK(cudaEventRecord(ev_in, e.st));
+        CK(cudaEventSynchronize(ev_in));  // the buffer is free early: the stage before may go on while this one computes
+        ms::ahead_taken(r, i);
+        if (host()) ++ahead_i;
+        return;
+    }
     const bool window = window_of(e, T);
     if (window ? T > kWindowRows : T > e.Tmax) fail("a step of " + std::to_string(T) + " rows does not fit the hand-off");
     std::string err;
@@ -309,6 +395,12 @@ void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
 }
 
 void NcxMixed::give_rows(Engine& e, int T) {
+    if (ahead_i >= 0) {
+        CK(cudaMemcpyAsync(ahead_slot(stage), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
+        CK(cudaStreamSynchronize(e.st));
+        ms::ahead_publish(ring(stage), (uint64_t)ahead_i, e.pos, T);
+        return;
+    }
     const bool window = window_of(e, T);
     CK(cudaMemcpyAsync(region->slot(window ? ms::window_slot(stage) : ms::prompt_slot(stage)), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
     CK(cudaStreamSynchronize(e.st));

@@ -52,7 +52,7 @@ constexpr int kSlotsPerHop = 4;
 constexpr size_t window_slot(int hop) { return (size_t) (hop * kSlotsPerHop); }
 constexpr size_t mark_slot(int hop) { return (size_t) (hop * kSlotsPerHop + 1); }
 constexpr size_t prompt_slot(int hop) { return (size_t) (hop * kSlotsPerHop + 2); }
-constexpr size_t prompt_slot_b(int hop) { return (size_t) (hop * kSlotsPerHop + 3); }   // read-ahead (M5): one page until then
+constexpr size_t prompt_slot_b(int hop) { return (size_t) (hop * kSlotsPerHop + 3); }   // chunks read ahead (prompt_ahead.hpp)
 
 inline std::vector<size_t> chain_slots(int n_stages, int max_rows, int chunk_rows, size_t row_bytes) {
     std::vector<size_t> v;
@@ -60,7 +60,7 @@ inline std::vector<size_t> chain_slots(int n_stages, int max_rows, int chunk_row
         v.push_back((size_t) max_rows * row_bytes);
         v.push_back(SharedRegion::kPage);
         v.push_back((size_t) chunk_rows * row_bytes);
-        v.push_back(SharedRegion::kPage);
+        v.push_back((size_t) chunk_rows * row_bytes);
     }
     return v;
 }
@@ -124,6 +124,25 @@ public:
     /// Save a checkpoint on every worker; `keep`: the token counts of all checkpoints the host holds, this one among them.
     bool snapshot(int64_t key, int64_t n, const std::vector<int64_t>& keep, std::string& err) {
         return each([&](RemoteFrontStage& f, std::string& e) { return f.snapshot(key, n, keep.data(), keep.size(), e); }, err);
+    }
+    /// A whole prompt to every worker; the caller has cleared the rings before.
+    bool ahead_begin(const std::vector<AheadChunk>& chunks, const int32_t* tok, int64_t pos0, std::string& err) {
+        return each([&](RemoteFrontStage& f, std::string& e) { return f.ahead_begin(chunks, tok, pos0, e); }, err);
+    }
+    /// Wait for every worker, also after one of them has failed; `err` is the first reason.
+    bool ahead_end(std::string& err) {
+        bool ok = true;
+        for (size_t s = 0; s < w_.size(); ++s) {
+            std::string e;
+            if (w_[s]->ahead_end(e)) continue;
+            if (ok) err = "stage " + std::to_string(s) + ": " + e;
+            ok = false;
+        }
+        return ok;
+    }
+    bool hung_up() const {
+        for (const auto& f : w_) if (f->hung_up()) return true;
+        return false;
     }
     bool broken() const {
         for (const auto& f : w_) if (f->broken()) return true;

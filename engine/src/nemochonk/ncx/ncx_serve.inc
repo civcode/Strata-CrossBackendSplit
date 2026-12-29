@@ -964,6 +964,18 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             c.used = ++clock;
             cks.push_back(std::move(c));
         };
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx && !(allow_super_serve && e.pp_on && e.pp_lm_on)) {  // all stages read at once: the workers get the whole prompt, cut as below
+            std::vector<ms::AheadChunk> plan;
+            for (int at = o; at < n;) {
+                const int T = ncx::next_serve_prefill_chunk(at, n, pre_tail, ppc, tmax, e.pp_on, e.Tcap, e.Tmax);
+                if (T < 2) break;  // a single token is a window
+                at += T;
+                plan.push_back({T, prefix_cache && at < n && (at % 4096 == 0 || at == pre_tail) ? 1 : 0});
+            }
+            e.mx->ahead_begin(e, ids.data() + o, plan);
+        }
+#endif
         while (o < n) {
             // P15: Redesigned server super-batches (>= 2 chunks in a round): exact same cuts (4096 borders + pre_tail),
             // per-border GDP checkpoint capture inside layer loop, drafter catch-up from d_lm_streams, and mid-round STOP rollback!
@@ -1110,6 +1122,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             }
             if (stop_req()) { stopped = true; break; }
         }
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx) e.mx->ahead_finish(stopped);
+#endif
         const double pp_ms = (now_s() - t0) * 1000.0;
         if (stopped) {
             if (e.pp_on) e.pp_end();

@@ -9,6 +9,8 @@
 //
 // This header has no GPU, engine or transport dependency.
 
+#include "strata/mixed_split/prompt_ahead.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -176,6 +178,21 @@ public:
     virtual bool prefill_wait(int buf, std::string& err) {
         (void) buf;
         err = "this front stage cannot read a prompt chunk ahead";
+        return false;
+    }
+
+    /// All chunks of a prompt from `pos0` on, `tokens` one after the other (prompt_ahead.hpp).  Returns once they are
+    /// taken; the stage reads them by itself.  Until `ahead_end` only a Snapshot at the end of a chunk with `save` may
+    /// come between: the stage keeps those parts by itself, and the call says which ones the host still holds.
+    virtual bool ahead_begin(const std::vector<AheadChunk>& chunks, const int32_t* tokens, int64_t pos0, std::string& err) {
+        (void) chunks; (void) tokens; (void) pos0;
+        err = "this front stage cannot read prompt chunks ahead";
+        return false;
+    }
+    /// Returns when the stage has finished its last chunk, or the one it had begun when AheadControl::stop was set.
+    /// False: it failed, with its reason.  After a stop or a failure the state is void until a Reset or Restore.
+    virtual bool ahead_end(std::string& err) {
+        err = "this front stage cannot read prompt chunks ahead";
         return false;
     }
 
