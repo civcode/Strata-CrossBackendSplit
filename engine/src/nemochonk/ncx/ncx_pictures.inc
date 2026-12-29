@@ -72,6 +72,8 @@ struct Helper {
     int drain_ms = limit ? 500 : 10000;
     strata::mixed_split::WorkerProcess proc;
     bool stuck = false;
+    std::function<bool()> stop;  // the request was stopped (the server ends, or the client has gone)
+    bool stopped = false;        // ... and so this picture was given up
 
     bool on() const { return !exe.empty(); }
     bool on_cpu() const { return card == "cpu"; }
@@ -117,6 +119,14 @@ struct Helper {
             std::vector<char> data;
             const double end = until();
             Io r = put(proc.socket(), f, chw, (uint64_t)3 * h * w * sizeof(float), end);
+            // a page takes about 40 s on the processor: a stop does not wait for it (a card's work is never cut off)
+            while (r == Io::Ok && on_cpu() && wait_for(proc.socket(), POLLIN, std::min(end, now_s() + 0.1)) == Io::Timeout && now_s() < end)
+                if (stop && stop()) {
+                    stopped = true;
+                    err = "stopped";
+                    drop(true);
+                    return false;
+                }
             if (r == Io::Ok) r = get(proc.socket(), f, data, end);
             if (r == Io::Ok && !f.failed) {
                 gh = f.a; gw = f.b;
@@ -140,9 +150,14 @@ struct Helper {
         const double t0 = now_s();
         std::string where = local.on_gpu() ? "this stage's card" : "the processor";
         bool ok = false;
+        stopped = false;
         if (on()) {
             where = place();
             ok = ask(chw, h, w, out, gh, gw, err);
+            if (stopped) {
+                std::fprintf(stderr, "[ncx] picture %dx%d: stopped after %.2f s on %s\n", w, h, now_s() - t0, where.c_str());
+                return false;
+            }
             if (!ok) {
                 std::fprintf(stderr, "[ncx] pictures: %s: %s; %s encodes this one\n", place().c_str(), err.c_str(), on_cpu() ? "the engine itself" : "the processor");
                 where = "the processor";
@@ -179,6 +194,13 @@ static int worker(const std::string& pack, bool gpu, double idle_s) {
             err = b;
         }
     }
+    if (!gpu)  // nothing on a card can be cut off here, so it ends with its engine at once, not after the picture
+        std::thread([fd]() {
+            for (;;) {
+                pollfd p{fd, POLLRDHUP, 0};
+                if (::poll(&p, 1, -1) > 0 && (p.revents & (POLLRDHUP | POLLHUP | POLLERR | POLLNVAL))) ::_exit(0);
+            }
+        }).detach();
     if (err.empty()) (void)enc.load(pack, gpu, err);
     f.failed = !err.empty();
     f.seconds = now_s() - t0;

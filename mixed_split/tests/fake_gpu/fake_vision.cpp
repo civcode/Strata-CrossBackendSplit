@@ -24,6 +24,7 @@ bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& ou
     const char* f = std::getenv("NCX_FAKE_VISION");
     if (!impl) { err = "not loaded"; return false; }
     if (impl->helper && f && !std::strcmp(f, "die-cpu") && ++impl->done == 2) std::_Exit(8);
+    if (impl->helper && f && !std::strcmp(f, "slow-cpu") && ++impl->done == 2) std::this_thread::sleep_for(std::chrono::seconds(12));
     if (impl->gpu && f && ++impl->done == 2) {  // the second picture of a helper fails
         if (!std::strcmp(f, "error")) { err = "no picture, for a test"; return false; }
         if (!std::strcmp(f, "die")) std::_Exit(8);

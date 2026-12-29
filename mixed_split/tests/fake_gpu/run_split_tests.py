@@ -9,6 +9,7 @@ import random
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -334,6 +335,36 @@ def test_pictures() -> None:
     with_helper("on the processor it asks for no card memory", *on_cpu, env={"NCX_PICTURE_GIB": "1000"}, says="on the processor")
     with_helper("a helper on the processor that dies: a new one", *on_cpu, env={"NCX_FAKE_VISION": "die-cpu"}, starts=range(2, 99), says="the helper had ended")
     with_helper("one that cannot load: the engine itself", *on_cpu, env={"NCX_FAKE_VISION": "exit-cpu"}, starts=range(0, 1), says="the engine itself encodes this one")
+
+    def gone(seconds: float) -> bool:
+        until = time.monotonic() + seconds
+        while helpers() and time.monotonic() < until:
+            time.sleep(0.05)
+        return not helpers()
+    for how in ("STOP", "QUIT", "SIGTERM"):  # the second picture takes 12 s
+        s = Serve("--spec", "0", *helper, *on_cpu, *front(3), env={"NCX_FAKE_VISION": "slow-cpu"})
+        s.ask(text[:200] + cat[1], 5, f"image={cat[0]}")
+
+        def act() -> None:
+            if how == "SIGTERM":
+                s.p.terminate()
+            else:
+                s.p.stdin.write("STOP\n" if how == "STOP" else "STOP\nQUIT\n")
+        timer = threading.Timer(1.0, act)
+        timer.start()
+        t = time.monotonic()
+        _, last = s.ask(text[:200] + dog[1], 5, f"image={dog[0]}")
+        took = time.monotonic() - t
+        if how == "STOP":
+            check(last.split()[5:6] == ["stopped"] and took < 4, "a stopped picture on the processor is given up", f"{last} {took:.1f} s")
+            again, last = s.ask(text[:200] + dog[1], 5, f"image={dog[0]}")
+            check(last.startswith("DONE") and len(again) == 5, "and the next one is encoded by a new helper", last)
+            check(s.end() == 0 and gone(1), "and all end")
+        else:
+            rc = s.p.wait(10)
+            check(took < 4 and time.monotonic() - t < 6 and gone(1) and (rc == 0) == (how == "QUIT"), f"{how} while a picture is encoded on the processor: engine and helper end at once",
+                  f"exit {rc}, {took:.1f} s, helpers {helpers()}")
+            s.end()
     s = Serve("--spec", "0", *split_enc, "--vision-exe", "/nowhere/ncx", "--vision-gpu", "1", *front(3))
     got, _ = talk_pictures(s)
     check(s.end() == 0 and got == want and "cannot start" in s.err, "a program that is not there: the processor")

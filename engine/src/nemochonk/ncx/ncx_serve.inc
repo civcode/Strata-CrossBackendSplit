@@ -652,6 +652,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         try {
 #endif
         auto stop_req = [&]() { return q.stop_for.load() >= gen_no; };
+#if defined(STRATA_MIXED_SPLIT)
+        g_pictures.stop = [qp, gen_no]() { return qp->stop_for.load() >= gen_no; };
+#endif
         std::istringstream iss(line.substr(4));
         int max_new = 128;
         std::string mn;
@@ -793,6 +796,11 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 try {
 #if defined(STRATA_MIXED_SPLIT)
                     if (!ncx_load_image_rgb(image_paths[k], 0, 0, chw, &ih, &iw) || !g_pictures.encode(*vis, chw.data(), ih, iw, emb, gh, gw, verr)) {
+                        if (g_pictures.stopped) {
+                            std::printf("DONE 0 %zu 0.0 0.0 stopped 0 0 0 0 0\n", ids.size());
+                            bad = true;
+                            break;
+                        }
 #else
                     if (!ncx_load_image_rgb(image_paths[k], 0, 0, chw, &ih, &iw) || !vis->encode(chw.data(), ih, iw, emb, gh, gw, verr)) {
 #endif
