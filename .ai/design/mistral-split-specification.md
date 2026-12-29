@@ -154,13 +154,13 @@ A wrong number is a protocol error, never a reason to wait. Waiting for the read
 
 FrontLink stays as it is: one local stream socket per worker, one request at a time, one reply per request. Rows never travel on it.
 
-### Identity (protocol 11)
+### Identity (protocol 12)
 
 Host and worker must agree on every field before the first window. Any difference refuses the start.
 
 | Field | Status | Meaning |
 | --- | --- | --- |
-| `protocol` | 11 | Both builds speak the same version |
+| `protocol` | 12 | Both builds speak the same version |
 | `model_fingerprint` | changed | `ncx` has no `index.txt`: use the file size and a hash of the file header |
 | `n_layers` | kept | Layer list length of the whole model |
 | `layer_begin`, `layer_end` | new, replace `front_end` | The worker’s range |
@@ -244,7 +244,10 @@ With all experts in VRAM, `ncx` reads prompts through the ordinary `forward`. Th
 In version 1 the cards take turns. Two extensions let them overlap, both taken from the Qwen split:
 
 - **Prompt read-ahead (M5, written):** the host sends the whole prompt to every worker (`AheadBegin`). Each worker reads its chunks on a thread of its own; chunk *c* lies in buffer *c* mod 2 of a hop. A writer waits until the reader has taken chunk *c* - 2, a reader until chunk *c* is written, both before a chunk starts. So three stages work on three chunks. Checkpoints are part of the plan and saved in passing; the host's own `Snapshot` then only says which ones it still holds. `AheadEnd` waits for the last chunk, or after a stop for the one that has begun.
-- **Pipelined windows (M7):** stage 0 starts the next window on the guess that all drafts are accepted. This commits early, so each worker must first copy its recurrent state on the card, 0.85 MiB per GDP layer. A wrong guess restores the copy. On Qwen with three cards, pipelining raised decode from 113 to 138 tok/s.
+- **Windows started ahead (M7, written):** while the server writes, the host sends no messages. It puts commands (`Run`, `Ahead`, `Commit`, `Undo`, `End`) into a ring in shared memory, and every worker carries them out in order on a thread of its own. `Ahead` starts window *w*+1 on the guess that all drafts of *w* and the token after them are right. At most two windows are undecided.
+  - **Way back:** before `Ahead` a worker copies its recurrent state and the inputs of window *w* on the card (about 1.1 MiB per recurrent layer), then keeps *w* whole. `Undo` n puts the copy back and keeps n rows of *w*. A worker that has not begun the wrong window skips it. The host needs no way back: it only runs windows whose guess was right.
+  - **Drafts:** while the workers compute, the host's card is free. It goes on drafting behind window *w*: from copied text, else with the drafter's chain of at most 7 steps. A guess must be at least 30% likely (`NCX_WRITE_AHEAD_MIN`).
+  - **Same tokens:** every row that counts goes through the same kernels as without it. Off unless `NCX_SPLIT_WRITE_AHEAD=1`.
 
 ## 8. State and sessions
 

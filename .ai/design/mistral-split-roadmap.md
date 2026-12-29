@@ -27,7 +27,7 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Done (m0005) |
 | M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
-| M7 Pipelining | Faster writing | all | Not started |
+| M7 Pipelining | Faster writing | all | Written, handoff m0016 |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 

@@ -127,6 +127,19 @@ class Nano(unittest.TestCase):
         self.assertIn("up to 8 GiB of RAM for other chats", cache()[1])
         self.assertEqual((cache("--chats", "2.5")[0], cache("--chats", "0")[0]), ("2560", "0"))
 
+    def test_write_ahead(self):
+        def env(*args):
+            r = self.nano("triple-256k", "--dry-run", *args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_WRITE_AHEAD"), r.stdout
+        self.assertIn("leave out --write-ahead", self.nano("triple-256k", "--dry-run", "--write-ahead", "on").stderr)
+        for path, backend in (("build-ncx-cuda-chats/ncx", "cuda"), ("build-ncx-hip-chats/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "write_ahead": true')).chmod(0o755)
+        self.assertIsNone(env()[0])
+        self.assertNotIn("written ahead", env()[1])
+        self.assertEqual(env("--write-ahead", "on")[0], "1")
+        self.assertIn("answers written ahead", env("--write-ahead", "on")[1])
+
     def test_own_layers(self):
         def front(*args):
             r = self.nano(*args, "--dry-run")

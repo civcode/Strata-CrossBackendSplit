@@ -140,6 +140,18 @@ public:
         }
         return ok;
     }
+    bool pipe_begin(int64_t pos0, std::string& err) { return each([&](RemoteFrontStage& f, std::string& e) { return f.pipe_begin(pos0, e); }, err); }
+    /// Wait for every worker, also after one of them has failed; `err` is the first reason that is not a missing begin.
+    bool pipe_end(std::string& err) {
+        bool ok = true;
+        for (size_t s = 0; s < w_.size(); ++s) {
+            std::string e;
+            if (w_[s]->pipe_end(e)) continue;
+            if (ok) err = "stage " + std::to_string(s) + ": " + e;
+            ok = false;
+        }
+        return ok;
+    }
     /// Conversations in RAM.  `bytes`, `attention` and `recurrent` are the sums over all workers.
     bool chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) {
         bytes = 0;

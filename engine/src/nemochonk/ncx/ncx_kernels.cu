@@ -1643,6 +1643,15 @@ void launch_gdp_verify_ro(const GdpCommitDesc& desc, const __nv_bfloat16* o_norm
 void launch_gdp_commit(const GdpCommitDesc* d_descs, int n_layers, int n_commit, int H, float decay_lower_bound, cudaStream_t st) {
     gdppp::launch_gdp_commit_impl(d_descs, n_layers, n_commit, H, decay_lower_bound, st);
 }
+#if defined(STRATA_MIXED_SPLIT)
+__global__ void block_copy_kernel(const BlockCopy* d) {
+    const BlockCopy c = d[blockIdx.x];
+    for (uint32_t i = threadIdx.x; i < c.words; i += blockDim.x) c.dst[i] = c.src[i];
+}
+void launch_block_copy(const BlockCopy* d_descs, int n, cudaStream_t st) {
+    if (n > 0) block_copy_kernel<<<n, 256, 0, st>>>(d_descs);
+}
+#endif
 
 // ------------------------------------------------------------------------------------------------
 // Fused wide-residual step: write (update [+ extra_update]) into 3 wide streams + 0, 1, or 2

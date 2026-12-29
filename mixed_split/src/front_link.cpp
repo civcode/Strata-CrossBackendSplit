@@ -483,6 +483,15 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             ok = backend.ahead_end(e);
             break;
         }
+        case Op::PipeBegin:
+            if (f.a < 0 || f.a > id.max_context) { e = "bad position"; break; }
+            if (window != 0) { e = "a window is still waiting for its commit"; break; }
+            pl_t[0] = pl_t[1] = 0;
+            ok = backend.pipe_begin(f.a, e);
+            break;
+        case Op::PipeEnd:
+            ok = backend.pipe_end(e);
+            break;
         case Op::ChatPark:
         case Op::ChatResume:
         case Op::ChatKeep: {
@@ -1001,6 +1010,21 @@ bool RemoteFrontStage::chat_keep(const std::vector<int64_t>& ids, int64_t& atten
     attention = out[0];
     recurrent = out[1];
     return true;
+}
+
+bool RemoteFrontStage::pipe_begin(int64_t pos0, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    Frame f;
+    f.op = Op::PipeBegin;
+    f.a = pos0;
+    return call(f, -1, err);
+}
+
+bool RemoteFrontStage::pipe_end(std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    Frame f;
+    f.op = Op::PipeEnd;
+    return call(f, -1, err);
 }
 
 bool RemoteFrontStage::hung_up() const {

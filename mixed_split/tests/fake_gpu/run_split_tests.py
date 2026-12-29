@@ -304,6 +304,75 @@ def test_ahead() -> None:
     check(not workers(), "the workers end when the host is gone while they read")
 
 
+def test_write_ahead() -> None:
+    """M7: windows started ahead, with drafts from the text and from a toy drafter that checks its own cells."""
+    on = {"NCX_SPLIT_WRITE_AHEAD": "1", "NCX_SPLIT_TIME": "1"}
+
+    def counts(s: Serve) -> tuple[int, int, int]:  # windows, started ahead, right
+        n = [0, 0, 0]
+        for ln in s.err.splitlines():
+            if " started ahead, " in ln:
+                n = [n[0] + int(ln.split(": ")[1].split()[0]), n[1] + int(ln.split("; ")[1].split()[0]), n[2] + int(ln.split("ahead, ")[1].split()[0])]
+        return n[0], n[1], n[2]
+    text = prompts()[3][:900]
+    one = Serve("--spec", "0")
+    want = one.ask(text, 300)[0]
+    hot = one.ask(text, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
+    after = one.ask(text + want + text[:50], 30)[0]
+    one.end()
+    guess = "predict=" + ",".join(str(t if i % 17 else 1500) for i, t in enumerate(want))
+    for cut in [(3,), (6,), (2, 3), (1, 1, 4)]:
+        s = Serve("--spec", "1", *front(*cut), env=on)
+        got = [s.ask(text, 300, guess)[0], s.ask(text + want + text[:50], 30)[0]]
+        check(s.end() == 0 and got == [want, after], f"copied drafts, workers {cut}", s.err[-300:])
+        n = counts(s)
+        check(n[1] > 40 and n[2] > 0.25 * n[1], "many guesses are right", str(n))
+    toy = ("--dmtp5", "toy", "--spec", "1")
+    for name, words, right in (("truth", want, want), ("hot", hot, hot)):
+        (W / f"{name}.txt").write_text(" ".join(map(str, text + right)))
+    for cut in [(3,), (2, 3), (1, 1, 4)]:
+        for more in ({}, {"NCX_SPLIT_TEST_GUESS": "3"}, {"NCX_SPLIT_TEST_GUESS": "1"}, {"NCX_WRITE_AHEAD_MIN": "0"}, {"NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}, {"NCX_MTP_DEPTH": "1"}):
+            s = Serve(*toy, *front(*cut), env={**on, **more, "FAKE_TRUTH": str(W / "truth.txt")})
+            got = [s.ask(text, 300)[0] for _ in range(2)] + [s.ask(text, 7)[0], s.ask(text, 1)[0], s.ask(text, 2)[0]]
+            after_ = s.ask(text + want + text[:50], 30)[0] if not more else after
+            rc = s.end()
+            n = counts(s)
+            check(rc == 0 and got == [want, want, want[:7], want[:1], want[:2]] and after_ == after, f"toy drafter, workers {cut}, {more or 'as it is'}", s.err[-300:])
+            wrong = [ln for ln in s.err.splitlines() if "[toy drafter]" in ln]
+            check(not wrong, "and every cell of the drafter is right", "\n".join(wrong[:4]))
+            check(n[1] > 20 and (n[2] == 0 if more.get("NCX_SPLIT_TEST_GUESS") == "1" else 0 < n[2] < n[1]), "guesses are counted", str(n))
+        s = Serve(*toy, *front(*cut), env={**on, "FAKE_TRUTH": str(W / "hot.txt")})
+        got = s.ask(text, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
+        check(s.end() == 0 and got == hot and "[toy drafter]" not in s.err, f"sampled, workers {cut}", s.err[-300:])
+    took = {}
+    for ahead in "1", "0":
+        s = Serve("--spec", "1", *front(2, 3), env={"NCX_SPLIT_WRITE_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "15", "NCX_SPLIT_TIME": "1"})
+        t = time.monotonic()
+        got = s.ask(text, 300, "predict=" + ",".join(map(str, want)))[0]
+        took[ahead] = time.monotonic() - t
+        check(s.end() == 0 and got == want, f"slow workers, write ahead {ahead}")
+    check(took["1"] < 0.75 * took["0"], "the stages work at the same time", str(took))
+    for stage in "0", "1":
+        s = Serve("--spec", "1", *front(2, 3), env={**on, "NCX_SPLIT_TEST_NO_COPY": stage})
+        got = [s.ask(text, 300, guess)[0] for _ in range(2)]
+        check(s.end() == 0 and got == [want, want] and s.err.count("windows are not started ahead: ") == 1 and counts(s)[1] == 0, f"no room for the copy on stage {stage}: as before", s.err[-300:])
+    for nth in (3, 11, 30):
+        s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt"), "NCX_SPLIT_TEST_REFUSE": str(nth)})
+        _, last = s.ask(text, 300)
+        check(last.startswith("ERR mixed split: stage 0: refused for a test") and s.ask(text, 300)[0] == want and s.end() == 0, f"a window refused at step {nth} costs one request", last)
+    for which, what in ((0, signal.SIGTERM), (1, signal.SIGTERM), (0, signal.SIGSTOP), (1, signal.SIGSTOP)):
+        s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt"), "NCX_FRONT_TIMEOUT_MS": "2000", "NCX_SPLIT_TEST_SLOW_WINDOW": "10"})
+        pid = sorted(map(int, workers()))[which]
+        t = time.monotonic()
+        _, last = s.ask(text, 300, act=lambda: os.kill(pid, what))
+        check(last.startswith("ERR mixed split") and time.monotonic() - t < 9, f"worker {which} gets {what.name} while it writes", last)
+        os.kill(pid, signal.SIGCONT) if what == signal.SIGSTOP else None
+        check(s.p.wait(60) != 0 and not workers(), "and all end")
+    s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt")})
+    out, last = s.ask(text, 300, stop_after=40)
+    check(out == want[:len(out)] and " stopped " in last and s.ask(text + want[:20] + text[:50], 30)[0] is not None and s.ask(text, 300)[0] == want and s.end() == 0, "a stop while windows are under way", last)
+
+
 def test_chats() -> None:
     """M6: whole conversations kept in RAM, every stage its part."""
     corpus = prompts()[3]

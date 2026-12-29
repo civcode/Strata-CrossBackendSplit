@@ -1,7 +1,7 @@
 // ncx_mixed_worker.inc - `ncx front-stage`: a worker of the mixed split, serving the front link on descriptor 3 instead of stdin.
 // Included by ncx_main.cu after ncx_serve.inc, inside the anonymous namespace.
 
-struct NcxFrontWorker final : ms::FrontBackend {
+struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
     Engine& e;
     NcxMixed& mx;
     ms::FrontSessionBook<NcxCkpt, int> book;  // the tokens this stage's state stands for, and its parts of the host's checkpoints
@@ -9,7 +9,12 @@ struct NcxFrontWorker final : ms::FrontBackend {
     std::mutex book_mu;                       // while a prompt is read ahead, its thread and the link's both use the book
     std::vector<int64_t> ahead_saves;         // where the last plan keeps checkpoints
     std::map<int64_t, NcxParkedConv> chats;   // this stage's parts of the conversations the host keeps
-    ms::AheadRunner ahead;                    // (last: its thread ends before the rest goes)
+    // windows started ahead: the last window, the one it was started upon, and a copy of the recurrent state from before both
+    struct Win { int pos0 = 0, rows = 0, parity = 0; bool open = false; } cur, before;
+    ncx::BlockCopy *d_keep = nullptr, *d_back = nullptr;
+    int n_copy = 0;
+    ms::PipeRunner pipe;
+    ms::AheadRunner ahead;                    // (last: the threads end before the rest goes)
     // the host names the parts to keep with every checkpoint; the spare places only cover parts of a branch it has left
     NcxFrontWorker(Engine& e_, NcxMixed& m_, int max_ckpts) : e(e_), mx(m_), book((size_t)std::max(1, max_ckpts) + 12, 0) {}  // (a plan is some checkpoints ahead of the host)
 
@@ -22,8 +27,9 @@ struct NcxFrontWorker final : ms::FrontBackend {
         if (refuse_in > 0 && mx.first() && --refuse_in == 0) { err = "refused for a test"; return false; }
         // NCX_SPLIT_TEST_SLOW=MS (tests): a prompt chunk takes that much longer on every worker
         static const int slow_ms = std::getenv("NCX_SPLIT_TEST_SLOW") ? std::atoi(std::getenv("NCX_SPLIT_TEST_SLOW")) : 0;
+        static const int slow_win_ms = std::getenv("NCX_SPLIT_TEST_SLOW_WINDOW") ? std::atoi(std::getenv("NCX_SPLIT_TEST_SLOW_WINDOW")) : 0;  // the same for a window
         const double t0 = now_s();
-        if (slow_ms > 0 && !NcxMixed::window_of(e, T)) ::usleep((useconds_t)slow_ms * 1000);
+        if (const int ms = NcxMixed::window_of(e, T) ? slow_win_ms : slow_ms; ms > 0) ::usleep((useconds_t)ms * 1000);
         NcxMixed::StepTimes& k = NcxMixed::window_of(e, T) ? mx.t_window : mx.t_chunk;
         bool ok = true;
         try {
@@ -91,6 +97,93 @@ struct NcxFrontWorker final : ms::FrontBackend {
         return true;
     }
     bool ahead_end(std::string& err) override { return ahead.end(err); }
+    /// Room for one copy of what `launch_gdp_commit` changes and reads.
+    bool pipe_room(std::string& err) {
+        if (d_keep) return true;
+        if (const char* v = std::getenv("NCX_SPLIT_TEST_NO_COPY"); v && std::atoi(v) == mx.stage) { err = "no room on the card for a copy of the state (test)"; return false; }
+        std::vector<ncx::BlockCopy> there, back;
+        size_t words = 0;
+        auto add = [&](void* live, size_t bytes) {
+            for (size_t at = 0; at < bytes / 4; at += ncx::BLOCK_COPY_WORDS) {
+                const uint32_t n = (uint32_t)std::min<size_t>(ncx::BLOCK_COPY_WORDS, bytes / 4 - at);
+                there.push_back({(uint32_t*)(words * 4), (const uint32_t*)live + at, n, 0});
+                words += n;
+            }
+        };
+        for (auto& l : e.L) {
+            if (l.mixer != 1) continue;
+            add(l.gdp.q_conv, (size_t)DQ * 6);
+            add(l.gdp.k_conv, (size_t)DK * 6);
+            add(l.gdp.v_conv, (size_t)DV * 6);
+            add(l.gdp.ssm, (size_t)GDP_HEADS * GDP_V * GDP_QK * 4);
+            add(l.gdp.ver_fused, (size_t)HIST_SLOTS * GDP_FUSED * 2);
+        }
+        uint32_t* room = nullptr;
+        ncx::BlockCopy* tables = nullptr;
+        const size_t n = there.size();
+        if (n == 0) { d_keep = d_back = (ncx::BlockCopy*)8; return true; }  // no recurrent layer here: nothing to copy
+        if (cudaMalloc((void**)&room, words * 4) != cudaSuccess || cudaMalloc((void**)&tables, 2 * n * sizeof(ncx::BlockCopy)) != cudaSuccess) {
+            (void)cudaGetLastError();
+            if (room) (void)cudaFree(room);
+            err = "no room on the card for a copy of the state (" + std::to_string(words * 4 / 1048576) + " MiB)";
+            return false;
+        }
+        for (auto& c : there) {
+            c.dst = room + (size_t)c.dst / 4;
+            back.push_back({(uint32_t*)c.src, c.dst, c.words, 0});
+        }
+        CK(cudaMemcpy(tables, there.data(), n * sizeof(ncx::BlockCopy), cudaMemcpyHostToDevice));
+        CK(cudaMemcpy(tables + n, back.data(), n * sizeof(ncx::BlockCopy), cudaMemcpyHostToDevice));
+        d_keep = tables;
+        d_back = tables + n;
+        n_copy = (int)n;
+        return true;
+    }
+    bool pipe_begin(int64_t pos0, std::string& err) override {
+        if (ahead.active() || pipe.active()) { err = "a prompt or an answer is still under way"; return false; }
+        if (e.pos != pos0 || (int64_t)book.history().size() != pos0) { err = "windows at " + std::to_string(pos0) + " tokens, but this stage holds " + std::to_string(e.pos); return false; }
+        if (!pipe_room(err)) return false;
+        cur = before = Win{};
+        void* first = mx.region->slot(ms::mark_slot(0));
+        pipe.start(*this, ms::pipe_cmds(first), ms::pipe_control(first), mx.first() ? nullptr : mx.pipe_hop(mx.stage - 1), mx.pipe_hop(mx.stage));
+        return true;
+    }
+    bool pipe_end(std::string& err) override { return pipe.end(err); }
+    bool pipe_run(uint64_t w, const int32_t* tok, int T, int64_t pos0, bool on_guess, std::string& err) override {
+        if (on_guess) {
+            ncx::launch_block_copy(d_keep, n_copy, e.st);
+            if (cur.open && !pipe_commit(cur.rows, err)) return false;
+        } else if (cur.open) {
+            err = "the window before is still open";
+            return false;
+        }
+        const int parity = (int)(w % 2);
+        if (!book.on_pl_run(parity, tok, T, pos0, err)) return false;
+        before = cur;
+        cur = {(int)pos0, T, parity, T > 1};
+        mx.pipe_w = w;
+        e.record_hist = T > 1;
+        const bool ok = forward(tok, T, err);
+        e.record_hist = false;
+        mx.pipe_w = 0;
+        return ok && (T > 1 || book.on_pl_commit(parity, 1, err));
+    }
+    bool pipe_commit(int n, std::string& err) override {
+        if (!cur.open) { err = "no open window"; return cur.rows == 1 && n == 1; }
+        ncx::launch_gdp_commit(e.mtp.d_gdp_commit, e.mtp.n_gdp_commit, n, GDP_HEADS, -1e30f, e.st);
+        e.pos = cur.pos0 + n;
+        cur.open = false;
+        return book.on_pl_commit(cur.parity, n, err);
+    }
+    bool pipe_undo(int n, std::string& err) override {
+        ncx::launch_block_copy(d_back, n_copy, e.st);
+        if (!book.on_pl_undo(cur.parity, err)) return false;
+        cur = before;
+        e.pos = cur.pos0 + n;
+        if (cur.rows < 2) return true;  // a window of one row had changed the state before the copy was made
+        cur.open = true;
+        return book.on_pl_undo(cur.parity, err) && pipe_commit(n, err);
+    }
     bool chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) override {
         if (ahead.active()) { err = "a prompt is still read ahead"; return false; }
         if (!book.check(key, n, "a conversation to keep", err)) return false;
@@ -232,6 +325,7 @@ static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
     const int rc = ms::serve_front_greeted(ms::kWorkerSocketFd, w, theirs, err);
     if (rc != 0) std::fprintf(stderr, "[ncx] stage %d: %s\n", mx.stage, err.c_str());
     w.ahead.cancel();
+    w.pipe.cancel();
     CK(cudaDeviceSynchronize());
     return rc;
 }

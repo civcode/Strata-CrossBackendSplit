@@ -64,7 +64,7 @@ struct Ends {   // one stage's view of its hops
     }
 };
 
-struct ToyWorker : FrontBackend {
+struct ToyWorker : FrontBackend, PipeStage {
     Toy toy;
     int stage;
     SharedRegion region;
@@ -148,6 +148,56 @@ struct ToyWorker : FrontBackend {
     std::mutex mu;
     std::map<int64_t, std::vector<uint32_t>> saved_at;
     bool ahead_end(std::string& err) override { return ahead.end(err); }
+    // windows started ahead: `cur` is the last window, `before` the one it was started upon
+    struct Win { int64_t pos0 = 0; int rows = 0; bool open = false; } cur, before;
+    std::vector<uint32_t> kept_state;
+    std::vector<std::vector<Row>> kept_pending;
+    std::atomic<int> refuse_window{-1};
+    PipeRunner pipe;
+    bool pipe_begin(int64_t pos0, std::string& err) override {
+        if (pos0 != pos) { err = "stands elsewhere"; return false; }
+        cur = before = Win{};
+        void* first = region.slot(mark_slot(0));
+        pipe.start(*this, pipe_cmds(first), pipe_control(first), stage ? pipe_hop(region.slot(mark_slot(ends.in))) : nullptr, pipe_hop(region.slot(mark_slot(ends.out))));
+        return true;
+    }
+    bool pipe_end(std::string& err) override { return pipe.end(err); }
+    bool pipe_run(uint64_t w, const int32_t* tok, int rows, int64_t pos0, bool ahead_of, std::string& err) override {
+        if (refuse_window == (int) w) { err = "refused for the test"; return false; }
+        if (ahead_of) { kept_state = toy.state; kept_pending = toy.pending; }
+        else if (cur.open) { err = "the window before is still open"; return false; }
+        if (cur.open) { toy.commit(cur.rows); pos = cur.pos0 + cur.rows; }
+        if (pos0 != pos) { err = "does not continue"; return false; }
+        before = cur;
+        cur = {pos0, rows, rows > 1};
+        auto slot = [&](int hop) { return region.slot(w % 2 ? prompt_slot(hop) : window_slot(hop)); };
+        std::vector<Row> v((size_t) rows);
+        if (stage) std::memcpy(v.data(), slot(ends.in), v.size() * sizeof(Row));
+        else for (int t = 0; t < rows; ++t) v[(size_t) t] = embed(tok[t]);
+        const int now = ++at_once;
+        for (int m = most; now > m && !most.compare_exchange_weak(m, now);) {}
+        if (sleep_us > 0) std::this_thread::sleep_for(std::chrono::microseconds((int) ((w * 7 + (uint64_t) stage * 5) % 4) * sleep_us));
+        toy.forward(v, rows > 1);
+        --at_once;
+        if (rows == 1) pos += 1;
+        std::memcpy(slot(ends.out), v.data(), v.size() * sizeof(Row));
+        return true;
+    }
+    bool pipe_commit(int n, std::string& err) override {
+        if (!cur.open) { err = "nothing is open"; return n == 1 && cur.rows == 1; }
+        toy.commit(n);
+        pos = cur.pos0 + n;
+        cur.open = false;
+        return true;
+    }
+    bool pipe_undo(int n, std::string& err) override {
+        toy.state = kept_state;
+        toy.pending = kept_pending;
+        cur = before;
+        if (cur.rows > 1) { cur.open = true; return pipe_commit(n, err); }
+        pos = cur.pos0 + n;
+        return true;
+    }
     std::map<int64_t, std::pair<int64_t, std::vector<uint32_t>>> chats;
     bool chat_park(int64_t id, int64_t, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) override {
         if (n != pos || lens.empty()) { err = "stands elsewhere"; return false; }
@@ -246,6 +296,62 @@ struct Host {
         }
         if (stop_after >= 0) ahead_stop(ctl);
         return chain.ahead_end(err);
+    }
+    /// Write `count` tokens after `y` with windows started ahead.  Drafts and guesses are the right tokens (`truth`), some of
+    /// them spoiled.  `out`: what was written.
+    struct Rnd { uint32_t s; uint32_t operator()(uint32_t n) { s = s * 1664525u + 1013904223u; return (s >> 8) % n; } };
+    bool write_ahead(const std::vector<int32_t>& truth, uint32_t seed, int spoil, std::vector<int32_t>& out, int* right = nullptr, int* wrong = nullptr) {
+        const int hop = ends.in;
+        void* first = region.slot(mark_slot(0));
+        std::vector<PipeHop*> hops;
+        for (int h = 0; h <= hop; ++h) hops.push_back(pipe_hop(region.slot(mark_slot(h))));
+        PipeControl* ctl = pipe_control(first);
+        PipeSender tx;
+        tx.begin(pipe_cmds(first), ctl, hops);
+        if (!chain.pipe_begin(pos, err)) return false;
+        Rnd rnd{seed};
+        out.assign(1, truth[0]);
+        std::vector<int32_t> cur, next;
+        // rows of truth from index `at` on, each spoiled now and then
+        auto window = [&](size_t at) {
+            std::vector<int32_t> v;
+            for (int k = 0, n = 1 + (int) rnd(kRows); k < n && at + (size_t) k < truth.size(); ++k) v.push_back(rnd(100) < (uint32_t) spoil ? truth[at + (size_t) k] + 1 : truth[at + (size_t) k]);
+            return v;
+        };
+        bool ok = true;
+        while (ok && out.size() < truth.size()) {
+            const size_t at = out.size() - 1;
+            uint64_t w = tx.win();
+            if (cur.empty()) { cur = window(at); cur[0] = truth[at]; w = tx.run(cur.data(), (int) cur.size(), pos, false); }
+            next.clear();
+            if (at + cur.size() < truth.size() && rnd(4) != 0) {
+                next = window(at + cur.size());
+                (void) tx.run(next.data(), (int) next.size(), pos + (int64_t) cur.size(), true);
+            }
+            if (!pipe_wait([&] { return pipe_ready(hops.back(), w); }, [&] { return pipe_load(&ctl->stop) != 0 || chain.hung_up(); })) { ok = false; break; }
+            const PipeHop::Buffer& b = hops.back()->b[w % 2];
+            CHECK(b.pos0 == pos && b.rows == (int) cur.size());
+            std::vector<Row> rows(cur.size());
+            std::memcpy(rows.data(), region.slot(w % 2 ? prompt_slot(hop) : window_slot(hop)), rows.size() * sizeof(Row));
+            pipe_taken(hops.back(), w);
+            toy->forward(rows, true);
+            size_t n = 1;
+            while (n < cur.size() && choose(rows[n - 1]) == cur[n]) ++n;
+            const int32_t bonus = choose(rows[n - 1]);
+            toy->commit((int) n);
+            pos += (int64_t) n;
+            for (size_t k = 1; k < n; ++k) out.push_back(cur[k]);
+            out.push_back(bonus);
+            const bool good = !next.empty() && n == cur.size() && bonus == next[0] && out.size() < truth.size();
+            if (!next.empty() && right) ++*(good ? right : wrong);
+            if (good) { cur = next; continue; }
+            if (!next.empty()) { tx.undo((int) n); pipe_taken(hops.back(), tx.win()); }
+            else tx.commit((int) n);
+            cur.clear();
+        }
+        if (ok) tx.end();
+        const bool ended = chain.pipe_end(err);
+        return ok && ended;
     }
     bool reset() {
         toy->reset(); pos = 0;
@@ -387,6 +493,62 @@ void test_read_ahead() {
     CHECK(!h.chain.ahead_begin({{8, 0}}, tok.data(), 4090, h.err) && !h.chain.broken());
 }
 
+void test_write_ahead() {
+    const std::vector<int32_t> prompt = {4, 8, 15, 16, 23, 42};
+    std::vector<int32_t> truth, more, out;
+    Host one({});
+    CHECK(one.reset() && one.forward(prompt, false, out));
+    truth.assign(1, out.back());
+    for (int i = 0; i < 400; ++i) { CHECK(one.forward({truth.back()}, false, out)); truth.push_back(out.back()); }
+    CHECK(one.forward({3, 4, 5}, false, more));
+    for (const std::vector<int>& cut : {std::vector<int>{4}, {2, 3}, {1, 1, 1}, {1, 2, 1, 2}}) {
+        Host h(cut);
+        for (const int us : {0, 100})
+            for (const int spoil : {0, 8, 40, 100}) {
+                for (auto& w : h.workers) w->sleep_us = us;
+                ToyWorker::most = 0;
+                int right = 0, wrong = 0;
+                CHECK(h.reset() && h.forward(prompt, false, out) && h.write_ahead(truth, (uint32_t) (us + spoil + 1), spoil, out, &right, &wrong));
+                out.resize(std::min(out.size(), truth.size()));
+                CHECK(out == truth);
+                CHECK(spoil == 0 ? wrong == 0 && right > 20 : wrong > 5 && (spoil < 100 || right == 0));
+                CHECK(us == 0 || cut.size() < 2 || spoil > 8 || ToyWorker::most > 1);
+                long skipped = 0;
+                for (auto& w : h.workers) { CHECK(w->pos == h.pos || out.size() != truth.size()); skipped += w->pipe.skipped; }
+                CHECK(skipped <= wrong * (long) h.workers.size());
+                CHECK(h.reset() && h.forward(prompt, false, out) && out.back() == truth[0]);   // ordinary steps go on after it
+            }
+        for (size_t s = 0; s < h.workers.size(); ++s) {
+            h.workers[s]->refuse_window = 9;
+            CHECK(h.reset() && h.forward(prompt, false, out) && !h.write_ahead(truth, 5, 8, out) && h.err == "stage " + std::to_string(s) + ": refused for the test");
+            h.workers[s]->refuse_window = -1;
+            CHECK(h.reset() && h.forward(prompt, false, out) && h.write_ahead(truth, 5, 8, out));
+        }
+    }
+    {   // the state after it is the state of plain writing
+        Host h({2, 3});
+        CHECK(h.reset() && h.forward(prompt, false, out));
+        std::vector<int32_t> t = truth;
+        t.resize(300);
+        CHECK(h.write_ahead(t, 77, 10, out) && out.size() >= t.size());
+        std::vector<int32_t> a, b;
+        CHECK(one.reset() && one.forward(prompt, false, a));
+        for (size_t i = 0; i + 1 < out.size(); ++i) CHECK(one.forward({out[i]}, false, a));
+        CHECK(h.pos == one.pos && one.forward({3, 4, 5}, false, a) && h.forward({3, 4, 5}, false, b) && a == b);
+    }
+    {   // the host goes away in the middle
+        Host h({2, 3});
+        for (auto& w : h.workers) w->sleep_us = 1000;
+        void* first = h.region.slot(mark_slot(0));
+        PipeSender tx;
+        CHECK(h.reset());
+        tx.begin(pipe_cmds(first), pipe_control(first), {pipe_hop(h.region.slot(mark_slot(0))), pipe_hop(h.region.slot(mark_slot(1)))});
+        CHECK(h.chain.pipe_begin(0, h.err));
+        (void) tx.run(prompt.data(), 5, 0, false);
+        (void) tx.run(prompt.data(), 3, 5, true);
+    }
+}
+
 void test_chats() {
     Host h({2, 3});
     std::vector<int32_t> out, want;
@@ -462,6 +624,7 @@ int main() {
     test_failures();
     test_read_ahead();
     test_chats();
+    test_write_ahead();
     std::printf("stage chain: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

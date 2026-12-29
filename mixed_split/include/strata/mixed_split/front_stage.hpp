@@ -10,6 +10,7 @@
 // This header has no GPU, engine or transport dependency.
 
 #include "strata/mixed_split/prompt_ahead.hpp"
+#include "strata/mixed_split/window_ahead.hpp"
 
 #include <cstdint>
 #include <string>
@@ -216,6 +217,20 @@ public:
     virtual bool chat_keep(const std::vector<int64_t>& ids, int64_t& attention, int64_t& recurrent, std::string& err) {
         (void) ids; (void) attention; (void) recurrent;
         err = "this front stage keeps no conversations";
+        return false;
+    }
+
+    /// Windows started ahead (window_ahead.hpp): from now on the commands come through shared memory, for a session of
+    /// `pos0` tokens.  Until `pipe_end` no other call may come.
+    virtual bool pipe_begin(int64_t pos0, std::string& err) {
+        (void) pos0;
+        err = "this front stage cannot run windows ahead";
+        return false;
+    }
+    /// After the host's End: returns when the stage has carried out every command.  False: one failed, with its reason; the
+    /// state is void until a Reset or Restore, as after a stop.
+    virtual bool pipe_end(std::string& err) {
+        err = "this front stage cannot run windows ahead";
         return false;
     }
 

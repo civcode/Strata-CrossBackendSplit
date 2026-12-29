@@ -142,6 +142,7 @@ struct NcxMixed {
     void finish() {
         if (in_flight) { (void)cudaEventSynchronize(ev_in); in_flight = false; }
         if (linked && !ahead.empty()) ms::ahead_stop(ahead_ctl());
+        if (linked && pipe.on) ms::pipe_store(&pipe_ctl()->stop, 1u);
         linked = false;
         chain.shutdown();
         for (auto& p : procs) { std::string err; if (!p.finish(err) && !err.empty()) std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); }
@@ -170,6 +171,11 @@ struct NcxMixed {
         if (time_on && ahead_chunks)
             std::fprintf(stderr, "[split] stage %d: %ld prompt chunks read ahead, %.1f rows each: one every %.3f ms, %.3f ms of it waiting for stage %d\n", stage,
                          ahead_chunks, (double)ahead_rows / ahead_chunks, ahead_ms / ahead_chunks, ahead_wait_ms / ahead_chunks, stage - 1);
+        if (time_on && pipe.windows)
+            std::fprintf(stderr, "[split] stage %d: %ld windows, one every %.3f ms, %.3f ms of it waiting for stage %d; %ld started ahead, %ld of them right\n", stage,
+                         pipe.windows, pipe.ms / pipe.windows, pipe.wait_ms / pipe.windows, stage - 1, pipe.ahead, pipe.right);
+        pipe.windows = pipe.ahead = pipe.right = 0;
+        pipe.ms = pipe.wait_ms = 0;
         ahead_chunks = ahead_rows = 0;
         ahead_ms = ahead_wait_ms = 0;
         t_window = t_chunk = StepTimes();
@@ -195,6 +201,69 @@ struct NcxMixed {
         if (stop) ms::ahead_stop(ahead_ctl());
         std::string err;
         if (!chain.ahead_end(err)) fail(err);
+    }
+
+    // ---- windows started ahead (window_ahead.hpp, ncx_pipe.inc): while the server writes, the host puts every window into shared
+    // memory, and the next one, on a guess, while this one is still on its way through the stages
+    struct Pipe {
+        bool on = false;
+        ms::PipeSender tx;
+        std::vector<int> cur, next;       // the window to check now; the one started on the guess that all of `cur` is right
+        uint64_t w_cur = 0, w_next = 0;
+        bool ready = false;               // `cur` was started ahead, and the guess was right
+        bool was_ahead = false;           // the same for the window that has just been checked
+        int before = 0;                   // the rows of the window before `cur`
+        int src = -1, bin = 0;            // where the drafts of `cur` (ready) or `next` come from, as in Spec2
+        double p = 1;                     // and how likely all of them are right
+        long windows = 0, ahead = 0, right = 0;
+        double t0 = 0, ms = 0, wait_ms = 0;
+    } pipe;
+    bool pipe_wanted = std::getenv("NCX_SPLIT_WRITE_AHEAD") && std::atoi(std::getenv("NCX_SPLIT_WRITE_AHEAD")) != 0;
+    /// A window is started ahead when its guess is at least this likely.
+    const double pipe_min = std::getenv("NCX_WRITE_AHEAD_MIN") ? std::atof(std::getenv("NCX_WRITE_AHEAD_MIN")) : 0.3;
+    uint64_t pipe_w = 0;                  // the window that forward() is running on a worker; 0: an ordinary step
+    ms::PipeHop* pipe_hop(int hop) { return ms::pipe_hop(region->slot(ms::mark_slot(hop))); }
+    ms::PipeControl* pipe_ctl() { return ms::pipe_control(region->slot(ms::mark_slot(0))); }
+    void* pipe_slot(int hop, uint64_t w) { return region->slot(w % 2 ? ms::prompt_slot(hop) : ms::window_slot(hop)); }
+    void pipe_begin(const Engine& e);
+    void pipe_start(const std::vector<int>& window, int64_t pos) {
+        pipe.cur = window;
+        pipe.ready = false;
+        pipe.w_cur = pipe.tx.run(window.data(), (int)window.size(), pos, false);
+    }
+    void pipe_take(Engine& e, int T);
+    /// The window is checked: `keep` of its rows stay, `y` is the next token.  `more`: the answer goes on.
+    void pipe_settle(int keep, int y, bool more) {
+        const int hop = stage - 1, T = (int)pipe.cur.size();
+        ms::pipe_taken(pipe_hop(hop), pipe.w_cur);  // (the card has read the rows: the tokens came after that)
+        pipe.was_ahead = pipe.ready;
+        pipe.ready = false;
+        ++pipe.windows;
+        if (pipe.w_next == 0) {
+            if (T > 1) pipe.tx.commit(keep);
+            return;
+        }
+        if (more && keep == T && pipe.next[0] == y) {
+            ++pipe.right;
+            pipe.before = T;
+            pipe.cur.swap(pipe.next);
+            pipe.w_cur = pipe.w_next;
+            pipe.ready = true;
+        } else {
+            pipe.tx.undo(keep);
+            ms::pipe_taken(pipe_hop(hop), pipe.w_next);
+        }
+        pipe.w_next = 0;
+    }
+    /// No more windows: every worker stands where the host does.
+    void pipe_end() {
+        if (!pipe.on) return;
+        if (pipe.ready) pipe.tx.undo(pipe.before);
+        pipe.tx.end();
+        pipe.ms += 1e3 * (now_s() - pipe.t0);
+        pipe.on = pipe.ready = false;
+        std::string err;
+        if (!chain.pipe_end(err)) fail(err);
     }
 
     std::string layer_words() const {
@@ -311,6 +380,12 @@ struct NcxMixed {
             ms::ahead_stop(ahead_ctl());
             if (!chain.ahead_end(err) && chain.broken()) fail(err);
         }
+        if (host() && pipe.on) {
+            pipe.on = pipe.ready = false;
+            pipe.w_next = 0;
+            ms::pipe_store(&pipe_ctl()->stop, 1u);
+            if (!chain.pipe_end(err) && chain.broken()) fail(err);
+        }
         if (own_reset) { reader.resync(mark(stage - 1)); return; }
         if (!host()) print_times();
         if (host() && !chain.session(ms::SessionOp::Reset, 0, 0, err)) fail(err);
@@ -370,6 +445,7 @@ void NcxMixed::ahead_begin(const Engine& e, const int* ids, const std::vector<ms
 
 void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
     if (!linked) fail("a step before the stages are linked");
+    if (pipe.on || pipe_w) { pipe_take(e, T); return; }
     if (host() && !ahead.empty() && ahead_i == (int64_t)ahead.size()) ahead_finish(false);
     if (ahead_i >= 0) {
         ms::AheadRing* r = ring(stage - 1);
@@ -428,7 +504,66 @@ void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
     in_flight = true;
 }
 
+void NcxMixed::pipe_begin(const Engine& e) {
+    if (!pipe_wanted || !linked || pipe.on || e.Tmax < ms::kPipeRows) return;
+    if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+    close_step();
+    std::vector<ms::PipeHop*> hops;
+    for (int h = 0; h < stage; ++h) hops.push_back(pipe_hop(h));
+    pipe.tx.begin(ms::pipe_cmds(region->slot(ms::mark_slot(0))), pipe_ctl(), hops);
+    std::string err;
+    if (!chain.pipe_begin(e.pos, err)) {
+        std::string ignored;
+        pipe.tx.end();
+        (void)chain.pipe_end(ignored);  // those that had begun
+        if (chain.broken()) fail(err);
+        std::fprintf(stderr, "[ncx] mixed split: windows are not started ahead: %s\n", err.c_str());
+        pipe_wanted = false;
+        return;
+    }
+    ms::pipe_quick_timer();
+    pipe.on = true;
+    pipe.ready = pipe.was_ahead = false;
+    pipe.w_next = 0;
+    pipe.t0 = now_s();
+}
+
+void NcxMixed::pipe_take(Engine& e, int T) {
+    const int hop = stage - 1;
+    const uint64_t w = host() ? pipe.w_cur : pipe_w;
+    if (host()) {
+        if (T != (int)pipe.cur.size()) fail("a window of " + std::to_string(T) + " rows that was not started");
+        const double t0 = now_s(), until = t0 + timeout_ms() * 1e-3;
+        double look = t0 + 0.01;
+        const char* why = nullptr;
+        const bool there = ms::pipe_wait([&] { return ms::pipe_ready(pipe_hop(hop), w); }, [&] {
+            if (ms::pipe_load(&pipe_ctl()->stop) != 0) return true;
+            const double t = now_s();
+            if (t < look) return false;
+            look = t + 0.01;
+            if (chain.hung_up()) why = "a worker has ended while it ran a window";
+            else if (t > until) why = "timed out waiting for the rows of a window";
+            return why != nullptr;
+        });
+        pipe.wait_ms += 1e3 * (now_s() - t0);
+        const ms::PipeHop::Buffer& b = pipe_hop(hop)->b[w % 2];
+        if (!there || b.pos0 != e.pos || b.rows != T) {
+            pipe.on = pipe.ready = false;
+            ms::pipe_store(&pipe_ctl()->stop, 1u);
+            std::string err;
+            if (chain.pipe_end(err) || err.empty()) err = there ? "window " + std::to_string(w) + " is not the one expected" : why ? why : "the workers stopped";
+            fail(err);
+        }
+    }
+    CK(cudaMemcpyAsync(e.d_streams, pipe_slot(hop, w), (size_t)T * kRowBytes, cudaMemcpyHostToDevice, e.st));
+}
+
 void NcxMixed::give_rows(Engine& e, int T) {
+    if (pipe_w) {
+        CK(cudaMemcpyAsync(pipe_slot(stage, pipe_w), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
+        CK(cudaStreamSynchronize(e.st));
+        return;
+    }
     if (ahead_i >= 0) {
         CK(cudaMemcpyAsync(ahead_slot(stage), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
         CK(cudaStreamSynchronize(e.st));

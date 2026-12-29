@@ -153,6 +153,9 @@ void launch_gdp_commit(const GdpCommitDesc* ds, int n, int keep, int, float, cud
         }
     });
 }
+void launch_block_copy(const BlockCopy* d, int n, cudaStream_t) {
+    fake::enqueue([=] { for (int i = 0; i < n; ++i) std::memcpy(d[i].dst, d[i].src, (size_t)d[i].words * 4); });
+}
 bool launch_mqa_prefill_whole_row(const bf16* q, const bf16* kc, const bf16* vc, const int32_t* sp, int topk, bf16* o, int p0, int T, int heads, int, cudaStream_t) {
     attend(q, kc, vc, sp, topk, o, p0, T, heads, 256, 512);
     return true;

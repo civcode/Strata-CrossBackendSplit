@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **the Human User.** No handoff is open. M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **Coding Agent, handoff m0016** on the new branch `mistral/m7-write-ahead`: windows started ahead (M7, begun on 2026-12-29 on the Human User's word). M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-chats` and `build-ncx-cuda-chats`, both from `3ffce9ad3`. Way back: `--build overlap` (without the conversation cache), then `pictures`, `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
@@ -25,7 +25,7 @@ Identical answers, reading 4% faster than 14+15+11, writing the same, no clear d
 The coding request writes at about 170 tok/s with every build since `vision` (m0014). The 176 of the reports up to m0010 came from the machine's state, not from a build; cause unknown.
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
-not justify the split (report m0003). **Order:** daily use. M7 waits. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
+not justify the split (report m0003). **Order:** M7 beside the daily use. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
 
 **Report m0007 (2026-12-29): the encoder works on both R9700s and the 4070, all pictures read right.** On the second R9700, where `nano` had it, the
 hotspot reached **108 C** and the sound 64 dB(A); on the first R9700 92 C and 41 dB(A), in a shorter run. A full page: 6 s instead of 38 s. Open: why
@@ -97,12 +97,13 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
 | `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, m0009 to m0011 passed; merged on 2026-12-29 |
 | `mistral/m5-overlap` | prompts read ahead on every stage | m0012 to m0014 passed; merged on 2026-12-29 |
-| `mistral/m6-chat-cache` | conversations kept in RAM on every stage | m0015 passed; merged. Work goes on here |
+| `mistral/m6-chat-cache` | conversations kept in RAM on every stage | m0015 passed; merged |
+| `mistral/m7-write-ahead` | windows started ahead | m0016, open |
 
 - **From m0006 on, work and handoffs are on `mistral/vision`;** from m0002 to m0005 they were on `mistral/m4-mixed-cards`, which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
 - `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. `mistral/m4-mixed-cards` followed as a whole after report m0005, because that is the build that was tested.
 - **Checked without a GPU:** the full CUDA build of M1 links; every branch compiles for sm_89 and type-checks for gfx1201 (HIP 5.7 headers); with a stand-in for the GPU runtime, two to four real processes give the results of one on a toy model (`mixed_split/tests/fake_gpu`).
 - **Not tested yet:** sessions of hours, other cards than these three, contexts above 128K in a split.
-- M7 is not started.
+- M7 is written and passes the stand-in checks, no card has run it.
 - **RAM in a split:** a stage must hold all its experts on its card, and then `ncx` makes no copy of them in RAM. The 25 to 30 GiB pinned in m0001 belong to a card that holds only a part. Measured in m0002.
 - **Last known-good on the hardware:** the split on two R9700s, 4070 + R9700 and all three, `c156e49c4` (report m0005); one process with server and drafting, `0b5104e45` (report m0001).

@@ -5666,6 +5666,9 @@ void Engine::logits(int row0, int n) {
 #include "ncx_fastmtp_prof.inc"
 #include "ncx_fastmtp_ident2.inc"
 #include "ncx_spec2.inc"
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_pipe.inc"
+#endif
 #include "ncx_spec2_cmd.inc"
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_pictures.inc"
@@ -5854,9 +5857,9 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (cmd == "split-info") {  // what ncx_check_launch.py compares
 #if defined(STRATA_USE_HIP)
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #else
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #endif
         return 0;
     }

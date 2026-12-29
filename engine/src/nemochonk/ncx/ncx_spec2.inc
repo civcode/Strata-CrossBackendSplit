@@ -532,6 +532,9 @@ static void mtp_chain(Spec2& S, int y_cur, int rem, std::vector<int>& chain, std
     }
 }
 
+#if defined(STRATA_MIXED_SPLIT)
+static void pipe_ahead(Spec2& S, const std::vector<int>& window, int src, int bin, int budget, bool cell_open, bool measuring);  // ncx_pipe.inc
+#endif
 // One cycle: y_cur (committed, not yet fed) -> emitted tokens (>= 1; the last one is the new y_cur). Returns false when nothing could be done.
 // `budget` = how many tokens may still be emitted. stop = an EOS was emitted.
 static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitted, bool& stop,
@@ -562,6 +565,15 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     const bool look_strong = (c_look.src >= 0) &&
                              (!have_mtp || (c_look.match_len >= 6 && (int)c_look.toks.size() >= 3 && c_look.rate >= plain_rate * 1.45)
                                         || (c_look.match_len >= 8 && (int)c_look.toks.size() >= 4));
+#if defined(STRATA_MIXED_SPLIT)
+    const bool piped = e.mx && e.mx->pipe.on;
+    if (piped && e.mx->pipe.ready) {  // this window is under way already, started on a guess that was right
+        chain.assign(e.mx->pipe.cur.begin() + 1, e.mx->pipe.cur.end());
+        src = e.mx->pipe.src;
+        bin = e.mx->pipe.bin;
+        mtp_cell_done = true;         // (pipe_ahead writes the cell)
+    } else
+#endif
     if (c_pred.src >= 0) {
         chain = c_pred.toks;
         src = c_pred.src;
@@ -664,6 +676,9 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     for (int i = 0; i < K; ++i) vt[(size_t)i + 1] = chain[(size_t)i];
     int am[8];
     int n_acc = 0;
+#if defined(STRATA_MIXED_SPLIT)
+    if (piped) pipe_ahead(S, vt, src, bin, budget, have_mtp && e.mx->pipe.ready, calibrating);
+#endif
     if (K == 0) {
         e.forward(vt.data(), 1);
         e.logits(0, 1);
@@ -702,11 +717,15 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     if (n_acc > budget - 1) n_acc = std::max(0, budget - 1);
     if (K > 0) ncx::launch_gdp_commit(m.d_gdp_commit, m.n_gdp_commit, n_acc + 1, GDP_HEADS, -1e30f, e.st);
 #if defined(STRATA_MIXED_SPLIT)
-    if (K > 0 && e.mx) e.mx->commit(n_acc + 1);
+    if (piped) e.mx->pipe_settle(n_acc + 1, am[n_acc], am[n_acc] != EOS && n_acc + 1 < budget);
+    else if (K > 0 && e.mx) e.mx->commit(n_acc + 1);
 #endif
     e.pos = pos0 + n_acc + 1;  // the window advanced pos by K + 1: back to "after y_cur + the accepted drafts"
     const double ms = 1e3 * (now_s() - tv0);
     S.st.t_verify += now_s() - tv0;
+#if defined(STRATA_MIXED_SPLIT)
+    if (!piped || !e.mx->pipe.was_ahead)  // a window started ahead takes less: not the cost of one
+#endif
     S.measured(K + 1, ms);
     // emit: accepted drafts, then the bonus
     for (int j = 0; j < n_acc && !stop; ++j) {

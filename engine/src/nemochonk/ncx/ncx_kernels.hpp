@@ -164,6 +164,12 @@ struct GdpCommitDesc {
 void launch_gdp_verify_ro(const GdpCommitDesc& desc, const __nv_bfloat16* o_norm_w, __nv_bfloat16* d_o, __nv_bfloat16* d_onorm,
                           int T, int H, float decay_lower_bound, float eps, cudaStream_t st);
 void launch_gdp_commit(const GdpCommitDesc* d_descs, int n_layers, int n_commit, int H, float decay_lower_bound, cudaStream_t st);
+#if defined(STRATA_MIXED_SPLIT)
+// many small copies on the card in one launch (at most BLOCK_COPY_WORDS each)
+constexpr uint32_t BLOCK_COPY_WORDS = 16384;
+struct BlockCopy { uint32_t* dst; const uint32_t* src; uint32_t words, pad; };
+void launch_block_copy(const BlockCopy* d_descs, int n, cudaStream_t st);
+#endif
 // Fused wide-residual write + 0/1/2 wide-read+RMSNorm in one PDL-overlapped launch (R=3, H%4==0, bit-exact with nc_wide_write + nc_wide_read_rmsnorm)
 void launch_wide_step(float* streams,
                       const __nv_bfloat16* update, const __nv_bfloat16* extra_update,

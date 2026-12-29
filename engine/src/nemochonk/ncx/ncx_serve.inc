@@ -1289,6 +1289,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                     return batch_sampler.sample_row(e, r, row, temp, top_p, min_p, top_k, rng);
                 };
             }
+#if defined(STRATA_MIXED_SPLIT)
+            if (e.mx) e.mx->pipe_begin(e);
+#endif
             while (std::strcmp(finish, "length") == 0 && gen_cnt < max_new && e.pos + 1 < e.max_ctx) {
                 if (stop_req()) { finish = "stopped"; break; }
                 const int step_budget = (int)(strata::core::slot_cap(max_new, hold) - gen_cnt);
@@ -1317,6 +1320,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 if (stop || y == 2) { finish = (y == 2) ? "stop" : "length"; break; }
                 if (strata::core::slot_hold_reached(hold, gen_cnt, max_new)) { finish = "hold"; break; }
             }
+#if defined(STRATA_MIXED_SPLIT)
+            if (e.mx) e.mx->pipe_end();
+#endif
             e.cpu_experts_on = cpu_prev;
             if (e.mtp.anchor_ready) { --e.mtp.mpos; e.mtp.anchor_ready = false; }
             if (std::getenv("NCX_SPEC_DEBUG")) std::fprintf(stderr, "[ncx] spec end: live %zu pos %d gen %d finish %s mpos %d\n", live.size(), e.pos, gen_cnt, finish, e.mtp.mpos);
