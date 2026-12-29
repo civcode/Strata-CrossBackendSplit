@@ -146,9 +146,15 @@ class Setup(unittest.TestCase):
             self.assertEqual(chk.problems(cfg, lambda e: can.get(e, {})), [])
             self.assertTrue(any("reads no pictures" in b for b in chk.problems(cfg, lambda e: INFO.get(e, {}))))
             self.assertTrue(any("must be" in b for b in chk.problems({**cfg, "nemochonk_vision_device": "tpu"}, lambda e: can.get(e, {}))))
+            self.addCleanup(setattr, mk, "split_info", mk.split_info)
+            mk.split_info = lambda exe: {"backend": exe.strip("/")}
             own = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/cuda:0", 30)
             self.assertEqual(own["args"][-6:], ["--vision-exe", "/cuda", "--vision-gpu", "0", "--vision-idle", "30"])
             self.assertEqual(own["nemochonk_vision_device"], "cpu")  # nothing of it on the host's card
+            self.assertEqual(own["env"]["NCX_R4_EXPERTS"], "0")  # the helper shares the card of the NVIDIA stage
+            self.assertNotIn("NCX_R4_EXPERTS", cfg["env"])
+            beside_amd = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/hip:0")
+            self.assertNotIn("NCX_R4_EXPERTS", beside_amd["env"])
             self.assertTrue(any("picture helper" in b for b in chk.problems(own, lambda e: can.get(e, {}))))
             can = {k: {**v, "picture_helper": True} for k, v in can.items()}
             self.assertEqual(chk.problems(own, lambda e: can.get(e, {})), [])

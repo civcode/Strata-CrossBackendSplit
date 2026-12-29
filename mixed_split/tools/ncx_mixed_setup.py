@@ -125,6 +125,8 @@ def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ct
         if helper:
             exe, card = vision_device.rsplit(":", 1)
             args += ["--vision-exe", exe, "--vision-gpu", card, "--vision-idle", f"{vision_idle:g}"]
+            if (exe, card) in stages and split_info(exe).get("backend") == "cuda":  # else an NVIDIA stage fills the helper's room with its speed cache (R4 experts)
+                cfg["env"]["NCX_R4_EXPERTS"] = "0"
     return cfg
 
 
