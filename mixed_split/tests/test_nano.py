@@ -90,7 +90,7 @@ class Nano(unittest.TestCase):
         at = cfg["args"].index("--vision-exe")
         self.assertEqual(cfg["args"][at + 1:at + 6], [cfg["exe"], "--vision-gpu", "cpu", "--vision-idle", "60"])
         self.assertIn("(cpu, loaded at the start)", config("--vision-idle", "-1")[1])
-        for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "15"]), ("r9700-2", "hip", "1", ["14", "15"])):
+        for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "14"]), ("r9700-2", "hip", "1", ["14", "14"])):
             args = config("--vision", place, "--vision-idle", "5")[0]["args"]
             at = args.index("--vision-exe")
             self.assertIn(f"build-ncx-{build}-overlap", args[at + 1])
@@ -119,12 +119,12 @@ class Nano(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             got = json.loads((self.root / f"out/nano/{args[0]}.json").read_text())["args"]
             return [got[i + 1] for i, x in enumerate(got) if x == "--front-layers"]
-        self.assertEqual(front("triple-256k"), ["14", "15"])
+        self.assertEqual(front("triple-256k"), ["14", "14"])
         self.assertEqual(front("triple-256k", "--layers", "14,13,13"), ["14", "13"])
         self.assertEqual(front("triple-256k", "--layers", "12,14,14", "--vision", "4070"), ["12", "14"])
         self.assertEqual(front("two-128k", "--layers", "20,20"), ["20"])
         for bad in ("14,13", "14,13,12", "40,0,0", "x"):
-            self.assertIn("3 numbers that add up to 40, for example 14,15,11", self.nano("triple-256k", "--dry-run", "--layers", bad).stderr)
+            self.assertIn("3 numbers that add up to 40, for example 14,14,12", self.nano("triple-256k", "--dry-run", "--layers", bad).stderr)
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)

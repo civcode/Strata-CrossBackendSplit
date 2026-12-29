@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0014** on `mistral/m5-overlap`: a placement between 14+15+11 and 14+12+14. M5 is done and merged (report m0012). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **the Human User.** No handoff is open. M5 is done and merged (report m0012). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-overlap` and `build-ncx-cuda-overlap`, both from `8b045f672`. Way back: `--build pictures` (without read-ahead), then `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
@@ -15,9 +15,11 @@ and the builds `build-ncx-hip-overlap` and `build-ncx-cuda-overlap`, both from `
 21,249 in 3.4 instead of 7.4, 4,533 in 1.1 instead of 1.8; no change below 2,048. `two-128k`: 1.55 times. Five long reads in a row: 51 instead of 42 dB(A), hotspot 93 instead of 86 C, 15% less energy.
 On by default in `./nano`; `--read-ahead off` is the quieter way. 
 **Rule of the Human User (2026-12-29) for the placement:** the second R9700 may work more, as long as its fan does not run much faster than the first one's.
-**Report m0013 (2026-12-29): the cut stays 14+15+11 for now.** 14+12+14 gives identical answers, reads 4% faster and writes at the same speed, with no difference in sound, but the second R9700 (weaker cooler) reaches
+**Report m0014 (2026-12-29): `triple-256k` is now 14+14+12.** It keeps that rule in every run: the second fan is 19 to 25% slower than the first while reading, 3 to 9% during work. 14+13+13 breaks it (up to 21% faster).
+Identical answers, reading 4% faster than 14+15+11, writing the same, no clear difference in sound. Measurements before m0014 used 14+15+11: `--layers 14,15,11`.
+**Report m0013 (2026-12-29):** 14+12+14 gives identical answers, reads 4% faster and writes at the same speed, with no difference in sound, but the second R9700 (weaker cooler) reaches
 96 to 101 C instead of 86 to 88 C. The trial layout is gone from `nano`.
-Open, small: the coding request writes at about 170.5 tok/s in ten runs; reports up to m0010 had 176. Same answer, cause unknown.
+The coding request writes at about 170 tok/s with every build since `vision` (m0014). The 176 of the reports up to m0010 came from the machine's state, not from a build; cause unknown.
 
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
 not justify the split (report m0003). **Order:** daily use. M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.

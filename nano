@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
 
-    ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--read-ahead on|off] [--layers 14,13,13] [--dry-run] [--build overlap]
+    ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--read-ahead on|off] [--layers 14,15,11] [--dry-run] [--build overlap]
 
 --vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one.
 --read-ahead: all cards read a long prompt at the same time, more than twice as fast; off: one after the other, quieter.
@@ -33,7 +33,7 @@ ALL = [NVIDIA, AMD_1, AMD_2]
 PLACES = {"4070": NVIDIA, "r9700-1": AMD_1, "r9700-2": AMD_2}
 #        name: cards in layer order (the last is the host), layers of all but the last, context, what it is for
 LAYOUTS = {
-    "triple-256k": (ALL, [14, 15], 262144, "all three cards, even load: daily work"),
+    "triple-256k": (ALL, [14, 14], 262144, "all three cards, even load: daily work"),
     "triple-256k-blender": (ALL, [12, 16], 262144, "all three cards, about 5 GiB free on the 4070 and 13 and 18 on the R9700s"),
     "triple-128k": (ALL, [15, 15], 131072, "all three cards, as measured in report m0005"),
     "two-128k": ([AMD_1, AMD_2], [21], 131072, "both R9700s; the 4070 stays off and free"),
