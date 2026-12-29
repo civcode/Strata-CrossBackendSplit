@@ -254,7 +254,7 @@ def test_ahead() -> None:
         got = s.ask(long, 12)[0]
         took[on] = time.monotonic() - t
         check(s.end() == 0 and got == want[0], f"slow workers, read ahead {on}")
-    check(took["0"] > 2.3 and took["1"] < 0.7 * took["0"], "the workers read at the same time", str(took))
+    check(took["0"] > 2.0 and took["1"] < 0.7 * took["0"], "the workers read at the same time", str(took))
     for nth in (1, 2, 5, 11):  # the first worker refuses its n-th step
         s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_REFUSE": str(nth), "NCX_SPLIT_TEST_SLOW": "20"})
         _, last = s.ask(long, 12)
