@@ -21,6 +21,8 @@ hotspot reached **108 C** and the sound 64 dB(A); on the first R9700 92 C and 41
 | Fan, RPM | 3,400 | 4,390 |
 | Power / clock | 300 W / 2,943 MHz | 300 W / 2,942 MHz |
 
+This was with the case closed. With the case open: first 94 to 95 / 66 / 81 C at 3,210 RPM, second 103 to 104 / 56 / 72 C at 4,290 RPM, gap 29 and 47 C. The case costs 1 to 2 C and 100 to 190 RPM.
+
 **Neither card is slowed down by heat:** same power, same clock. The second needs 1,000 RPM more and still has a hotspot 8 to 9 C higher at an edge 8 C cooler, which points to the
 contact between chip and cooler, not to airflow; the Qwen project suspected the same. The driver's flag "temperature (hotspot)" was set on both cards all the time, on the first
 at 88 C, too: the kernel sets it from 1% regulation on (`ThrottlingPercentage != 0`), so it proves no slowdown. The tool's first verdict took it for one; corrected.
