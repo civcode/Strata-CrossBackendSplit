@@ -26,7 +26,7 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M3 Sessions | Agent conversations with checkpoints | 2× R9700 | Done (m0005) |
 | M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Done (m0005) |
 | M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
-| M6 RAM cache | Fast switching between conversations | all | Written, handoff m0015 |
+| M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
 | M7 Pipelining | Faster writing | all | Not started |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
@@ -41,7 +41,7 @@ The [architecture specification](mistral-split-specification.md) says how each p
 - **The Human User starts every GPU run** and decides which project has the cards.
 - **Every process runs with `HSA_ENABLE_SDMA=0`.** A run without it does not count.
 - **GPU processes are never killed.** They get SIGINT, then SIGTERM.
-- **Every run starts with an explicit `--conversation-cache-mib`,** 0 until M6 has passed. Without the option `ncx` turns the cache on by itself, but not in a split.
+- **Every run starts with an explicit `--conversation-cache-mib`.** Without the option `ncx` turns the cache on by itself, but not in a split.
 - **Each result names** the commit, the model build, the options and the cards.
 - **Work happens on `mistral/<topic>` branches.** Only a passed milestone goes into `feat/mistral-split`.
 
@@ -226,7 +226,7 @@ The time records show where the cards wait. That decides which of M5, M6 and M7 
 - [ ] Total RAM use stays within the budget, and swap use does not grow.
 - [ ] Continuing a parked conversation is faster than reading it again.
 
-Until M6 passes, `./nano` starts with `--conversation-cache-mib 0`.
+M6 has passed: `./nano` starts with 8 GiB (`--chats`).
 
 ## 10. M7: pipelined windows
 
