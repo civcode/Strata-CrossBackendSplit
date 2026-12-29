@@ -12,6 +12,11 @@ not justify the split (report m0003). **Order:** daily use, then a decision on o
 hotspot reached **108 C** and the sound 64 dB(A); on the first R9700 92 C and 41 dB(A), in a shorter run. A full page: 6 s instead of 38 s. Default stays
 `--pictures cpu` until report m0009. Open: why the second card runs so much hotter, and why the same page took 5 or 16 s on it.
 
+**Cooling of the two R9700s, for the Human User, not a handoff:** `mixed_split/tools/card_cooling.py` puts the picture encoder's full load on one card after the other,
+beside the loaded model, and reports temperatures, fan, power, clock and the driver's throttle reasons. It needs the `build-ncx-hip-pictures` build of m0009. Throttling only shows
+near the card's own hotspot limit, so the Human User's test goes past the 105 C of PROJECT.md: it ends at 2 C above the card's limit. Agents run it only when a handoff says so.
+The Qwen project saw the hotspot of `07:00.0` 28 to 41 C above its edge, against 16 to 27 C on `03:00.0`, and suspected the contact between chip and cooler. Tested with stand-ins only.
+
 **Report m0006 (2026-12-29): passed. Nano reads pictures in the split.** Two R9700s give the answers of one for 17 of 17 requests, all three cards read five test
 pictures without a mistake, text is unchanged. The encoder runs on the processor: about 3 s for a small picture, **37 s for one of 1540 pixels.** After a picture
 upstream switches drafting off for the rest of the conversation: 124 instead of 175 tok/s.
