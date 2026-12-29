@@ -146,6 +146,17 @@ class Setup(unittest.TestCase):
             self.assertEqual(chk.problems(cfg, lambda e: can.get(e, {})), [])
             self.assertTrue(any("reads no pictures" in b for b in chk.problems(cfg, lambda e: INFO.get(e, {}))))
             self.assertTrue(any("must be" in b for b in chk.problems({**cfg, "nemochonk_vision_device": "tpu"}, lambda e: can.get(e, {}))))
+            own = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/cuda:0", 30)
+            self.assertEqual(own["args"][-6:], ["--vision-exe", "/cuda", "--vision-gpu", "0", "--vision-idle", "30"])
+            self.assertEqual(own["nemochonk_vision_device"], "cpu")  # nothing of it on the host's card
+            self.assertTrue(any("picture helper" in b for b in chk.problems(own, lambda e: can.get(e, {}))))
+            can = {k: {**v, "picture_helper": True} for k, v in can.items()}
+            self.assertEqual(chk.problems(own, lambda e: can.get(e, {})), [])
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "terminal"))
+            from serve import server
+            started = server.engine_args({**own, "args": ["--model", "/m/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf", *own["args"][2:]]}, "/hip")
+            self.assertEqual(chk.value(started, "--vision"), f.name)  # the real server passes everything on
+            self.assertEqual((chk.value(started, "--vision-exe"), chk.value(started, "--vision-gpu")), ("/cuda", "0"))
         self.assertTrue(any("is not there" in b for b in chk.problems(cfg, lambda e: can.get(e, {}))))
 
     def test_config(self):

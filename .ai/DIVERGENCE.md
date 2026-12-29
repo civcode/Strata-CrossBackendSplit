@@ -28,8 +28,9 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_spec2.inc`, `ncx_dmtp.inc`, `ncx_fastmtp_ident2.inc` | The commit of a draft window goes to every stage. `ident2` also runs without a drafter |
 | `ncx_serve.inc`, checkpoints | A checkpoint counts only when every worker saved its part; the host's list of checkpoints goes with it. Before a restore every worker goes back first; if one cannot, all stages read the prompt again |
 | `ncx_serve.inc`, requests | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
+| `ncx_pictures.inc` (new) | `--vision-exe EXE --vision-gpu CARD --vision-idle S`: the encoder in a process of its own (`ncx vision-worker`) on any card, with the processor as the way out. Works with and without a split. `NCX_PICTURE_GIB` (free memory it asks for, 4.0), `NCX_PICTURE_LIMIT_S` (120) |
 | `ncx_serve.inc`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, pictures | The host encodes them (on the processor unless `--vision-mode gpu`) and sends the rows to the first stage, which puts them in place of the [IMG] tokens. The restore of a checkpoint comes before the encoding, so that a lost part makes every picture new again |
-| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build, backend and `images`; `ncx plan-stages` prints what every range of layers would need on this card |
+| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build, backend, `images` and `picture_helper`; `ncx plan-stages` prints what every range of layers would need on this card |
 | `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
 
 `mixed_split/` differs from the Qwen branch in: protocol 9 (layer range, place in the chain, chunk rows, cache format, build

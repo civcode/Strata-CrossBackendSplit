@@ -27,6 +27,8 @@
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_build_id.hpp"
 #include "strata/mixed_split/stage_chain.hpp"
+#include <poll.h>
+#include <sys/socket.h>
 #include "strata/mixed_split/worker_process.hpp"
 #include <csignal>
 #include <fcntl.h>
@@ -5665,6 +5667,9 @@ void Engine::logits(int row0, int n) {
 #include "ncx_fastmtp_ident2.inc"
 #include "ncx_spec2.inc"
 #include "ncx_spec2_cmd.inc"
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_pictures.inc"
+#endif
 #include "ncx_serve.inc"
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_mixed_worker.inc"
@@ -5849,9 +5854,9 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (cmd == "split-info") {  // what ncx_check_launch.py compares
 #if defined(STRATA_USE_HIP)
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #else
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #endif
         return 0;
     }
@@ -5964,6 +5969,15 @@ int main(int argc, char** argv) {
         peer_dev_arg = nd >= 2 ? 1 : -1;
     }
 #if defined(STRATA_MIXED_SPLIT)
+    if (cmd == "vision-worker") return ncx_pic::worker(vision_pack, vision_mode != "cpu", g_pictures.idle_s);
+    if (g_pictures.on()) {
+        if (vision_pack.empty() || cmd != "serve" || g_pictures.card.empty()) {
+            std::fprintf(stderr, "[ncx] pictures: --vision-exe goes with serve, --vision PACK and --vision-gpu CARD\n");
+            return 2;
+        }
+        g_pictures.pack = vision_pack;
+        vision_mode = "cpu";  // nothing of the encoder on this process's card
+    }
     if (mixed_args.split(cmd)) {
         std::string err;
         if (peer_dev_arg != -1) err = "--peer-* and two-GPU options do not go together with a split";
@@ -6061,6 +6075,10 @@ int main(int argc, char** argv) {
         cudaMemGetInfo(&fb, &tb);
         const double budget = (vram_cap > 0 ? std::min(vram_cap, tb / 1073741824.0) : tb / 1073741824.0);
         vision_gpu = vision_mode == "gpu" || (vision_mode == "auto" && budget >= 22.0);
+#if defined(STRATA_MIXED_SPLIT)
+        if (g_pictures.on()) {}  // the helper has the encoder
+        else
+#endif
         if (!vision_pack.empty() && (cmd == "serve" || cmd == "image")) {
             // PR #10403: load vision before e.load() so setup_experts() sizes the pool against its real GPU footprint.
             std::string verr;
@@ -6160,6 +6178,13 @@ int main(int argc, char** argv) {
                              conv_cache_mib_arg, avail_b / 1073741824.0, e.arch.integrated ? ", UMA" : "");
         }
         std::fprintf(stderr, "[ncx] serve: speculative decode %s (experts in VRAM %.0f%%, expected hit mass %.0f%%)\n", g_serve_spec ? "on" : "off", 100.0 * covered, 100.0 * covered_hit);
+#if defined(STRATA_MIXED_SPLIT)
+        if (g_pictures.on()) {
+            std::string err;
+            if (g_pictures.idle_s >= 0) std::fprintf(stderr, "[ncx] pictures: on card %s, started when one comes, ended after %g s without one\n", g_pictures.card.c_str(), g_pictures.idle_s);
+            else if (!g_pictures.start(err)) std::fprintf(stderr, "[ncx] pictures: card %s: %s; tried again with the first picture\n", g_pictures.card.c_str(), err.c_str());
+        }
+#endif
         return run_serve_ncx(e, tmax, prefix_cache_arg != 0, max_ckpts_arg, vision_pack.empty() ? nullptr : &vision_enc,
                              conv_cache_mib_arg, conv_cache_slots_arg, conv_cache_min_tokens_arg);
     }
@@ -6772,6 +6797,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[ncx] %s\n", x.what());
     }
     std::fflush(stdout);
+    g_pictures.drop();
     if (g_mixed) {
         g_mixed->finish();
         std::fflush(stderr);

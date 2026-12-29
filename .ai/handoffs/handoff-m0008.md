@@ -2,6 +2,8 @@
 
 **Created by Claude Opus 5.6** (as Chat AI), 2026-12-29, after report m0007.
 
+**Replaced by handoff m0009 (2026-12-29). Do not execute.** `./nano --pictures gpu` no longer exists.
+
 ## Tier
 2
 

@@ -296,6 +296,48 @@ def test_pictures() -> None:
     r = ncx("gen", *BASE, "--gen", "5", *enc, *front(3))
     check(r.returncode != 0 and "only with serve" in r.stderr, "only the server reads pictures", r.stderr[-200:])
 
+    print("-- Pictures: encoded by a helper on any card.")
+    helper = (*split_enc, "--vision-exe", str(NCX), "--vision-gpu", "1")
+
+    def helpers() -> list[str]:
+        out = []
+        for d in Path("/proc").glob("[0-9]*"):
+            try:
+                c = (d / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if len(c) > 1 and c[0] == str(NCX).encode() and c[1] == b"vision-worker":
+                out.append(d.name)
+        return out
+
+    def with_helper(what: str, *args: str, env: dict | None = None, cut: tuple = (2, 3), starts: range = range(1, 2), says: str = "on card 1") -> str:
+        s = Serve("--spec", "1", *helper, *args, *(front(*cut) if cut else ()), env=env)
+        got, _ = talk_pictures(s)
+        rc = s.end()
+        n = s.err.count("helper started")
+        check(rc == 0 and got == want and says in s.err and n in starts, what, f"exit {rc}, {n} starts, same {got == want}\n" + s.err[-500:])
+        return s.err
+    with_helper("one process, encoder on another card", cut=())
+    with_helper("three stages, encoder on a card of its own")
+    with_helper("it ends for want of work and starts again", "--vision-idle", "0.001", starts=range(2, 99))
+    log = with_helper("it stays when asked to", "--vision-idle", "-1")
+    check(log.index("helper started") < log.index("[ncx] picture "), "and starts with the engine")
+    with_helper("too little free memory: the processor", env={"NCX_PICTURE_GIB": "1000"}, starts=range(0, 1), says="GiB free, 1000.0 needed; the processor encodes")
+    for fault, words, starts in (("load", "no load, for a test", range(0, 1)), ("exit", "ended while starting", range(0, 1)), ("error", "no picture, for a test", range(2, 99)),
+                                 ("hang", "no reply in time", range(1, 99))):
+        with_helper(f"helper fault `{fault}`: the processor", env={"NCX_FAKE_VISION": fault, "NCX_PICTURE_LIMIT_S": "2"}, starts=starts, says=words)
+    with_helper("helper fault `die`: a new one does it", env={"NCX_FAKE_VISION": "die"}, starts=range(2, 99))
+    s = Serve("--spec", "0", *split_enc, "--vision-exe", "/nowhere/ncx", "--vision-gpu", "1", *front(3))
+    got, _ = talk_pictures(s)
+    check(s.end() == 0 and got == want and "cannot start" in s.err, "a program that is not there: the processor")
+    for _ in range(100):
+        if not helpers():
+            break
+        time.sleep(0.1)
+    check(not helpers(), "no helper is left", str(helpers()))
+    r = ncx("vision-worker", "--vision", str(W / "toy.gguf"))
+    check(r.returncode == 2 and "not by hand" in r.stderr, "a helper by hand is refused")
+
 
 def test_tools() -> None:
     """The launch check and the session tool on a real start."""

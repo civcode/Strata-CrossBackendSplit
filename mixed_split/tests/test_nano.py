@@ -33,7 +33,7 @@ class Nano(unittest.TestCase):
         shutil.copy(REPO / "nano", self.root / "nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         for path, backend in (("build-ncx-cuda-vision/ncx", "cuda"), ("build-ncx-hip-vision/strata-nemochonk", "hip")):
-            self.write(path, ENGINE.format(backend, ', "images": true')).chmod(0o755)
+            self.write(path, ENGINE.format(backend, ', "images": true, "picture_helper": true')).chmod(0o755)
         self.write("terminal/serve/server.py", SERVER)
         (self.root / "terminal/.venv/bin").mkdir(parents=True)
         (self.root / "terminal/.venv/bin/python").symlink_to(sys.executable)
@@ -87,12 +87,15 @@ class Nano(unittest.TestCase):
         self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
         self.assertIn("text and pictures", words)
         self.assertIn("build-ncx-hip-vision", cfg["exe"])
-        workers = [cfg["args"][i + 1] for i, a in enumerate(cfg["args"]) if a == "--front-gpu"]
-        self.assertEqual((workers, cfg["gpu"]), (["0", "0"], 1))
-        cfg = config("--pictures", "gpu")[0]
-        workers = [cfg["args"][i + 1] for i, a in enumerate(cfg["args"]) if a == "--front-gpu"]
-        self.assertEqual((cfg["nemochonk_vision_device"], workers, cfg["gpu"]), ("gpu", ["0", "1"], 0))  # the first R9700 is the last stage
-        self.assertIn("build-ncx-cuda-vision", cfg["args"][cfg["args"].index("--front-exe") + 1])
+        self.assertNotIn("--vision-exe", cfg["args"])
+        for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "15"]), ("r9700-2", "hip", "1", ["14", "15"])):
+            args = config("--pictures", place, "--pictures-idle", "5")[0]["args"]
+            at = args.index("--vision-exe")
+            self.assertIn(f"build-ncx-{build}-vision", args[at + 1])
+            self.assertEqual(args[at + 2:at + 6], ["--vision-gpu", card, "--vision-idle", "5"])
+            self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--front-layers"], layers)
+        self.write("build-ncx-hip-vision/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
+        self.assertIn("no build with a picture helper", self.nano("two-128k", "--dry-run", "--pictures", "r9700-1").stderr)
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)

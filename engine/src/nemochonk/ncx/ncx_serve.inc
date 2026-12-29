@@ -791,7 +791,11 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 std::string verr;
                 std::vector<uint16_t> emb;
                 try {
+#if defined(STRATA_MIXED_SPLIT)
+                    if (!ncx_load_image_rgb(image_paths[k], 0, 0, chw, &ih, &iw) || !g_pictures.encode(*vis, chw.data(), ih, iw, emb, gh, gw, verr)) {
+#else
                     if (!ncx_load_image_rgb(image_paths[k], 0, 0, chw, &ih, &iw) || !vis->encode(chw.data(), ih, iw, emb, gh, gw, verr)) {
+#endif
                         std::printf("ERR image_failed %s\n", verr.c_str());
                         bad = true;
                         break;

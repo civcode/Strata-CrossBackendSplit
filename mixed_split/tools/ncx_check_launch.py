@@ -94,6 +94,12 @@ def problems(cfg: dict, info=split_info) -> list[str]:
             bad.append("this build of the split reads no pictures: build it again, or leave out nemochonk_vision")
         if cfg.get("nemochonk_vision_device") not in ("cpu", "gpu"):
             bad.append('"nemochonk_vision_device" must be "cpu" or "gpu"')
+        if "--vision-exe" in args:
+            exe, card = value(args, "--vision-exe"), value(args, "--vision-gpu")
+            if not str(card or "").isdigit():
+                bad.append("the picture helper has no --vision-gpu CARD")
+            if not (info(exe) or {}).get("picture_helper") or (host and not host.get("picture_helper")):
+                bad.append(f"no build with a picture helper: {exe}. Build both again, or encode pictures on the processor")
         if not Path(str(cfg["nemochonk_vision"])).is_file():
             bad.append(f"the picture module is not there: {cfg['nemochonk_vision']}")
     return bad

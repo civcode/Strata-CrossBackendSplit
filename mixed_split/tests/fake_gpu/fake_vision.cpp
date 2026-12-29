@@ -1,15 +1,29 @@
 // The picture encoder's stand-in: one row per 28x28 cell, made from the cell's pixels.  The files are read by ncx's own reader.
 #include "ncx_vision.hpp"
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <thread>
 
-struct NcxVisionImpl {};
+struct NcxVisionImpl { bool gpu = false; int done = 0; };
 NcxVision::NcxVision() = default;
 NcxVision::~NcxVision() = default;
 bool NcxVision::load(const std::string& pack, bool use_gpu, std::string& err) {
-    if (pack.empty() || use_gpu) { err = "the stand-in encoder runs on the processor"; return false; }
-    return true;
+    const char* f = std::getenv("NCX_FAKE_VISION");
+    if (use_gpu && f && !std::strcmp(f, "load")) { err = "no load, for a test"; return false; }
+    if (use_gpu && f && !std::strcmp(f, "exit")) std::_Exit(7);
+    impl = std::make_unique<NcxVisionImpl>();
+    impl->gpu = use_gpu;
+    return !pack.empty();
 }
-bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string&) {
+bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string& err) {
+    const char* f = std::getenv("NCX_FAKE_VISION");
+    if (!impl) { err = "not loaded"; return false; }
+    if (impl->gpu && f && ++impl->done == 2) {  // the second picture of a helper fails
+        if (!std::strcmp(f, "error")) { err = "no picture, for a test"; return false; }
+        if (!std::strcmp(f, "die")) std::_Exit(8);
+        if (!std::strcmp(f, "hang")) std::this_thread::sleep_for(std::chrono::seconds(6));
+    }
     gh = h / 28; gw = w / 28;
     out.assign((size_t)gh * gw * 3072, 0);
     for (int r = 0; r < gh; ++r)
@@ -29,4 +43,4 @@ bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& ou
 }
 size_t NcxVision::vram_bytes() const { return 0; }
 size_t NcxVision::ram_bytes() const { return 0; }
-bool NcxVision::on_gpu() const { return false; }
+bool NcxVision::on_gpu() const { return impl && impl->gpu; }

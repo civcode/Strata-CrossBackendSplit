@@ -208,6 +208,9 @@ struct MixedArgs {
         else if (a == "--front-layers") worker().layers = std::atoi(nx().c_str());
         else if (a == "--front-gpu") worker().gpu = nx();
         else if (a == "--front-arg") worker().args.push_back(nx());
+        else if (a == "--vision-exe") g_pictures.exe = nx();
+        else if (a == "--vision-gpu") g_pictures.card = nx();
+        else if (a == "--vision-idle") g_pictures.idle_s = std::atof(nx().c_str());
         else if (a == "--stage") { if (std::sscanf(nx().c_str(), "%d/%d", &stage, &n_stages) != 2) bad = "--stage needs S/N"; }
         else if (a == "--stage-layers") { if (std::sscanf(nx().c_str(), "%d:%d", &begin, &end) != 2) bad = "--stage-layers needs BEGIN:END"; }
         else return false;
