@@ -196,6 +196,29 @@ public:
         return false;
     }
 
+    // ---- whole conversations in RAM (milestone M6).  Only the host decides which ones are kept; each stage stores its part.
+    /// Keep the session as conversation `id`: its `n` tokens (token_key `key`), the attention cache and the checkpoints at
+    /// the token counts `lens`.  The session itself stays as it is.  `bytes`: what this stage's copy takes.
+    virtual bool chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) {
+        (void) id; (void) key; (void) n; (void) lens; (void) bytes;
+        err = "this front stage keeps no conversations";
+        return false;
+    }
+    /// The session becomes conversation `id` at its checkpoint of `n` tokens (token_key `key`).  The copy stays.
+    /// False: the session is void until a Reset.
+    virtual bool chat_resume(int64_t id, int64_t key, int64_t n, std::string& err) {
+        (void) id; (void) key; (void) n;
+        err = "this front stage keeps no conversations";
+        return false;
+    }
+    /// Drop every kept conversation that is not in `ids`.  Tells how many attention and recurrent layers this stage has,
+    /// so that the host can say beforehand what a conversation will take.
+    virtual bool chat_keep(const std::vector<int64_t>& ids, int64_t& attention, int64_t& recurrent, std::string& err) {
+        (void) ids; (void) attention; (void) recurrent;
+        err = "this front stage keeps no conversations";
+        return false;
+    }
+
     /// Repeat a session operation on the front stage's session.
     virtual bool session(SessionOp op, int64_t a, int64_t b, std::string& err) = 0;
 

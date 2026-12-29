@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -147,6 +148,26 @@ struct ToyWorker : FrontBackend {
     std::mutex mu;
     std::map<int64_t, std::vector<uint32_t>> saved_at;
     bool ahead_end(std::string& err) override { return ahead.end(err); }
+    std::map<int64_t, std::pair<int64_t, std::vector<uint32_t>>> chats;
+    bool chat_park(int64_t id, int64_t, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) override {
+        if (n != pos || lens.empty()) { err = "stands elsewhere"; return false; }
+        chats[id] = {n, toy.state};
+        bytes = 100 + stage;
+        return true;
+    }
+    bool chat_resume(int64_t id, int64_t, int64_t n, std::string& err) override {
+        auto it = chats.find(id);
+        if (it == chats.end() || it->second.first != n) { err = "not kept"; return false; }
+        toy.state = it->second.second;
+        pos = n;
+        if (stage > 0) ends.reader.resync(static_cast<HandoffMark*>(region.slot(mark_slot(ends.in))));
+        return true;
+    }
+    bool chat_keep(const std::vector<int64_t>& ids, int64_t& a, int64_t& r, std::string&) override {
+        for (auto it = chats.begin(); it != chats.end();) it = std::find(ids.begin(), ids.end(), it->first) == ids.end() ? chats.erase(it) : std::next(it);
+        a = 2; r = 5 + stage;
+        return true;
+    }
     bool images(FrontImages&, std::string& err) override { err = "no images"; return false; }
     bool pl_run(int, int, const int32_t*, int64_t, std::string& err) override { err = "no"; return false; }
     bool pl_commit(int, int, std::string& err) override { err = "no"; return false; }
@@ -366,6 +387,26 @@ void test_read_ahead() {
     CHECK(!h.chain.ahead_begin({{8, 0}}, tok.data(), 4090, h.err) && !h.chain.broken());
 }
 
+void test_chats() {
+    Host h({2, 3});
+    std::vector<int32_t> out, want;
+    int64_t bytes = 0, a = 0, r = 0;
+    CHECK(h.reset() && h.forward({1, 2, 3, 4, 5}, false, out));
+    CHECK(!h.chain.chat_park(7, 1, 4, {4}, bytes, h.err) && h.err == "stage 0: stands elsewhere");
+    CHECK(h.chain.chat_park(7, 1, 5, {3, 5}, bytes, h.err) && bytes == 201);
+    const auto state = h.toy->state;
+    CHECK(h.forward({9, 8}, false, want));
+    CHECK(h.reset() && h.forward({6, 6, 6}, false, out) && h.chain.chat_park(8, 1, 3, {3}, bytes, h.err));
+    CHECK(h.forward({6, 7}, true, out) && !h.chain.chat_park(9, 1, 3, {3}, bytes, h.err) && h.err.find("waiting for its commit") != std::string::npos);
+    CHECK(h.chain.chat_resume(7, 1, 5, h.err));    // (it also ends the open window)
+    h.ends.reader.resync(static_cast<HandoffMark*>(h.region.slot(mark_slot(h.ends.in))));
+    h.toy->state = state; h.pos = 5;
+    CHECK(h.forward({9, 8}, false, out) && out == want);
+    CHECK(h.chain.chat_keep({8}, a, r, h.err) && a == 4 && r == 11 && h.workers[0]->chats.size() == 1 && h.workers[1]->chats.size() == 1);
+    CHECK(!h.chain.chat_resume(7, 1, 5, h.err) && !h.chain.chat_resume(8, 1, 0, h.err) && !h.chain.broken());
+    CHECK(!h.chain.chat_keep(std::vector<int64_t>(kLinkMaxKeep + 1), a, r, h.err) && !h.chain.broken());
+}
+
 void test_layers_and_marks() {
     std::vector<StageRange> r;
     std::string err;
@@ -420,6 +461,7 @@ int main() {
     test_same_output();
     test_failures();
     test_read_ahead();
+    test_chats();
     std::printf("stage chain: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

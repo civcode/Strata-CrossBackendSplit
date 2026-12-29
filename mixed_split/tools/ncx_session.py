@@ -2,12 +2,18 @@
 """An agent-like session against `ncx serve`, without Strata's server, and the comparison of two of them.
 
   ncx_session.py run CONFIG.json OUT.json [--turns 40] [--start 20000] [--answer 200] [--grow 1500] [--fresh] [--no-drafts]
+  ncx_session.py run CONFIG.json OUT.json --chats 4 [--alone] [--turns 5] ...
   ncx_session.py compare A.json B.json
 
 `run` starts the engine of a run config (exe, args, env, gpu) and sends the same requests every time: the prompt grows by each
 answer and a made-up tool result, sometimes goes back to an earlier state, sometimes another conversation comes between.
 Greedy, token IDs from a fixed seed. `--fresh` turns checkpoints off, `--no-drafts` drafting. The engine gets QUIT at the end
 and is never killed.
+
+`--chats N` holds N conversations of --start, 2x, 3x ... tokens and changes to the next one after every answer, --turns times
+round. `--alone` sends the same requests one conversation after the other: the reference, because there every turn goes on from
+the live state. With the conversation cache both must be identical. (Without it a change reads the whole prompt again, the
+written tokens then go through the prompt's kernels, and the answers may differ.) RAM is the PSS of the engine and its workers.
 
 Compare a split with one process that got the same requests with the same options. A comparison with `--fresh` only says
 something when one process passes it too: written tokens and prompt tokens go through different kernels."""
@@ -78,6 +84,46 @@ def command(cfg: dict, fresh: bool, drafts: bool) -> tuple[list[str], dict]:
     return [cfg["exe"], "serve", *args], env
 
 
+def ram_mib(root: int) -> int:
+    """PSS of a process and its children."""
+    kids: dict[int, list[int]] = {}
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            kids.setdefault(int((d / "stat").read_text().rsplit(")", 1)[1].split()[1]), []).append(int(d.name))
+        except (OSError, IndexError, ValueError):
+            continue
+    total, todo = 0, [root]
+    while todo:
+        p = todo.pop()
+        todo += kids.get(p, [])
+        try:
+            total += int(next(ln for ln in Path(f"/proc/{p}/smaps_rollup").read_text().splitlines() if ln.startswith("Pss:")).split()[1])
+        except (OSError, StopIteration):
+            continue
+    return total // 1024
+
+
+def chats(a, e) -> list[dict]:
+    size = [a.start * (k + 1) for k in range(a.chats)]
+    corpus = [prompt(size[k] + a.turns * a.grow + 100, 21 + k) for k in range(a.chats)]
+    ids, rows = [c[:n] for c, n in zip(corpus, size)], []
+    order = [(t, k) for t in range(a.turns) for k in range(a.chats)]
+    for t, k in sorted(order, key=lambda x: (x[1], x[0])) if a.alone else order:
+        t0 = time.time()
+        tok, last = e.ask(ids[k], a.answer)
+        f = last.split()
+        row = {"chat": k, "turn": t, "prompt": len(ids[k]), "resumed": e.resumed, "tokens": tok, "seconds": round(time.time() - t0, 3), "end": last, "ram_mib": ram_mib(e.p.pid)}
+        if f[:1] == ["DONE"]:
+            row |= {"read_ms": float(f[3]), "write_ms": float(f[4]), "first_s": round(row["seconds"] - float(f[4]) / 1e3, 3)}
+        rows.append(row)
+        print(f"round {t:2} chat {k}: {row['prompt']:7} tokens, {e.resumed:7} kept, first token after {row.get('first_s', 0):6.2f} s, RAM {row['ram_mib'] / 1024:5.1f} GiB, {last[:50]}", flush=True)
+        if not last:
+            break
+        at = size[k] + t * a.grow
+        ids[k] = ids[k] + tok + corpus[k][at:at + a.grow]
+    return rows
+
+
 def run(a) -> int:
     cfg = json.loads(Path(a.config).expanduser().read_text(encoding="utf-8"))
     cmd, env = command(cfg, a.fresh, not a.no_drafts)
@@ -88,7 +134,9 @@ def run(a) -> int:
     with open(out.with_suffix(".log"), "w", encoding="utf-8") as log:
         e = Engine(cmd, env, log)
         print(e.info.strip() or "the engine did not start, see " + str(out.with_suffix(".log")))
-        for t in range(a.turns if e.info else 0):
+        if a.chats > 1 and e.info:
+            rows = chats(a, e)
+        for t in range(a.turns if e.info and a.chats < 2 else 0):
             if t % 9 == 6:
                 ids = old[t - 3] + corpus[at:at + a.grow // 2]  # an earlier state goes on differently
             if t % 13 == 11:
@@ -108,13 +156,15 @@ def run(a) -> int:
             at += a.grow
         rc = e.quit()
     out.write_text(json.dumps({"config": a.config, "fresh": a.fresh, "drafts": not a.no_drafts, "info": e.info, "exit": rc, "turns": rows}), encoding="utf-8")
-    ok = rc == 0 and len(rows) == a.turns and all(r["end"].startswith("DONE") for r in rows)
+    ok = rc == 0 and len(rows) == a.turns * max(1, a.chats) and all(r["end"].startswith("DONE") for r in rows)
     print(("complete" if ok else "NOT COMPLETE") + f", exit code {rc}: {out}")
     return 0 if ok else 1
 
 
 def compare(a) -> int:
     x, y = (json.loads(Path(p).read_text(encoding="utf-8"))["turns"] for p in (a.a, a.b))
+    if x and "chat" in x[0]:  # the order of the conversations does not matter
+        x, y = (sorted(v, key=lambda r: (r["chat"], r["turn"])) for v in (x, y))
     bad = 0
     for r, s in zip(x, y):
         words = []
@@ -125,7 +175,7 @@ def compare(a) -> int:
             words.append(f"resumed at {r['resumed']} and {s['resumed']}")
         bad += bool(words)
         if words:
-            print(f"turn {r['turn']}: " + ", ".join(words))
+            print((f"chat {r['chat']} " if "chat" in r else "") + f"turn {r['turn']}: " + ", ".join(words))
             if r["tokens"] != s["tokens"]:
                 print("(the later prompts contain this answer, so they differ, too)")
                 break
@@ -140,10 +190,11 @@ def main() -> int:
     r = sub.add_parser("run")
     r.add_argument("config")
     r.add_argument("out")
-    for name, default in (("turns", 40), ("start", 20000), ("answer", 200), ("grow", 1500)):
+    for name, default in (("turns", 40), ("start", 20000), ("answer", 200), ("grow", 1500), ("chats", 1)):
         r.add_argument(f"--{name}", type=int, default=default)
     r.add_argument("--fresh", action="store_true")
     r.add_argument("--no-drafts", action="store_true")
+    r.add_argument("--alone", action="store_true")
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")

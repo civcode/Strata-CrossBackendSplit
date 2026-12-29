@@ -8,6 +8,7 @@ struct NcxFrontWorker final : ms::FrontBackend {
     int win_pos = 0;                          // where the open window started
     std::mutex book_mu;                       // while a prompt is read ahead, its thread and the link's both use the book
     std::vector<int64_t> ahead_saves;         // where the last plan keeps checkpoints
+    std::map<int64_t, NcxParkedConv> chats;   // this stage's parts of the conversations the host keeps
     ms::AheadRunner ahead;                    // (last: its thread ends before the rest goes)
     // the host names the parts to keep with every checkpoint; the spare places only cover parts of a branch it has left
     NcxFrontWorker(Engine& e_, NcxMixed& m_, int max_ckpts) : e(e_), mx(m_), book((size_t)std::max(1, max_ckpts) + 12, 0) {}  // (a plan is some checkpoints ahead of the host)
@@ -90,6 +91,54 @@ struct NcxFrontWorker final : ms::FrontBackend {
         return true;
     }
     bool ahead_end(std::string& err) override { return ahead.end(err); }
+    bool chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) override {
+        if (ahead.active()) { err = "a prompt is still read ahead"; return false; }
+        if (!book.check(key, n, "a conversation to keep", err)) return false;
+        if (e.pos != n) { err = "the state stands at " + std::to_string(e.pos) + " tokens, not at " + std::to_string(n); return false; }
+        try {
+            std::vector<NcxCkpt> cks;
+            for (const int64_t len : lens) {
+                const NcxCkpt* c = len >= 0 && len <= n ? book.find_part(book.key_at(len), len) : nullptr;
+                if (c) cks.push_back(*c);
+                else if (len != n) { err = "no checkpoint at " + std::to_string(len) + " tokens is kept here"; return false; }
+            }
+            NcxParkedConv p;
+            ncx_park_save(e, p, std::vector<int>(book.history().begin(), book.history().end()), {}, cks);  // (the one at the end is made here if need be)
+            bytes = (int64_t)p.total_bytes();
+            static const bool lose = std::getenv("NCX_SPLIT_TEST_LOSE_CHAT") != nullptr;  // tests: a part that is not kept
+            if (!lose || !mx.first()) chats[id] = std::move(p);
+            size_t all = 0;
+            for (const auto& [k, c] : chats) all += c.total_bytes();
+            std::fprintf(stderr, "[ncx] stage %d: conversations kept: %zu, %.1f MiB here\n", mx.stage, chats.size(), all / 1048576.0);
+        } catch (const std::bad_alloc&) {
+            err = "not enough RAM";
+            return false;
+        }
+        return true;
+    }
+    bool chat_resume(int64_t id, int64_t key, int64_t n, std::string& err) override {
+        if (ahead.active()) { err = "a prompt is still read ahead"; return false; }
+        const auto it = chats.find(id);
+        if (it == chats.end()) { err = "conversation " + std::to_string(id) + " is not kept here"; return false; }
+        const NcxCkpt* c = nullptr;
+        for (const auto& x : it->second.ckpts) if ((int64_t)x.toks.size() == n) c = &x;
+        if (!c || ms::token_key(c->toks.data(), n) != key) { err = "conversation " + std::to_string(id) + " has no such checkpoint at " + std::to_string(n) + " tokens here"; return false; }
+        e.img_active = false;
+        size_t moved = 0;
+        if (!ncx_park_restore(e, it->second, *c, moved)) { err = "no room for the attention cache"; return false; }
+        book.clear_stores();  // the live conversation's: its K/V rows are gone
+        book.set_history(std::vector<int32_t>(c->toks.begin(), c->toks.end()));
+        for (const auto& x : it->second.ckpts) {
+            const int64_t len = (int64_t)x.toks.size();
+            if (len <= n && std::equal(x.toks.begin(), x.toks.end(), c->toks.begin())) book.put_part(book.key_at(len), len, NcxCkpt(x));
+        }
+        return true;
+    }
+    bool chat_keep(const std::vector<int64_t>& ids, int64_t& attention, int64_t& recurrent, std::string&) override {
+        for (auto it = chats.begin(); it != chats.end();) it = std::find(ids.begin(), ids.end(), it->first) == ids.end() ? chats.erase(it) : std::next(it);
+        for (const auto& l : e.L) { attention += l.mixer == 2; recurrent += l.mixer == 1; }
+        return true;
+    }
     bool session(ms::SessionOp op, int64_t key, int64_t n, std::string& err) override {
         if (ahead.active()) {
             if (op == ms::SessionOp::Snapshot) {  // saved in passing, or about to be

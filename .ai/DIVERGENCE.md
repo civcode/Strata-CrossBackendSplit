@@ -30,11 +30,12 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_serve.inc`, requests | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
 | `ncx_pictures.inc` (new) | `--vision-exe EXE --vision-gpu CARD|cpu --vision-idle S`: the encoder in a process of its own (`ncx vision-worker`) on any card or the processor, there only while it is needed; on the processor a STOP or the end of the host ends it at once; if it fails, the host encodes on the processor. Works with and without a split. `NCX_PICTURE_GIB` (free memory it asks for, 4.0), `NCX_PICTURE_LIMIT_S` (120, on the processor 900) |
 | `ncx_serve.inc`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, pictures | The host encodes them (on the processor unless `--vision-mode gpu`) and sends the rows to the first stage, which puts them in place of the [IMG] tokens. The restore of a checkpoint comes before the encoding, so that a lost part makes every picture new again |
-| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build, backend, `images`, `picture_helper` and `picture_helper_cpu`; `ncx plan-stages` prints what every range of layers would need on this card |
+| `ncx_main.cu`, `main` | Reads the options and links the stages; a failed step ends the program with its message. `ncx split-info` prints protocol, build, backend, `images`, `picture_helper`, `picture_helper_cpu` and `chat_cache`; `ncx plan-stages` prints what every range of layers would need on this card |
 | `ncx_serve.inc`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, prompts | Prompts of two chunks and more are read ahead on every stage (`mixed_split/.../prompt_ahead.hpp`). `NCX_SPLIT_AHEAD=0`: stage after stage as before. `NCX_SPLIT_TEST_SLOW` for tests |
+| `ncx_serve.inc`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, conversations | Upstream's conversation cache (`--conversation-cache-mib`) works in a split: every stage keeps its part, the budget is the sum of all processes, only the host decides what goes. Off unless asked for: upstream's automatic size looks at one process. A request parks the live conversation before the workers go back or change. `NCX_SPLIT_TEST_LOSE_CHAT` for tests |
 | `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
 
-`mixed_split/` differs from the Qwen branch in: protocol 10 (prompts read ahead, layer range, place in the chain, chunk rows, cache format, build
+`mixed_split/` differs from the Qwen branch in: protocol 11 (conversations in RAM, prompts read ahead, layer range, place in the chain, chunk rows, cache format, build
 name), environment variables for a worker, `stage_chain.hpp`, `cmake/`, `tests/fake_gpu/`, and the include path of upstream's
 headers. `cache_drop_test` is gone: it tests a hook in the Qwen engine.
 

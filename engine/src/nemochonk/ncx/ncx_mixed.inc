@@ -241,6 +241,39 @@ struct NcxMixed {
         reader.resync(mark(stage - 1));
         return ok;
     }
+    // ---- whole conversations in RAM: the host decides, every stage keeps its part (--conversation-cache-mib, the sum of all)
+    bool own_reset = false;                       // host: the engine's reset is for this stage alone, the workers have their state
+    int64_t chat_attention = 0, chat_recurrent = 0;  // the workers' layers of both kinds
+    std::vector<int64_t> chats_kept = {-1};       // the last list sent
+    /// The workers drop every conversation but these.
+    void chat_keep(const std::vector<int64_t>& ids) {
+        if (ids == chats_kept) return;
+        std::string err;
+        if (!chain.chat_keep(ids, chat_attention, chat_recurrent, err)) fail(err);
+        chats_kept = ids;
+    }
+    /// All workers keep the conversation, or (false) none does once the next list is sent.
+    bool chat_park(int64_t id, const std::vector<int>& toks, const std::vector<int64_t>& lens, size_t& bytes) {
+        std::string err;
+        int64_t b = 0;
+        const int64_t n = (int64_t)toks.size();
+        chats_kept.push_back(id);
+        const bool ok = chain.chat_park(id, ms::token_key(toks.data(), n), n, lens, b, err);
+        if (!ok && chain.broken()) fail(err);
+        if (!ok) std::fprintf(stderr, "[ncx] mixed split: the conversation of %lld tokens is not kept: %s\n", (long long)n, err.c_str());
+        bytes = (size_t)b;
+        return ok;
+    }
+    /// Every worker goes on with conversation `id` at the checkpoint of `toks`.  False: as with `restore`.
+    bool chat_resume(int64_t id, const std::vector<int>& toks) {
+        if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
+        std::string err;
+        const int64_t n = (int64_t)toks.size();
+        const bool ok = chain.chat_resume(id, ms::token_key(toks.data(), n), n, err);
+        if (!ok && chain.broken()) fail(err);
+        if (!ok) std::fprintf(stderr, "[ncx] mixed split: the kept conversation of %lld tokens is lost, reading the prompt again: %s\n", (long long)n, err.c_str());
+        return ok;
+    }
     /// With Engine::reset: a new conversation on every stage.
     /// The encoder's rows for the new pictures of the prompt `ids` (its tail from `from` on), to the first stage.  After the
     /// restore or reset that starts a request: both drop what was left of the last one.  `imgs`: every picture of the prompt.
@@ -278,6 +311,7 @@ struct NcxMixed {
             ms::ahead_stop(ahead_ctl());
             if (!chain.ahead_end(err) && chain.broken()) fail(err);
         }
+        if (own_reset) { reader.resync(mark(stage - 1)); return; }
         if (!host()) print_times();
         if (host() && !chain.session(ms::SessionOp::Reset, 0, 0, err)) fail(err);
         if (!first()) reader.resync(mark(stage - 1));

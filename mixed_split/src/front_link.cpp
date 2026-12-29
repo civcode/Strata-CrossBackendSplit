@@ -483,6 +483,30 @@ int serve_loop(int fd, FrontBackend& backend, std::string& err, bool greeted, Li
             ok = backend.ahead_end(e);
             break;
         }
+        case Op::ChatPark:
+        case Op::ChatResume:
+        case Op::ChatKeep: {
+            std::vector<int64_t> v(f.payload.size() / sizeof(int64_t));
+            if (f.payload.size() % sizeof(int64_t) != 0 || v.size() > kLinkMaxKeep || (f.op == Op::ChatResume && !v.empty()) ||
+                (f.op != Op::ChatKeep && (f.b < 1 || f.b > id.max_context))) {
+                e = "bad conversation request";
+                break;
+            }
+            if (!v.empty()) std::memcpy(v.data(), f.payload.data(), f.payload.size());
+            if (window != 0 && f.op == Op::ChatPark) { e = "a window is still waiting for its commit"; break; }
+            int64_t out[2] = {0, 0};
+            if (f.op == Op::ChatPark) ok = backend.chat_park(f.a, f.c, f.b, v, out[0], e);
+            else if (f.op == Op::ChatKeep) ok = backend.chat_keep(v, out[0], out[1], e);
+            else {
+                pl_t[0] = pl_t[1] = 0;
+                window = 0;
+                ok = backend.chat_resume(f.a, f.c, f.b, e);
+                break;
+            }
+            reply_bytes.resize(sizeof out);
+            std::memcpy(reply_bytes.data(), out, sizeof out);
+            break;
+        }
         case Op::Session: {
             if (f.a < (int64_t) SessionOp::Reset || f.a > (int64_t) kLastSessionOp) { e = "bad session operation"; break; }
             // a Snapshot may carry the host's checkpoint chain (its token counts); nothing else has a payload
@@ -937,6 +961,46 @@ bool RemoteFrontStage::ahead_end(std::string& err) {
     Frame f;
     f.op = Op::AheadEnd;
     return call(f, -1, err);
+}
+
+bool RemoteFrontStage::call_numbers(Frame& f, const std::vector<int64_t>& payload, int64_t* out, size_t count, std::string& err) {
+    if (!greeted_) { err = "front link: no hello yet"; return false; }
+    if (payload.size() > kLinkMaxKeep) { err = "front link: too many numbers"; return false; }
+    f.payload.resize(payload.size() * sizeof(int64_t));
+    if (!payload.empty()) std::memcpy(f.payload.data(), payload.data(), f.payload.size());
+    std::vector<uint8_t> rep;
+    if (!call(f, -1, err, &rep)) return false;
+    if (rep.size() < count * sizeof(int64_t)) { err = "front link: a reply of the wrong size"; return false; }
+    if (count > 0) std::memcpy(out, rep.data(), count * sizeof(int64_t));
+    return true;
+}
+
+bool RemoteFrontStage::chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) {
+    Frame f;
+    f.op = Op::ChatPark;
+    f.a = id;
+    f.b = n;
+    f.c = key;
+    return call_numbers(f, lens, &bytes, 1, err);
+}
+
+bool RemoteFrontStage::chat_resume(int64_t id, int64_t key, int64_t n, std::string& err) {
+    Frame f;
+    f.op = Op::ChatResume;
+    f.a = id;
+    f.b = n;
+    f.c = key;
+    return call_numbers(f, {}, nullptr, 0, err);
+}
+
+bool RemoteFrontStage::chat_keep(const std::vector<int64_t>& ids, int64_t& attention, int64_t& recurrent, std::string& err) {
+    Frame f;
+    f.op = Op::ChatKeep;
+    int64_t out[2] = {0, 0};
+    if (!call_numbers(f, ids, out, 2, err)) return false;
+    attention = out[0];
+    recurrent = out[1];
+    return true;
 }
 
 bool RemoteFrontStage::hung_up() const {

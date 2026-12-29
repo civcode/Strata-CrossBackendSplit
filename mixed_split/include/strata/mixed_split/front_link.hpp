@@ -17,7 +17,7 @@
 
 namespace strata::mixed_split {
 
-constexpr uint32_t kLinkProtocol = 10;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
+constexpr uint32_t kLinkProtocol = 11;   // 2: Images; 3: PlRun / PlCommit / PlUndo, a hand-off per window parity;
                                         // 4: PfStart / PfWait, two prompt row buffers; 5: the drafter on the front stage
                                         // (MtpStatus, MtpPrefill, MtpDraft, MtpChain, MtpKvRestore; slots 6 and 7);
                                         // 6: MtpChainExtend (the guess gate); 7: slot 8, the drafter's prompt rows
@@ -28,6 +28,7 @@ constexpr uint32_t kLinkProtocol = 10;   // 2: Images; 3: PlRun / PlCommit / PlU
                                         // carries chunk rows, cache format and build; a backend may commit one-token
                                         // windows by itself (FrontBackend::one_token_windows_commit)
                                         // 10: AheadBegin / AheadEnd, both prompt buffers of a hop in full size
+                                        // 11: ChatPark / ChatResume / ChatKeep
 constexpr size_t kLinkMaxKeep = 4096;                // token counts a Snapshot's list may carry
 constexpr uint32_t kLinkMagic = 0x314c4653;          // "SFL1"
 constexpr size_t kLinkMaxPayload = size_t(16) << 20; // tokens of one prompt chunk, with room to spare
@@ -75,6 +76,8 @@ uint64_t file_fingerprint(const std::string& path);
 /// PfWait (`c` buffer): a prompt chunk read ahead (FrontStage::prefill_start, prefill_wait).  Every other operation
 /// but the drafter's ends a chunk in flight that nobody waited for.
 /// AheadBegin (`a` the chunks, `b` pos0; the AheadChunks, then all tokens), AheadEnd: a whole prompt read ahead.
+/// ChatPark (`a` id, `b` n, `c` key; int64 token counts; the reply carries the bytes), ChatResume (`a` id, `b` n, `c` key),
+/// ChatKeep (int64 ids; the reply carries two layer counts): conversations kept in RAM.
 /// The drafter (FrontStage::mtp_*): MtpPrefill (`a` n, `b` cell0, `c` source; int64 prompt length + n tokens), MtpDraft
 /// (`a` T, `b` p, `c` a; int32 max drafts, float min_p, T tokens; the reply carries the drafts), MtpChain (`a` T, `b` p,
 /// `c` a; int32 n_force, n_out, n_early, seq, T tokens, n_force tokens), MtpKvRestore (`a` upto), MtpChainExtend (`a`
@@ -83,7 +86,7 @@ uint64_t file_fingerprint(const std::string& path);
 enum class Op : uint16_t {
     Hello = 1, Run = 2, Commit = 3, Prefill = 4, Session = 5, Shutdown = 6, Images = 7, PlRun = 8, PlCommit = 9, PlUndo = 10,
     PfStart = 11, PfWait = 12, MtpPrefill = 13, MtpDraft = 14, MtpChain = 15, MtpKvRestore = 16, MtpStatus = 17,
-    MtpChainExtend = 18, AheadBegin = 19, AheadEnd = 20, Reply = 100
+    MtpChainExtend = 18, AheadBegin = 19, AheadEnd = 20, ChatPark = 21, ChatResume = 22, ChatKeep = 23, Reply = 100
 };
 constexpr bool drafter_op(Op op) { return (op >= Op::MtpPrefill && op <= Op::MtpKvRestore) || op == Op::MtpChainExtend; }
 
@@ -168,6 +171,9 @@ public:
     bool prefill_wait(int buf, std::string& err) override;
     bool ahead_begin(const std::vector<AheadChunk>& chunks, const int32_t* tokens, int64_t pos0, std::string& err) override;
     bool ahead_end(std::string& err) override;
+    bool chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) override;
+    bool chat_resume(int64_t id, int64_t key, int64_t n, std::string& err) override;
+    bool chat_keep(const std::vector<int64_t>& ids, int64_t& attention, int64_t& recurrent, std::string& err) override;
     bool mtp_prefill(int src, int64_t n, int64_t cell0, int64_t prompt_len, const int32_t* next_tokens, std::string& err) override;
     bool mtp_draft(const DraftCall& c, DraftOut& out, std::string& err) override;
     bool mtp_chain(const DraftCall& c, std::string& err) override;
@@ -190,6 +196,7 @@ private:
     std::atomic<bool> broken_{false};
     std::string broken_why_;   // (written under mu_, or at the hello before any other call)
     std::mutex mu_;            // one request and its reply at a time
+    bool call_numbers(Frame& req, const std::vector<int64_t>& payload, int64_t* out, size_t count, std::string& err);
     bool call(Frame& req, int pass_fd, std::string& err, std::vector<uint8_t>* reply = nullptr, int timeout_ms = kSameTimeout);
 };
 

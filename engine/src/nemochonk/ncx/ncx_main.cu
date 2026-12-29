@@ -5854,9 +5854,9 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (cmd == "split-info") {  // what ncx_check_launch.py compares
 #if defined(STRATA_USE_HIP)
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #else
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #endif
         return 0;
     }
@@ -5983,8 +5983,7 @@ int main(int argc, char** argv) {
         if (peer_dev_arg != -1) err = "--peer-* and two-GPU options do not go together with a split";
         if (!vision_pack.empty() && cmd != "serve") err = "a split reads pictures only with serve";
         if (vision_mode == "auto") vision_mode = "cpu";  // the planner knows nothing of an encoder on the host's card
-        if (conv_cache_mib_arg > 0) err = "the conversation cache is not supported in a split yet: use --conversation-cache-mib 0";
-        conv_cache_mib_arg = 0;  // (upstream's default would turn it on)
+        if (conv_cache_mib_arg < 0 || cmd != "serve") conv_cache_mib_arg = 0;  // only by request: upstream's own choice looks at one process
         if (!tmax_arg_set) { tmax = 2048; tmax_arg_set = true; }  // every stage reads prompts in the same chunks
         if (!kv_arg_set) { kv_arg = parse_kv_type(); kv_arg_set = true; }  // ... and keeps the same cache format
         (void)::setenv("NCX_ELASTIC_KV", "0", 1);  // the whole context is allocated at the start

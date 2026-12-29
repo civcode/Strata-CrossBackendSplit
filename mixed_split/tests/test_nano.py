@@ -113,6 +113,20 @@ class Nano(unittest.TestCase):
             self.write(path, ENGINE.format(backend, "").replace("10", "9")).chmod(0o755)
         self.assertIn("card after card", self.nano("triple-256k", "--dry-run", "--build", "pictures").stdout)
 
+    def test_chats(self):
+        def cache(*args):
+            r = self.nano("triple-256k", "--dry-run", *args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = json.loads((self.root / "out/nano/triple-256k.json").read_text())["args"]
+            return got[got.index("--conversation-cache-mib") + 1], r.stdout
+        self.assertEqual(cache()[0], "0")  # the stand-in is a build without it
+        self.assertIn("leave out --chats", self.nano("triple-256k", "--dry-run", "--chats", "4").stderr)
+        for path, backend in (("build-ncx-cuda-overlap/ncx", "cuda"), ("build-ncx-hip-overlap/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "chat_cache": true')).chmod(0o755)
+        self.assertEqual(cache()[0], "8192")
+        self.assertIn("up to 8 GiB of RAM for other chats", cache()[1])
+        self.assertEqual((cache("--chats", "2.5")[0], cache("--chats", "0")[0]), ("2560", "0"))
+
     def test_own_layers(self):
         def front(*args):
             r = self.nano(*args, "--dry-run")

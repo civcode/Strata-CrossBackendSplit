@@ -88,7 +88,6 @@ def test_refusals() -> None:
     refused("another cache format on the worker", "kv_type", *front(2, extra=("--kv", "q8_0")))
     refused("another context on the worker", "max_context", *front(2, extra=("--ctx", "4096")))
     refused("too little memory", "GiB are missing", *front(3), env={"FAKE_GPU_GIB": "1.9"})
-    refused("the conversation cache", "conversation cache", *front(3), "--conversation-cache-mib", "1024")
     r = ncx("front-stage", *BASE, "--stage", "0/2", "--stage-layers", "0:3")
     check(r.returncode != 0 and "not by hand" in r.stderr, "refused: a worker started by hand", r.stderr[-200:])
     check(not workers(), "no worker is left behind")
@@ -305,6 +304,70 @@ def test_ahead() -> None:
     check(not workers(), "the workers end when the host is gone while they read")
 
 
+def test_chats() -> None:
+    """M6: whole conversations kept in RAM, every stage its part."""
+    corpus = prompts()[3]
+    starts = [corpus[:4300], prompts()[1] + corpus[200:1400], prompts()[2] + corpus[900:3300], prompts()[0] + corpus[50:1300]]
+    order = [0, 1, 0, 2, 1, 0, 0, 3, 2, 1, 3, 0, 2, 0, 1]
+
+    def chats(s: Serve, go_back: bool = True) -> tuple[list, list]:
+        ids, out, kept = [list(x) for x in starts], [], []
+        for turn, k in enumerate(order):
+            if go_back and turn == 11:
+                ids[k] = ids[k][:4250] + corpus[7:60]  # an earlier state of a kept conversation goes on differently
+            a = s.ask(ids[k], 25)[0]
+            out.append(a)
+            kept.append(s.resumed)
+            ids[k] += a + corpus[turn * 30:turn * 30 + 40]
+        return out, kept
+
+    fresh = Serve("--spec", "0", "--prefix-cache", "0")
+    want, _ = chats(fresh)
+    fresh.end()
+    off = Serve("--spec", "0", *front(3))
+    got, without = chats(off)
+    off.end()
+    check(got == want and sum(k > 0 for k in without) <= 2, "without the cache every change of the conversation reads all of it", str(without))
+    for room in (("8000",), ("8000", "--conversation-cache-slots", "2")):
+        cache = ("--conversation-cache-mib", *room)
+        one = Serve("--spec", "1", *cache)
+        same, kept = chats(one)
+        one.end()
+        check(same == want and sum(k > 0 for k in kept) >= (10 if len(room) == 1 else 3), f"one process, cache {' '.join(room)}", str(kept))
+        for cut in [(3,), (6,), (2, 3), (1, 1, 4)]:
+            for spec in "0", "1":
+                s = Serve("--spec", spec, *cache, *front(*cut))
+                got, k = chats(s)
+                rc = s.end()
+                here = [int(ln.split("kept: ")[1].split(",")[0]) for ln in s.err.splitlines() if "conversations kept: " in ln]
+                check(len(here) >= 5 * len(cut) and max(here) <= (2 if len(room) > 1 else 5), "every stage drops what the host drops", str(here))
+                check(rc == 0 and got == want and k == kept and "is lost" not in s.err and "not kept" not in s.err and "conversation_cache_mib=8000" in s.info,
+                      f"the same with workers {cut}, drafting {spec}, cache {' '.join(room)}", f"{k} instead of {kept}, same {got == want}\n{s.err[-300:]}")
+    used = [float(ln.split("used=")[1].split("/")[0]) for ln in s.err.splitlines() if "used=" in ln]
+    s = Serve("--spec", "0", "--conversation-cache-mib", "60", *front(2, 3))
+    got, k = chats(s)
+    s.end()
+    small = [float(ln.split("used=")[1].split("/")[0]) for ln in s.err.splitlines() if "used=" in ln]
+    workers_mib = [float(ln.split(", ")[1].split()[0]) for ln in s.err.splitlines() if "conversations kept: " in ln]
+    check(got == want and max(workers_mib, default=0) < 60 and max(small, default=0) <= 60 < max(used) and sum(x > 0 for x in k) < sum(x > 0 for x in kept) + 3, "a small budget holds for all processes together", f"{small} {used} {k}")
+    s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_SPLIT_TEST_LOSE_CHAT": "1"})
+    got, k = chats(s)
+    check(s.end() == 0 and got == want and "is lost, reading the prompt again" in s.err, "a lost part leads to a full read, not to a wrong answer", str(k))
+    for nth in (9, 14, 40):
+        s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_SPLIT_TEST_REFUSE": str(nth)})
+        got, _ = chats(s, False)
+        bad = [i for i, x in enumerate(got) if len(x) < 25]
+        s2 = s.ask(starts[1], 25)[0]
+        check(s.end() == 0 and len(bad) == 1 and s2 == want[1], f"a step refused at {nth} costs one request, and kept conversations stay right", f"{bad} {s.err[-200:]}")
+    s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "60"})
+    first = s.ask(starts[0], 25)[0]
+    threading.Timer(0.25, lambda: s.p.stdin.write("STOP\n")).start()
+    _, last = s.ask(starts[2], 25)
+    b = s.ask(starts[1], 25)[0]
+    check(last.split()[5:6] == ["stopped"] and b == want[1] and s.ask(starts[0] + first + corpus[:40], 25)[0] == want[2] and s.resumed > 4300 and s.end() == 0,
+          "a prompt stopped half way is not kept, the conversation before it is", f"{last} {s.resumed}")
+
+
 def picture(name: str, w: int, h: int, seed: int) -> tuple[Path, list[int]]:
     """A file with noise, and its tokens in the prompt: per row of cells one [IMG] each and an [IMG_BREAK], at the end [IMG_END]."""
     p = W / f"{name}.ppm"
@@ -435,6 +498,20 @@ def test_pictures() -> None:
             check(took < 4 and time.monotonic() - t < 6 and gone(1) and (rc == 0) == (how == "QUIT"), f"{how} while a picture is encoded on the processor: engine and helper end at once",
                   f"exit {rc}, {took:.1f} s, helpers {helpers()}")
             s.end()
+    long = [t for t in prompts()[3] if t > 100][:1500]
+    seen = []
+    for cache in ("0", "8000"):
+        s = Serve("--spec", "0", *split_enc, *front(2, 3), "--conversation-cache-mib", cache)
+        out, kept = [], []
+        talks = [long + pic[1] + long[:200] for pic in (cat, dog, wide)]
+        for _ in range(3):
+            for k, pic in enumerate((cat, dog, wide)):
+                out.append(s.ask(talks[k], 20, f"image={pic[0]}")[0])
+                kept.append(s.resumed)
+                talks[k] += out[-1] + long[40:70]
+        check(s.end() == 0, "conversations with pictures", s.err[-200:])
+        seen.append((out, kept))
+    check(seen[0][0] == seen[1][0] and not any(seen[0][1]) and all(seen[1][1][3:]), "kept conversations with other pictures and the same words are told apart", str(seen))
     s = Serve("--spec", "0", *split_enc, "--vision-exe", "/nowhere/ncx", "--vision-gpu", "1", *front(3))
     got, _ = talk_pictures(s)
     check(s.end() == 0 and got == want and "cannot start" in s.err, "a program that is not there: the processor")
@@ -465,6 +542,17 @@ def test_tools() -> None:
     check(r.returncode == 0, "the launch check accepts config and log", r.stdout + r.stderr)
     r = subprocess.run([*chk, str(W / "split.json"), "--log", str(W / "one-out.log")], capture_output=True, text=True)
     check(r.returncode == 1 and "linked" in r.stdout, "and refuses the log of one process", r.stdout)
+    kept = {**split, "args": [*args, "--conversation-cache-mib", "4000", *front(3)]}
+    (W / "kept.json").write_text(json.dumps(kept))
+    small = ["--chats", "3", "--turns", "4", "--start", "1500", "--answer", "20", "--grow", "60"]
+    for name, more in (("kept", []), ("split", ["--alone"])):
+        r = subprocess.run([*tool, "run", str(W / f"{name}.json"), str(W / f"{name}-chats.json"), *small, *more], capture_output=True, text=True)
+        rows = json.loads((W / f"{name}-chats.json").read_text())["turns"]
+        check(r.returncode == 0 and sum(x["resumed"] > 0 for x in rows) == 9 and all(x["ram_mib"] > 10 for x in rows), f"three chats with {name}.json", r.stdout[-400:] + r.stderr[-300:])
+    r = subprocess.run([*tool, "compare", str(W / "kept-chats.json"), str(W / "split-chats.json")], capture_output=True, text=True)
+    check(r.returncode == 0, "changing the chat gives the answers of chats that were never left", r.stdout)
+    r = subprocess.run([*chk, str(W / "kept.json"), "--log", str(W / "kept-chats.log")], capture_output=True, text=True)
+    check(r.returncode == 0, "the launch check accepts the conversation cache", r.stdout + r.stderr)
 
 
 def test_placement() -> None:

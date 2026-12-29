@@ -106,7 +106,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
   (pageable) RAM. The Qwen branch replaced this kind of copy with a pinned buffer after the host crash of 19 November,
   where that path was suspected but not proven (`.ai/HARDENING.md` there). This branch carries the same kind of fix
   (`.ai/DIVERGENCE.md`); two 14-turn sessions passed with it (report m0001). Longer runs are still untested: start every
-  process with `--conversation-cache-mib 0`, and watch RAM and swap.
+  process with `--conversation-cache-mib 0` until handoff m0015 has passed, and watch RAM and swap.
   `ncx` turns this cache on by itself (up to 8 GiB) when the option is missing.
 
 ## Measuring

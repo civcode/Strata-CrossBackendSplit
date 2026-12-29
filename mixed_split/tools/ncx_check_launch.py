@@ -46,8 +46,9 @@ def problems(cfg: dict, info=split_info) -> list[str]:
     env = cfg.get("env") or {}
     if str(env.get("HSA_ENABLE_SDMA")) != "0":
         bad.append('"env" needs "HSA_ENABLE_SDMA": "0"')
-    if value(args, "--conversation-cache-mib") != "0":
-        bad.append('"args" needs "--conversation-cache-mib", "0"')
+    chats = str(value(args, "--conversation-cache-mib") or "")
+    if not chats.isdigit():
+        bad.append('"args" needs "--conversation-cache-mib" with a number; "0" keeps no other conversation')
     ws = workers(args)
     if not ws:
         bad.append("no --front-exe: this is not a split")
@@ -89,6 +90,8 @@ def problems(cfg: dict, info=split_info) -> list[str]:
             bad.append(f"{flag} does not go together with a split")
     if "--vision" in args:
         bad.append('--vision does not belong in "args": name the picture module in "nemochonk_vision"')
+    if chats.isdigit() and int(chats) > 0 and host and not host.get("chat_cache"):
+        bad.append("this build of the split keeps no conversations in RAM: build it again, or set --conversation-cache-mib 0")
     if cfg.get("nemochonk_vision"):
         if host and not host.get("images"):
             bad.append("this build of the split reads no pictures: build it again, or leave out nemochonk_vision")
@@ -114,8 +117,9 @@ def log_problems(cfg: dict, log: str) -> list[str]:
     for s in range(n):
         if not re.search(rf"mixed split: stage {s}/{n} holds layers \d+:\d+ of \d+", log):
             bad.append(f"the log does not name the layers of stage {s}")
-    if "auto conversation cache" in log or "conversation cache ON" in log:
-        bad.append("the conversation cache is on")
+    chats = str(value([str(a) for a in cfg.get("args", [])], "--conversation-cache-mib") or "0")
+    if "auto conversation cache" in log or ("conversation cache ON" in log) != (chats != "0"):
+        bad.append(f"the conversation cache is not as the config says ({chats} MiB)")
     return bad
 
 

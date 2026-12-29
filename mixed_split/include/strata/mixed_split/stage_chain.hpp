@@ -140,6 +140,24 @@ public:
         }
         return ok;
     }
+    /// Conversations in RAM.  `bytes`, `attention` and `recurrent` are the sums over all workers.
+    bool chat_park(int64_t id, int64_t key, int64_t n, const std::vector<int64_t>& lens, int64_t& bytes, std::string& err) {
+        bytes = 0;
+        return each([&](RemoteFrontStage& f, std::string& e) { int64_t b = 0; const bool ok = f.chat_park(id, key, n, lens, b, e); bytes += b; return ok; }, err);
+    }
+    bool chat_resume(int64_t id, int64_t key, int64_t n, std::string& err) {
+        return each([&](RemoteFrontStage& f, std::string& e) { return f.chat_resume(id, key, n, e); }, err);
+    }
+    bool chat_keep(const std::vector<int64_t>& ids, int64_t& attention, int64_t& recurrent, std::string& err) {
+        attention = recurrent = 0;
+        return each([&](RemoteFrontStage& f, std::string& e) {
+            int64_t a = 0, r = 0;
+            const bool ok = f.chat_keep(ids, a, r, e);
+            attention += a;
+            recurrent += r;
+            return ok;
+        }, err);
+    }
     bool hung_up() const {
         for (const auto& f : w_) if (f->hung_up()) return true;
         return false;

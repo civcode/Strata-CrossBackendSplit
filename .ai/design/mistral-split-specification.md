@@ -154,13 +154,13 @@ A wrong number is a protocol error, never a reason to wait. Waiting for the read
 
 FrontLink stays as it is: one local stream socket per worker, one request at a time, one reply per request. Rows never travel on it.
 
-### Identity (protocol 10)
+### Identity (protocol 11)
 
 Host and worker must agree on every field before the first window. Any difference refuses the start.
 
 | Field | Status | Meaning |
 | --- | --- | --- |
-| `protocol` | 10 | Both builds speak the same version |
+| `protocol` | 11 | Both builds speak the same version |
 | `model_fingerprint` | changed | `ncx` has no `index.txt`: use the file size and a hash of the file header |
 | `n_layers` | kept | Layer list length of the whole model |
 | `layer_begin`, `layer_end` | new, replace `front_end` | The worker’s range |
@@ -279,7 +279,12 @@ If a worker no longer has the part, the host resets every stage and reads the wh
 
 ### Conversation cache in RAM
 
-Upstream turns this cache on by itself, with up to 8 GiB. Version 1 must start every process with `--conversation-cache-mib 0` and refuse any other value. M6 adds Park, Unpark and Drop on all stages.
+Upstream turns this cache on by itself, with up to 8 GiB. In a split it works only with an explicit `--conversation-cache-mib N` (M6, written). N is the sum of all processes.
+
+- **The host decides, the workers store.** `ChatPark` (id, token count, key, checkpoint positions) makes every worker copy its attention rows and its parts of these checkpoints. The host keeps its own copy only when all workers have said yes. `ChatKeep` sends the ids of all conversations the host still holds, before a new one is stored, so that the workers make room first.
+- **Order within a request:** park the live conversation, then `ChatResume` or `Restore` on the workers, then the host's own part. Nothing is parked after a worker has moved on.
+- **A worker checks** token count and key of its state before it stores or resumes. After a stopped prompt the stages stand at different positions: then the conversation is not kept, and the next visit reads it again.
+- **Size:** 10 KiB per token for all attention layers, 27 MiB per checkpoint, up to 12 checkpoints: about 1.3 GiB for 100,000 tokens.
 
 ## 9. Changes in `ncx`
 

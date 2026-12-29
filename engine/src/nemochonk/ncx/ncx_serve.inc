@@ -133,8 +133,15 @@ struct NcxParkedConv {
     int prompt_len = 0;  // token length of the turn's prompt so thinking-turn follow-ups supersede prior snapshots (#10551)
     int mtp_mpos = 0, mtp_mpos_lo = 0, mtp_ring_max = 0, mtp_w = 0;
     uint64_t used = 0;
+#if defined(STRATA_MIXED_SPLIT)
+    int64_t id = 0;
+    size_t elsewhere = 0;  // the workers' parts
+#endif
     size_t total_bytes() const {
         size_t bytes = dsa_kv.size() + mtp_ring.size() + toks.size() * sizeof(int);
+#if defined(STRATA_MIXED_SPLIT)
+        bytes += elsewhere;
+#endif
         for (const auto& c : ckpts) bytes += c.blob.size() + c.hprev.size() * 2 + c.toks.size() * sizeof(int);
         return bytes;
     }
@@ -506,9 +513,9 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
 #if defined(STRATA_MIXED_SPLIT)
     if (e.mx)
         std::printf("INFO engine=ncx-serve-0 arch=nemochonk backend=cuda gpus=%d stages=%d layers=%s blocks=%d vocab=%d chunk=%d vram_experts=%d/%d expert_slots=%d experts=%d "
-                    "expert_cache_mib=0 mtp=%d images=%d prefix_cache=%d conversation_cache_mib=0 conversation_cache_slots=0\n",
+                    "expert_cache_mib=0 mtp=%d images=%d prefix_cache=%d conversation_cache_mib=%d conversation_cache_slots=%d\n",
                     e.mx->n_stages, e.mx->n_stages, e.mx->layer_words().c_str(), e.mx->n_layers, VOCAB, tmax, e.mx->n_moe * NEXP, e.mx->n_moe * NEXP,
-                    e.mx->n_moe * NEXP, e.mx->n_moe * NEXP, e.mtp.loaded ? 1 : 0, vis ? 1 : 0, prefix_cache ? 1 : 0);
+                    e.mx->n_moe * NEXP, e.mx->n_moe * NEXP, e.mtp.loaded ? 1 : 0, vis ? 1 : 0, prefix_cache ? 1 : 0, conv_on ? conv_cache_mib : 0, conv_on ? conv_cache_slots : 0);
     else
 #endif
     std::printf("INFO engine=ncx-serve-0 arch=nemochonk backend=cuda gpus=1 blocks=44 vocab=%d chunk=%d vram_experts=%d/%d expert_slots=%d experts=%d "
@@ -550,7 +557,33 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         }
         return acc == n10;
     };
+#if defined(STRATA_MIXED_SPLIT)
+    bool chat_settled = false;  // this request's parking is done: the workers' state has moved on
+    int64_t chat_ids = 0;
+    auto chat_list = [&]() {
+        std::vector<int64_t> v;
+        for (const auto& pp : parked) v.push_back(pp->id);
+        return v;
+    };
+    auto chat_need = [&](int len, const std::vector<NcxImgSig>& imgs) -> size_t {  // the workers' share of ncx_park_need_bytes
+        size_t n_ck = 0, n_tok = (size_t)len;
+        bool has_end = false;
+        for (const auto& c : cks) {
+            if (c.toks.size() < 16 || c.toks.size() > (size_t)len) continue;
+            if (ncx_lcp(c.toks, live, c.toks.size()) < c.toks.size() || !ncx_imgs_match_live(c.imgs, imgs)) continue;
+            ++n_ck;
+            n_tok += c.toks.size();
+            has_end = has_end || c.toks.size() == (size_t)len;
+        }
+        if (!has_end) { ++n_ck; n_tok += (size_t)len; }
+        return (size_t)e.mx->chat_attention * ncx_dsa_kv_layer_bytes(e, len) + n_ck * (size_t)e.mx->chat_recurrent * ncx_ckpt_layer_bytes() + (size_t)e.mx->stage * n_tok * sizeof(int);
+    };
+    if (e.mx && conv_on) e.mx->chat_keep({});
+#endif
     auto park_live = [&](const NcxParkedConv* protect = nullptr) {
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx && chat_settled) return;
+#endif
         if (!conv_on || e.pos < conv_min_tokens || live.size() < (size_t)e.pos) return;
         std::vector<NcxImgSig> cur_imgs;
         if (!imgs_at_pos((size_t)e.pos, cur_imgs)) return;
@@ -578,7 +611,11 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                 ++i;
             }
         }
+#if defined(STRATA_MIXED_SPLIT)
+        const size_t need = ncx_park_need_bytes(e, e.pos, live, cur_imgs, cks) + (e.mx ? chat_need(e.pos, cur_imgs) : 0);
+#else
         const size_t need = ncx_park_need_bytes(e, e.pos, live, cur_imgs, cks);
+#endif
         if (need > conv_cache_bytes) return;
         while ((int)parked.size() >= conv_cache_slots || parked_bytes + need > conv_cache_bytes) {
             size_t victim = parked.size();
@@ -593,7 +630,18 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         }
         const double tp0 = now_s();
         std::unique_ptr<NcxParkedConv> p(new NcxParkedConv());
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx) e.mx->chat_keep(chat_list());  // what was dropped above makes room on the workers, too
+#endif
         ncx_park_save(e, *p, live, cur_imgs, cks);
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx) {
+            p->id = ++chat_ids;
+            std::vector<int64_t> lens;
+            for (const auto& c : p->ckpts) lens.push_back((int64_t)c.toks.size());
+            if (!e.mx->chat_park(p->id, p->toks, lens, p->elsewhere)) { e.mx->chat_keep(chat_list()); return; }
+        }
+#endif
         p->prompt_len = (live_prompt_len > 0 && (size_t)live_prompt_len <= len) ? live_prompt_len : (int)len;
         p->used = ++park_clock;
         const size_t pb = p->total_bytes();
@@ -773,8 +821,27 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             }
         }
 #if defined(STRATA_MIXED_SPLIT)
-        // before the pictures: when a stage lost its part, all stages read the whole prompt, and every picture in it is new again
-        if (e.mx && best && !e.mx->restore(best->toks)) best = nullptr;
+        // before the pictures: when a stage lost its part, all stages read the whole prompt, and every picture in it is new again.
+        // The live conversation is parked here, as it would be below, because the workers leave it now.
+        if (e.mx) {
+            const bool deeper = best_parked_ckpt && (!best || best_parked_ckpt->toks.size() > best->toks.size());
+            chat_settled = false;
+            if (deeper) { best_parked->used = ++park_clock; park_live(best_parked); }
+            else if (!best || (conv_on && live.size() > best->toks.size() && (int)(live.size() - ncx_lcp(live, ids, live.size())) >= conv_min_tokens)) park_live();
+            chat_settled = true;
+            if (conv_on) e.mx->chat_keep(chat_list());
+            if (deeper && !e.mx->chat_resume(best_parked->id, best_parked_ckpt->toks)) {
+                for (size_t i = 0; i < parked.size(); ++i) {
+                    if (parked[i].get() != best_parked) continue;
+                    parked_bytes -= best_parked->total_bytes();
+                    parked.erase(parked.begin() + (long)i);
+                    break;
+                }
+                best_parked = nullptr;
+                best_parked_ckpt = nullptr;
+                best = nullptr;
+            } else if (!deeper && best && !e.mx->restore(best->toks)) best = nullptr;
+        }
 #endif
         const bool use_parked = best_parked && best_parked_ckpt && (!best || best_parked_ckpt->toks.size() > best->toks.size());
         const NcxCkpt* chosen = use_parked ? best_parked_ckpt : best;
@@ -846,7 +913,14 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             have_prev = true;
             const double tr0 = now_s();
             size_t h2d_bytes = 0;
+#if defined(STRATA_MIXED_SPLIT)
+            if (e.mx) e.mx->own_reset = true;  // the workers have resumed already
+            const bool here = ncx_park_restore(e, *best_parked, *best_parked_ckpt, h2d_bytes);
+            if (e.mx) e.mx->own_reset = false;
+            if (!here) {
+#else
             if (!ncx_park_restore(e, *best_parked, *best_parked_ckpt, h2d_bytes)) {
+#endif
                 e.reset();
                 e.mtp.reset_ring(0);
                 live.clear();
