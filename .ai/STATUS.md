@@ -1,9 +1,9 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0012** on the new branch `mistral/m5-overlap`: prompts read by all cards at once (M5, begun on 2026-12-29 on the Human User's word). Pictures are done and merged (report m0011). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **the Human User.** No handoff is open. M5 is done and merged (report m0012). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
-and the builds `build-ncx-hip-pictures` and `build-ncx-cuda-pictures`, both from `b9c8ca730`. Way back: `--build vision`, then `--build split` (before pictures). **Do not delete or rebuild any of these while he works with them.**
+and the builds `build-ncx-hip-overlap` and `build-ncx-cuda-overlap`, both from `8b045f672`. Way back: `--build pictures` (without read-ahead), then `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
 
 **Pictures, decided by the Human User on 2026-12-29:** encoded on the processor by default; `./nano NAME --vision 4070|r9700-1|r9700-2` uses a card. Everywhere loaded only when needed.
 **Report m0009: passed.** The helper reads every picture right on the 4070 and the first R9700, frees the card after 60 s and gives way when it is full. Full page, first token: processor 38.8 s,
@@ -12,8 +12,12 @@ and the builds `build-ncx-hip-pictures` and `build-ncx-cuda-pictures`, both from
 **Report m0011: passed.** Ctrl+C during a page on the processor ends everything in 0.93 s, a client that goes away stops the page, the cards and `--vision-idle -1` work.
 Open, small: the coding request ran at 168 instead of 176 tok/s, one run, same answer.
 
+**Report m0012 (2026-12-29): M5 passed.** All cards read a long prompt at once; every answer is identical to reading card after card. `triple-256k`: 102,850 tokens in 15.8 s instead of 35.8,
+21,249 in 3.4 instead of 7.4, 4,533 in 1.1 instead of 1.8; no change below 2,048. `two-128k`: 1.55 times. Five long reads in a row: 51 instead of 42 dB(A), hotspot 93 instead of 86 C, 15% less energy.
+On by default in `./nano`; `--read-ahead off` is the quieter way. Open: the cut 14+12+14 could read about 7% faster (computed).
+
 **The goal since 2026-12-28 (the Human User):** a quiet setup with an even load and little RAM, at about the speed of one R9700. Speed alone does
-not justify the split (report m0003). **Order:** overlapped reading (M5) beside the daily use. M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
+not justify the split (report m0003). **Order:** daily use. M6 and M7 wait. **Handoff m0004 is skipped on his word;** its session check is part of m0005.
 
 **Report m0007 (2026-12-29): the encoder works on both R9700s and the 4070, all pictures read right.** On the second R9700, where `nano` had it, the
 hotspot reached **108 C** and the sound 64 dB(A); on the first R9700 92 C and 41 dB(A), in a shorter run. A full page: 6 s instead of 38 s. Open: why
@@ -84,12 +88,12 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/m3-sessions` | checkpoints on every stage | m0004 skipped, checked in m0005 |
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
 | `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, m0009 to m0011 passed; merged on 2026-12-29 |
-| `mistral/m5-overlap` | prompts read ahead on every stage | m0012, open |
+| `mistral/m5-overlap` | prompts read ahead on every stage | m0012 passed; merged on 2026-12-29. Work goes on here |
 
 - **From m0006 on, work and handoffs are on `mistral/vision`;** from m0002 to m0005 they were on `mistral/m4-mixed-cards`, which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
 - `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. `mistral/m4-mixed-cards` followed as a whole after report m0005, because that is the build that was tested.
 - **Checked without a GPU:** the full CUDA build of M1 links; every branch compiles for sm_89 and type-checks for gfx1201 (HIP 5.7 headers); with a stand-in for the GPU runtime, two to four real processes give the results of one on a toy model (`mixed_split/tests/fake_gpu`).
 - **Not tested yet:** sessions of hours, other cards than these three, contexts above 128K in a split.
-- M5 is written and passes 183 stand-in checks, no card has run it. M6 and M7 are not started.
+- M6 and M7 are not started.
 - **RAM in a split:** a stage must hold all its experts on its card, and then `ncx` makes no copy of them in RAM. The 25 to 30 GiB pinned in m0001 belong to a card that holds only a part. Measured in m0002.
 - **Last known-good on the hardware:** the split on two R9700s, 4070 + R9700 and all three, `c156e49c4` (report m0005); one process with server and drafting, `0b5104e45` (report m0001).

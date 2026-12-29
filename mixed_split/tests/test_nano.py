@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-ENGINE = '#!/bin/sh\necho \'{{"protocol": 9, "build": "x", "backend": "{}"{}}}\'\n'
+ENGINE = '#!/bin/sh\necho \'{{"protocol": 10, "build": "x", "backend": "{}"{}}}\'\n'
 SERVER = """import json, os, signal, sys, time
 cfg = json.load(open(sys.argv[sys.argv.index("--config") + 1]))
 print("sdma", os.environ.get("HSA_ENABLE_SDMA"), cfg["env"]["HSA_ENABLE_SDMA"], "ctx", cfg["ctx"], "any", "--any-model" in sys.argv, flush=True)
@@ -32,7 +32,7 @@ class Nano(unittest.TestCase):
         (self.root / "mixed_split").mkdir()
         shutil.copy(REPO / "nano", self.root / "nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
-        for path, backend in (("build-ncx-cuda-pictures/ncx", "cuda"), ("build-ncx-hip-pictures/strata-nemochonk", "hip")):
+        for path, backend in (("build-ncx-cuda-overlap/ncx", "cuda"), ("build-ncx-hip-overlap/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "images": true, "picture_helper": true, "picture_helper_cpu": true')).chmod(0o755)
         self.write("terminal/serve/server.py", SERVER)
         (self.root / "terminal/.venv/bin").mkdir(parents=True)
@@ -86,31 +86,40 @@ class Nano(unittest.TestCase):
         cfg, words = config()
         self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
         self.assertIn("text and pictures (cpu, loaded when needed)", words)
-        self.assertIn("build-ncx-hip-pictures", cfg["exe"])
+        self.assertIn("build-ncx-hip-overlap", cfg["exe"])
         at = cfg["args"].index("--vision-exe")
         self.assertEqual(cfg["args"][at + 1:at + 6], [cfg["exe"], "--vision-gpu", "cpu", "--vision-idle", "60"])
         self.assertIn("(cpu, loaded at the start)", config("--vision-idle", "-1")[1])
         for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "15"]), ("r9700-2", "hip", "1", ["14", "15"])):
             args = config("--vision", place, "--vision-idle", "5")[0]["args"]
             at = args.index("--vision-exe")
-            self.assertIn(f"build-ncx-{build}-pictures", args[at + 1])
+            self.assertIn(f"build-ncx-{build}-overlap", args[at + 1])
             self.assertEqual(args[at + 2:at + 6], ["--vision-gpu", card, "--vision-idle", "5"])
             self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--front-layers"], layers)
-        self.write("build-ncx-hip-pictures/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true'))  # the build of report m0009
+        self.write("build-ncx-hip-overlap/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true'))  # the build of report m0009
         cfg, words = config()
         self.assertNotIn("--vision-exe", cfg["args"])
         self.assertIn("(cpu, loaded at the start)", words)
         self.assertIn("--vision-exe", config("--vision", "r9700-1")[0]["args"])
-        self.write("build-ncx-hip-pictures/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
+        self.write("build-ncx-hip-overlap/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
         self.assertIn("no build with a picture helper", self.nano("two-128k", "--dry-run", "--vision", "r9700-1").stderr)
+
+    def test_read_ahead(self):
+        for option, env, word in (([], None, "all cards at once"), (["--read-ahead", "on"], None, "all cards at once"), (["--read-ahead", "off"], "0", "card after card")):
+            r = self.nano("triple-256k", "--dry-run", *option)
+            self.assertIn(word, r.stdout)
+            self.assertEqual(json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_AHEAD"), env)
+        for path, backend in (("build-ncx-cuda-pictures/ncx", "cuda"), ("build-ncx-hip-pictures/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, "").replace("10", "9")).chmod(0o755)
+        self.assertIn("card after card", self.nano("triple-256k", "--dry-run", "--build", "pictures").stdout)
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)
         self.assertIn("no 'x'", self.nano("x").stderr)
         (self.root / "m.gguf").unlink()
         self.assertIn("model file is not there", self.nano("two-128k", "--dry-run").stderr)
-        (self.root / "build-ncx-cuda-pictures/ncx").unlink()
-        self.assertIn("not built yet: build-ncx-cuda-pictures/ncx", self.nano("triple-256k").stderr)
+        (self.root / "build-ncx-cuda-overlap/ncx").unlink()
+        self.assertIn("not built yet: build-ncx-cuda-overlap/ncx", self.nano("triple-256k").stderr)
 
     def test_start_stop_and_logs(self):
         for sig, whole in ((signal.SIGINT, True), (signal.SIGTERM, False), (signal.SIGHUP, False)):

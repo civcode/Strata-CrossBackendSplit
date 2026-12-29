@@ -25,7 +25,7 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M2 Serving | Drafting and the Strata server | 2× R9700 | Done (m0003) |
 | M3 Sessions | Agent conversations with checkpoints | 2× R9700 | Done (m0005) |
 | M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Done (m0005) |
-| M5 Overlap | Faster prompts, three cards | all | Written, handoff m0012 |
+| M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
 | M6 RAM cache | Fast switching between conversations | all | Not started |
 | M7 Pipelining | Faster writing | all | Not started |
 
