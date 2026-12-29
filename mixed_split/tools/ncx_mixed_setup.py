@@ -27,6 +27,7 @@ from pathlib import Path
 from ncx_check_launch import problems, split_info, value
 
 DRAFT_HOLD_GIB = 0.35  # Strata's server starts a drafting engine with --vram-gib = card less this (nemochonk_family.DRAFT_HOLD_DMTP5_GIB)
+VISION_HOLD_GIB = 3.0  # the encoder on the host's card: 1.6 GiB of weights and up to about 1 GiB while it works
 LAYER_MS = {"cuda": 0.26, "hip": 0.40}  # per layer and drafting window of about 4 rows, report m0005
 HOST_MS = 2.0  # head, sampling and drafter, on the last stage
 DROP = {"--serve": 0, "--vision": 1, "--vision-mode": 1, "--gpus": 1, "--gpu-ids": 1, "--peer-device": 1, "--peer-share0": 1, "--vram-gib": 1, "--vram-gib1": 1, "--ram-gib": 1,
@@ -110,15 +111,15 @@ def cuts(tables: list[dict], hold: float, layer_ms: list[float] | None = None, h
     return sorted(out, key=lambda c: (max(0.0, round(max(c["ms"]) - best - 0.1, 2)), -room(c)))
 
 
-def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str, vision: str = "") -> dict:
+def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str, vision: str = "", vision_device: str = "cpu") -> dict:
     cfg = {k: v for k, v in base.items() if not k.startswith("nemochonk_vision") and k not in ("vision", "vision_device", "gpus", *SERVER_KEYS)}
     exe, card = stages[-1]
     args = [*kept_args([str(a) for a in base["args"]]), "--ctx", str(ctx), "--tmax", str(tmax), "--kv", kv, "--conversation-cache-mib", "0"]
     for (w_exe, w_card), k in zip(stages, layers):
         args += ["--front-exe", w_exe, "--front-layers", str(k), "--front-gpu", w_card]
     cfg.update(exe=exe, gpu=int(card), backend=backend, ctx=ctx, args=args, env={**(base.get("env") or {}), "HSA_ENABLE_SDMA": "0"})
-    if vision:  # the server adds --vision; the encoder runs in the host process, on the processor (about 2 GiB of RAM)
-        cfg |= {"nemochonk_vision": vision, "nemochonk_vision_device": "cpu", "nemochonk_vision_ram_gib": 2.0}
+    if vision:  # the server adds --vision; the encoder runs in the host process, on the processor (about 2 GiB of RAM) or on the host's card
+        cfg |= {"nemochonk_vision": vision, "nemochonk_vision_device": vision_device, "nemochonk_vision_ram_gib": 2.0 if vision_device == "cpu" else 0.0}
     return cfg
 
 
@@ -148,6 +149,7 @@ def main() -> int:
     ap.add_argument("--tmax", type=int, default=2048)
     ap.add_argument("--kv", default="bf16")
     ap.add_argument("--vision", metavar="FILE", default="", help="NemoChonk-Nano-95B-A7B-Vision.strata: the model reads pictures, too")
+    ap.add_argument("--vision-device", choices=("cpu", "gpu"), default="cpu", help="where pictures are encoded: the processor, or the last stage's card")
     a = ap.parse_args()
     if (a.what == "config") != bool(a.out):
         ap.error("`config` needs OUT.json, `plan` does not take it")
@@ -177,7 +179,7 @@ def main() -> int:
     else:
         layer_ms, source = [LAYER_MS.get(i["backend"], 0.4) for i in infos], "assumed: RTX 4070 Ti SUPER, Radeon AI PRO R9700"
     by_time = a.balance == "time"
-    fits = cuts(tables, DRAFT_HOLD_GIB if drafter else 0.0, layer_ms if by_time else None, a.host_ms, keep)
+    fits = cuts(tables, (DRAFT_HOLD_GIB if drafter else 0.0) + (VISION_HOLD_GIB if a.vision and a.vision_device == "gpu" else 0.0), layer_ms if by_time else None, a.host_ms, keep)
     for s, t in enumerate(tables):
         print(f"stage {s}{' (host)' if s == len(tables) - 1 else ''}: {infos[s]['backend']} card {stages[s][1]}, {t['card_gib']:.1f} GiB, {t['budget_gib']:.1f} usable now")
     print(f"context {ctx}, cache {a.kv}, chunks of {a.tmax}, drafter {'on the host' if drafter else 'off'}: {len(fits)} cuts fit")
@@ -197,7 +199,7 @@ def main() -> int:
         sys.exit(f"--layers needs {len(stages) - 1} number(s), one per worker")
     if not any(c["layers"][:-1] == layers for c in fits):
         print(f"WARNING: {layers} does not fit by this estimate{' or leaves less free than --keep-gib' if keep else ''}; the engine refuses to start if the memory is not enough")
-    cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"], str(Path(a.vision).expanduser().resolve()) if a.vision else "")
+    cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"], str(Path(a.vision).expanduser().resolve()) if a.vision else "", a.vision_device)
     out = Path(a.out).expanduser()
     if out.resolve() == Path(a.base).expanduser().resolve():
         sys.exit("OUT must not be BASE")

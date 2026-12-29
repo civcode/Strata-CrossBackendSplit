@@ -145,7 +145,7 @@ class Setup(unittest.TestCase):
             can = {k: {**v, "images": True} for k, v in INFO.items()}
             self.assertEqual(chk.problems(cfg, lambda e: can.get(e, {})), [])
             self.assertTrue(any("reads no pictures" in b for b in chk.problems(cfg, lambda e: INFO.get(e, {}))))
-            self.assertTrue(any("must be" in b for b in chk.problems({**cfg, "nemochonk_vision_device": "gpu"}, lambda e: can.get(e, {}))))
+            self.assertTrue(any("must be" in b for b in chk.problems({**cfg, "nemochonk_vision_device": "tpu"}, lambda e: can.get(e, {}))))
         self.assertTrue(any("is not there" in b for b in chk.problems(cfg, lambda e: can.get(e, {}))))
 
     def test_config(self):

@@ -32,8 +32,8 @@ class Nano(unittest.TestCase):
         (self.root / "mixed_split").mkdir()
         shutil.copy(REPO / "nano", self.root / "nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
-        for path, backend in (("build-ncx-cuda-split/ncx", "cuda"), ("build-ncx-hip-split/strata-nemochonk", "hip")):
-            self.write(path, ENGINE.format(backend, "")).chmod(0o755)
+        for path, backend in (("build-ncx-cuda-vision/ncx", "cuda"), ("build-ncx-hip-vision/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "images": true')).chmod(0o755)
         self.write("terminal/serve/server.py", SERVER)
         (self.root / "terminal/.venv/bin").mkdir(parents=True)
         (self.root / "terminal/.venv/bin/python").symlink_to(sys.executable)
@@ -78,23 +78,24 @@ class Nano(unittest.TestCase):
             r = self.nano("triple-256k", "--dry-run", *args)
             self.assertEqual(r.returncode, 0, r.stderr)
             return json.loads((self.root / "out/nano/triple-256k.json").read_text()), r.stdout
-        for path, backend in (("build-ncx-cuda-vision/ncx", "cuda"), ("build-ncx-hip-vision/strata-nemochonk", "hip")):
-            self.write(path, ENGINE.format(backend, ', "images": true')).chmod(0o755)
-        self.assertIn("text only", config("--build", "vision")[1])
+        for path, backend in (("build-ncx-cuda-split/ncx", "cuda"), ("build-ncx-hip-split/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, "")).chmod(0o755)
+        self.assertIn("text only", config()[1])
         module = str(self.write("x/NemoChonk-Nano-95B-A7B-Vision.strata", ""))
-        self.assertNotIn("nemochonk_vision", config()[0])  # the older build
-        cfg, words = config("--build", "vision")
+        self.assertNotIn("nemochonk_vision", config("--build", "split")[0])  # the older build
+        cfg, words = config()
         self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
         self.assertIn("text and pictures", words)
         self.assertIn("build-ncx-hip-vision", cfg["exe"])
+        self.assertEqual(config("--pictures", "gpu")[0]["nemochonk_vision_device"], "gpu")
 
     def test_words_instead_of_a_traceback(self):
         self.assertIn("triple-256k", self.nano().stdout)
         self.assertIn("no 'x'", self.nano("x").stderr)
         (self.root / "m.gguf").unlink()
         self.assertIn("model file is not there", self.nano("two-128k", "--dry-run").stderr)
-        (self.root / "build-ncx-cuda-split/ncx").unlink()
-        self.assertIn("not built yet: build-ncx-cuda-split/ncx", self.nano("triple-256k").stderr)
+        (self.root / "build-ncx-cuda-vision/ncx").unlink()
+        self.assertIn("not built yet: build-ncx-cuda-vision/ncx", self.nano("triple-256k").stderr)
 
     def test_start_stop_and_logs(self):
         for sig, whole in ((signal.SIGINT, True), (signal.SIGTERM, False), (signal.SIGHUP, False)):

@@ -92,8 +92,8 @@ def problems(cfg: dict, info=split_info) -> list[str]:
     if cfg.get("nemochonk_vision"):
         if host and not host.get("images"):
             bad.append("this build of the split reads no pictures: build it again, or leave out nemochonk_vision")
-        if cfg.get("nemochonk_vision_device") != "cpu":
-            bad.append('"nemochonk_vision_device" must be "cpu": the planner knows nothing of an encoder on a card')
+        if cfg.get("nemochonk_vision_device") not in ("cpu", "gpu"):
+            bad.append('"nemochonk_vision_device" must be "cpu" or "gpu"')
         if not Path(str(cfg["nemochonk_vision"])).is_file():
             bad.append(f"the picture module is not there: {cfg['nemochonk_vision']}")
     return bad
