@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0017** on `mistral/fix-chat-resume`: the fix for "the two sessions are out of step". **Handoff m0016 (M7) stopped at a kernel message** (report m0016); the Human User decides how it goes on, after m0017. M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **Coding Agent, handoff m0017** on `mistral/fix-chat-resume`: the fix for "the two sessions are out of step". After it, handoff m0018 on `mistral/m7-write-ahead`: what report m0016 left open (stopping, repeated speed, best setting). M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-chats` and `build-ncx-cuda-chats`, both from `3ffce9ad3`. Way back: `--build overlap` (without the conversation cache), then `pictures`, `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
@@ -101,7 +101,7 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, m0009 to m0011 passed; merged on 2026-12-29 |
 | `mistral/m5-overlap` | prompts read ahead on every stage | m0012 to m0014 passed; merged on 2026-12-29 |
 | `mistral/m6-chat-cache` | conversations kept in RAM on every stage | m0015 passed; merged. |
-| `mistral/m7-write-ahead` | windows started ahead | m0016 stopped at a kernel message, not validated |
+| `mistral/m7-write-ahead` | windows started ahead | m0016: answers identical, stopped at a SIGKILL of the engine, probably a second Ctrl+C; m0018 open |
 | `mistral/fix-chat-resume` | the host no longer uses a dropped conversation | m0017, open |
 
 - **From m0006 on, work and handoffs are on `mistral/vision`;** from m0002 to m0005 they were on `mistral/m4-mixed-cards`, which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
