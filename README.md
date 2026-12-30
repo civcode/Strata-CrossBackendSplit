@@ -1,18 +1,18 @@
-# Strata-MixedGPU
+# Strata-CrossBackendSplit
 
 **Run one AI model on NVIDIA and AMD graphics cards at the same time.**
 
 Most local AI software uses graphics cards of one make only. If your PC has an NVIDIA card next to AMD cards, one of
-them sits idle. Strata-MixedGPU puts all of them to work on the same model, each card running the software it was made
-for: CUDA on the NVIDIA card, HIP on the AMD cards.
+them sits idle. Strata-CrossBackendSplit puts all of them to work on the same model, each card running the software it
+was made for: CUDA on the NVIDIA card, HIP on the AMD cards.
 
 It is a fork of [Strata](https://github.com/Niko1221/Strata), a fast local inference engine for Qwen models, and adds
 only what is needed to connect the two kinds of card. Everything else is Strata as it is.
 
 > [!NOTE]
-> **Not a competing fork.** Strata-MixedGPU is where this feature is developed and tested with the community. If it
-> proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it back
-> to [Strata](https://github.com/Niko1221/Strata).
+> **Not a competing fork.** Strata-CrossBackendSplit is where this feature is developed and tested with the community.
+> If it proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it
+> back to [Strata](https://github.com/Niko1221/Strata).
 
 > [!WARNING]
 > **Preview.** Linux only, built from source, tested on one machine. See
@@ -20,13 +20,14 @@ only what is needed to connect the two kinds of card. Everything else is Strata 
 
 ## How it works
 
-A language model is a stack of layers, and every word passes through all of them. Strata can already spread those
-layers over several cards of one make. The mixed split lets the stack cross from an NVIDIA card to AMD cards: the
-NVIDIA card computes the first layers, then hands its intermediate result to the AMD cards, which compute the rest.
+A language model is a stack of layers, and every word passes through all of them. Strata can already spread those layers
+over several cards of one make. The cross-backend split, called *mixed split* in the code and the documents, lets the
+stack cross from an NVIDIA card to AMD cards: the NVIDIA card computes the first layers, then hands its intermediate
+result to the AMD cards, which compute the rest.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mixedgpu-overview-dark.svg">
-  <img alt="Overview of the mixed split. The NVIDIA cards compute the first layers and put their intermediate results into shared memory. The AMD cards compute the other layers, and the output head on the last AMD card computes the words. The generation loop keeps the correct words and starts the next round: the results for the next guess go through shared memory to the drafter on the NVIDIA side, which guesses the next words. A control link carries commands and replies between the two processes." src="docs/media/mixedgpu-overview-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-overview-dark.svg">
+  <img alt="Overview of the mixed split. The NVIDIA cards compute the first layers and put their intermediate results into shared memory. The AMD cards compute the other layers, and the output head on the last AMD card computes the words. The generation loop keeps the correct words and starts the next round: the results for the next guess go through shared memory to the drafter on the NVIDIA side, which guesses the next words. A control link carries commands and replies between the two processes." src="docs/media/cross-backend-overview-light.svg">
 </picture>
 
 The **drafter** is a small extra part of the model that guesses the next words. The **generation loop** checks the
@@ -49,8 +50,8 @@ two places where it matters.
 already computes the next, using two buffers in turn.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mixedgpu-reading-dark.svg">
-  <img alt="Reading a prompt: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/mixedgpu-reading-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-reading-dark.svg">
+  <img alt="Reading a prompt: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/cross-backend-reading-light.svg">
 </picture>
 
 **Writing the answer.** Strata guesses a few words ahead and then checks the guesses all at once, which is much
@@ -60,8 +61,8 @@ default with two or more AMD cards. With one AMD card it is a preview option, an
 Requests with repetition penalties always run one round at a time.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mixedgpu-writing-dark.svg">
-  <img alt="Writing an answer: round 2 starts on the NVIDIA card while the AMD card still checks the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/mixedgpu-writing-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-writing-dark.svg">
+  <img alt="Writing an answer: round 2 starts on the NVIDIA card while the AMD card still checks the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/cross-backend-writing-light.svg">
 </picture>
 
 ## Performance
@@ -71,8 +72,8 @@ Benchmark results for this preview are in preparation and will be published here
 
 ## Hardware compatibility
 
-Strata-MixedGPU is developed on a single workstation. Reports from other systems help us learn which combinations of
-cards work, and every contribution is appreciated.
+Strata-CrossBackendSplit is developed on a single workstation. Reports from other systems help us learn which
+combinations of cards work, and every contribution is appreciated.
 
 | NVIDIA | AMD | OS | CUDA | ROCm | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -88,7 +89,7 @@ The "Wanted" rows are examples. Any other combination of NVIDIA and AMD cards is
 1. Run `python3 mixed_split/tools/mixed_info.py --hardware`. It prints your cards and software versions, and also works
    before installation.
 2. Post the output in the pinned issue
-   **[Hardware compatibility](https://github.com/civcode/Strata-MixedGPU/issues)** and tell us how it went.
+   **[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues)** and tell us how it went.
 
 The output contains no serial numbers, and user names, computer names and home folders are replaced. Results from
 systems where something did not work are equally valuable.
@@ -108,13 +109,13 @@ systems where something did not work are equally valuable.
 **Installation**
 
 ```sh
-git clone https://github.com/civcode/Strata-MixedGPU.git
-cd Strata-MixedGPU
+git clone https://github.com/civcode/Strata-CrossBackendSplit.git
+cd Strata-CrossBackendSplit
 ./setup.sh --setup
 ```
 
-When setup asks which cards to use, select **MixedGPU**. Setup then builds both engines, downloads the model and writes
-the configuration. To start the server again later, run `./setup.sh`.
+When setup asks which cards to use, select **Cross-backend split**. Setup then builds both engines, downloads the model
+and writes the configuration. To start the server again later, run `./setup.sh`.
 
 **Using existing files**
 

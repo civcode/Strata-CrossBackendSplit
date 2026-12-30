@@ -881,18 +881,18 @@ def mixed_split_version_line(mc: dict) -> str:
         release = m.group(1) if m else None
     except OSError:
         release = None
-    return (f"- Strata-MixedGPU, commit {mc.get('strata_commit') or 'not a git checkout'}; built on Strata "
+    return (f"- Strata-CrossBackendSplit, commit {mc.get('strata_commit') or 'not a git checkout'}; built on Strata "
             f"{release or '?'} (engine {mc.get('engine_version') or mc.get('strata_version') or 'not read'})")
 
 
 def mixed_split_section(cfg: dict) -> list[str] | None:
-    """The report's MixedGPU section (mixed_split/tools/mixed_info.py): builds, toolkits, layout and pipeline."""
+    """The report's section on the cross-backend split (mixed_split/tools/mixed_info.py): builds, toolkits, layout and pipeline."""
     try:
         sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
         import mixed_info  # noqa: PLC0415
         return mixed_info.bench_section(cfg)
     except Exception as e:                              # noqa: BLE001 - a report without the section is still a report
-        return ["## MixedGPU", "", f"- the MixedGPU facts could not be read: {type(e).__name__}", ""]
+        return ["## Cross-backend split", "", f"- the facts could not be read: {type(e).__name__}", ""]
 
 
 def collect_machine(base: str, key: str, cfg: dict | None, gpu_arg: str | None = None) -> dict:

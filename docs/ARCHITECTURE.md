@@ -1,6 +1,6 @@
 # Architecture of the mixed split
 
-This page describes how the mixed split works inside Strata: what it reuses, what it adds and how prompt processing
+This page describes how the mixed split, the cross-backend split of Strata-CrossBackendSplit, works inside Strata: what it reuses, what it adds and how prompt processing
 and speculative decoding stay pipelined across two GPU vendors. For an overview in plain words, see the
 [README](../README.md); for setting it up, [MIXED_SPLIT.md](MIXED_SPLIT.md). The full list of changes to vanilla files
 and the reason for each is in [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md); the design of the link between the two

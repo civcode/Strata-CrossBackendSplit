@@ -8,11 +8,11 @@ To be opened by the Human User on GitHub and pinned, once `main` has `mixed_info
 
 ---
 
-Strata-MixedGPU runs one AI model on NVIDIA and AMD cards at the same time. It is developed on a single workstation, so reports from other systems help us learn which combinations of cards work. Confirmed reports are added to the [hardware table in the README](https://github.com/civcode/Strata-MixedGPU#hardware-compatibility). Thank you for contributing.
+Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same time. It is developed on a single workstation, so reports from other systems help us learn which combinations of cards work. Confirmed reports are added to the [hardware table in the README](https://github.com/civcode/Strata-CrossBackendSplit#hardware-compatibility). Thank you for contributing.
 
 **How to share your results**
 
-1. In the `Strata-MixedGPU` folder, run:
+1. In the `Strata-CrossBackendSplit` folder, run:
 
    ```sh
    python3 mixed_split/tools/mixed_info.py --hardware

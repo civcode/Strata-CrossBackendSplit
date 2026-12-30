@@ -4,7 +4,7 @@ The mixed split was developed and tested on one machine. This page describes tha
 configuration, the workload it was tested with and its stability record. For setting up your own machine, see
 [MIXED_SPLIT.md](MIXED_SPLIT.md).
 
-![Workstation hardware topology: Ryzen 9 9950X, 64 GB DDR5, two Radeon AI PRO R9700 on PCIe 5.0 x8 each, an RTX 4070 Ti SUPER over OCuLink on PCIe 4.0 x4](media/mixedgpu-topology.svg)
+![Workstation hardware topology: Ryzen 9 9950X, 64 GB DDR5, two Radeon AI PRO R9700 on PCIe 5.0 x8 each, an RTX 4070 Ti SUPER over OCuLink on PCIe 4.0 x4](media/cross-backend-topology.svg)
 
 ## Hardware
 

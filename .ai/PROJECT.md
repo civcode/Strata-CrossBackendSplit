@@ -8,7 +8,7 @@ Read this file at the start of every turn. The collaboration protocol is `.ai/WO
 >
 ## What this project is
 
-Strata-MixedGPU (`civcode/Strata-MixedGPU`, a fork of `Niko1221/Strata`): one model across an NVIDIA card (CUDA front
+Strata-CrossBackendSplit (until 2026-12-30 Strata-MixedGPU; `civcode/Strata-CrossBackendSplit`, a fork of `Niko1221/Strata`): one model across an NVIDIA card (CUDA front
 stage) and AMD cards (HIP host with vanilla's layer split). Public; users read `docs/MIXED_SPLIT.md`.
 
 ## Target configurations

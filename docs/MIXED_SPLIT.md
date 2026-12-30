@@ -1,7 +1,7 @@
 # Mixed split: one model on an NVIDIA card and AMD cards together
 
-**Preview.** This fork of [Strata](https://github.com/Niko1221/Strata) splits one model across GPUs of
-both makes. The model's first layers run on an NVIDIA card, in a CUDA engine called the *front stage*. The remaining
+**Preview.** Strata-CrossBackendSplit, a fork of [Strata](https://github.com/Niko1221/Strata), splits one model across
+GPUs of both makes. This page calls the cross-backend split by its short name in the code, the *mixed split*. The model's first layers run on an NVIDIA card, in a CUDA engine called the *front stage*. The remaining
 layers run on one or more AMD cards in the HIP engine. With more than one AMD card, vanilla Strata's layer split
 shares those layers between them. The two engines run as separate processes on the same PC and pass each token's
 state through shared memory.
@@ -75,8 +75,8 @@ You need at least one card of each make, the NVIDIA driver, and the AMD `amdgpu`
 as it does for an NVIDIA engine.
 
 ```sh
-git clone https://github.com/civcode/Strata-MixedGPU.git
-cd Strata-MixedGPU
+git clone https://github.com/civcode/Strata-CrossBackendSplit.git
+cd Strata-CrossBackendSplit
 ./setup.sh --setup
 ```
 
@@ -91,14 +91,14 @@ ROCM_PATH=/opt/rocm/core-10.1 ./setup.sh --setup
 On the test machine ROCm 10.1 is in `/opt/rocm/core-10.1`, and `/opt/rocm` leads to the same files, so setup finds it
 either way.
 
-On a PC with NVIDIA and AMD cards, the first question offers MixedGPU as a third answer, and with two or more AMD
+On a PC with NVIDIA and AMD cards, the first question offers the cross-backend split as a third answer, and with two or more AMD
 cards also a fourth:
 
 ```text
   1) NVIDIA: ...
   2) AMD: ...
-  3) MixedGPU: <NVIDIA card> + 2x <AMD card>, one model on all three   (preview - docs/MIXED_SPLIT.md)
-  4) MixedGPU: <NVIDIA card> + <AMD card>, one model on both   (preview; another AMD card: --gpu N)
+  3) Cross-backend split: <NVIDIA card> + 2x <AMD card>, one model on all three   (preview - docs/MIXED_SPLIT.md)
+  4) Cross-backend split: <NVIDIA card> + <AMD card>, one model on both   (preview; another AMD card: --gpu N)
 Which cards? [1]:
 ```
 
@@ -203,7 +203,7 @@ cmake --build build-cuda -j "$(nproc)"
 
 - These are vanilla setup's HIP options. `STRATA_PREFILL_MMQ=ON` alone does nothing: llama.cpp's MMQ prompt kernels
   are built on HIP only together with `STRATA_MMQ=ON`. On two R9700s with IQ3_XXS, a build with MMQ read prompts at the
-  same speed as one without (the prompt's experts run on Strata's fused int8 kernels either way), so MixedGPU builds
+  same speed as one without (the prompt's experts run on Strata's fused int8 kernels either way), so setup builds
   without MMQ, as vanilla does.
 - `-DSTRATA_BUILD_TESTS=ON` adds the test suite (the mixed split's CPU tests run with `ctest -R mixed_split`).
 - The image helpers are built from `tools/vision` with its default, portable options; setup does that for you.
@@ -219,7 +219,7 @@ Start it the way you start vanilla Strata: `./setup.sh`, or the `run-<model>.sh`
 prints a line such as:
 
 ```text
-MixedGPU: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)
+Cross-backend split: layers 0-14 on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)
 ```
 
 The server offers the same OpenAI- and Anthropic-compatible API on localhost as vanilla.
@@ -258,7 +258,7 @@ given to the host. Useful ones:
 | `"layer_split"` | `"32"` for the tested 1+2, else `"auto"` for two or more; omit for one | The first layer of the second AMD card. `"auto"`: vanilla spreads the remaining layers over the AMD cards; on the test machine it chose 31, which works as well ([report 0160](../.ai/reports/report-0160.md)). If you change `--front-layers`, change it too or use `"auto"`. With one AMD card and pipelining, the engine automatically puts two stages on that card. |
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
-| `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose MixedGPU; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose MixedGPU again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
+| `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose the cross-backend split; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose it again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
 | `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
 | `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster (reports [0168](../.ai/reports/report-0168.md) and [0169](../.ai/reports/report-0169.md)). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
 | `STRATA_MIXED_PF_PLAN` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)). It shortens the reading of medium-sized prompts (about 2,000 to 8,000 new tokens with two AMD cards, 4,000 to 13,000 with one 32 GB AMD card); in a coding-agent session the effect is small, because most reads there are shorter. Setup writes it for one NVIDIA card with two AMD cards or with one 32 GB AMD card (this model in IQ3_XXS). Do not use it with a 16 GB AMD card, where it makes reading slower. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
@@ -279,10 +279,10 @@ AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/c
 
 ```json
 {
- "exe": "~/Strata-MixedGPU/engine/strata",
+ "exe": "~/Strata-CrossBackendSplit/engine/strata",
  "args": ["--native", ".../Qwen3.8-Flash-Next-IQ3_XXS.gguf", "--max-context", "262144", "--kv", "int8",
           "--spec", "5", "--mtp-max-t", "2", "--mtp-window", "16384", "--pipeline-windows", "2",
-          "--front-exe", "~/Strata-MixedGPU/engine-front/strata", "--front-layers", "14",
+          "--front-exe", "~/Strata-CrossBackendSplit/engine-front/strata", "--front-layers", "14",
           "--front-arg", "--vram-reserve-mib", "--front-arg", "300",
           "--front-arg", "--expert-cache", "--front-arg", "7168"],
  "backend": "hip",
@@ -301,9 +301,9 @@ In a real config the paths are absolute (setup writes them so); `~` and `...` on
 Your options go into the model's run config, `strata-<model>.json`, under `"args"`, as in vanilla. Setup keeps your own
 options when it runs again.
 
-- **The drafter** (`"drafting"` in the run config): MixedGPU uses the MTP draft layer, and setup writes
-  `"drafting": "mtp"`. Vanilla's Auto picks DFlash2 on a layer split. DFlash2 has not been tested with MixedGPU. The
-  drafter affects both prompt and generation speed. Compare MixedGPU with another setup only when both use the same drafter; the
+- **The drafter** (`"drafting"` in the run config): the mixed split uses the MTP draft layer, and setup writes
+  `"drafting": "mtp"`. Vanilla's Auto picks DFlash2 on a layer split. DFlash2 has not been tested with it. The
+  drafter affects both prompt and generation speed. Compare the mixed split with another setup only when both use the same drafter; the
   benchmark report names the drafter that ran.
 
 - **Layers on the NVIDIA card** (`--front-layers K`): more layers move work off the AMD cards but leave less of the
@@ -365,7 +365,7 @@ split and removes the front stage from the model's config.
 
 - Requests with repetition penalties (including presence or frequency penalties) or coupled draft sampling decode
   serially even if pipelining is enabled. This is also true with two AMD cards.
-- On one AMD card, let MixedGPU choose the local stages. Don't set `--split-device 0`: vanilla's same-card mode
+- On one AMD card, let setup choose the local stages. Don't set `--split-device 0`: vanilla's same-card mode
   shares a session and does not support parking conversations. The shared prompt loan, a preview option, requires
   file-mapped experts. The RAM-complement and prefill head-alias modes keep their existing loan rules.
 - One request at a time (`"parallel": 1`).
@@ -395,7 +395,7 @@ request (see [Contributing](../README.md#contributing)).
 **First collect the facts** (works without a running server, changes nothing, and replaces paths, names and keys):
 
 ```sh
-python3 mixed_split/tools/mixed_info.py --out mixedgpu-info.md
+python3 mixed_split/tools/mixed_info.py --out mixed-split-info.md
 ```
 
 It records the cards and their PCIe links, the drivers, ROCm and CUDA, both engines' build options, the run config,
@@ -409,7 +409,7 @@ the file to the issue. Open the issue with the **Mixed split report** form. It a
 - what you found out about the cause and what you tried.
 
 For a report that it works, or about speed, also attach the benchmark report: setup offers to run it after an
-install, or run `./bench.sh`. For a MixedGPU install it includes a MixedGPU section with the same facts. It records the cards, drivers, PCIe links, versions, the commit and the exact engine
+install, or run `./bench.sh`. For a cross-backend split it includes a section of that name with the same facts. It records the cards, drivers, PCIe links, versions, the commit and the exact engine
 options, and it removes paths and names. It checks speed only, so for a crash or wrong output the logs above are what
 helps.
 
