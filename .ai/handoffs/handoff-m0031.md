@@ -1,6 +1,6 @@
 # Handoff m0031: how many guesses per window, and when to start early
 
-**Created by Claude Opus 5.6** (as Chat AI), 2026-12-30.
+**Created by Claude Opus 5.6** (as Chat AI), 2026-12-30. **Runs as part A of handoff m0032, not by itself.**
 
 ## Tier
 2
