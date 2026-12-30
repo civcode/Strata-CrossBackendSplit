@@ -11,7 +11,7 @@
 --overlap-mtp: the next MTP window is started before the last one is checked. Faster when the guess is right, more power and noise.
 --drafter: the card that guesses the next words (2.2 GiB). Without it the last card of the layout, which also has the most other work.
 --zero-skip: decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s
-(about 15 GiB, 0.8 per layer with experts; report m0028: about 3% faster, 5% less energy); off: that memory stays free.
+(about 15 GiB, 0.8 per layer with experts; report m0028: about 3% faster, 5% less energy). Off by default: no card keeps a second copy of its experts.
 --conversation-cache-gib: RAM for conversations you have left, so that going back does not read them again; 0: none.
 --layers: another placement of the 40 layers, in the order of the cards (4070, first R9700, second R9700).
 
@@ -114,10 +114,7 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
         cfg["env"]["NCX_SPLIT_AHEAD"] = "0"
     if skip == "on" and not knows(stages[-1][0], b"NCX_W2_COLSKIP"):
         stop(f"the build build-ncx-hip-{build} cannot skip zeros (it came with Strata 0.2.45); leave out --zero-skip")
-    if not skip and len(stages) == 2 and any(PLACES.get(p, NVIDIA)[0] == AMD_1[0] for p in (vision_on, drafter)):
-        skip = "off"  # the encoder or the drafter needs the memory
-    if skip:
-        cfg["env"]["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"
+    cfg["env"]["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"  # no second copy of experts on any card unless asked for (the Human User, 2026-12-31)
     if knows(stages[-1][0], b"NCX_IDX_WIN"):  # Strata 0.2.47: long prompts search their keys once and in larger blocks (report m0030: 256K in 30.5 s instead of 48.5)
         for key, value in (("NCX_DSA_FILTER", "0"), ("NCX_IDX_TILE", "64")):
             cfg["env"][key] = os.environ.get(key, value)
@@ -209,7 +206,7 @@ def main() -> int:
     ap.add_argument("--overlap-prefill", choices=("on", "off"), default="on", help="prefill: all cards process a long prompt at the same time (report m0012: 100,000 tokens in 16 s instead of 36); off: quieter during prefill")
     ap.add_argument("--overlap-mtp", choices=("on", "off"), help="the next MTP window starts before the last one is checked, so that all cards work at the same time during decode (default off)")
     ap.add_argument("--drafter", choices=tuple(PLACES), help="the card of the MTP drafter (default r9700-2, the last one of every layout)")
-    ap.add_argument("--zero-skip", choices=("on", "off"), help="decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s (about 15 GiB; report m0028: about 3%% faster, 5%% less energy); off: that memory stays free. Default on; off in dual-128k when an R9700 also has the picture encoder or --drafter. Builds from Strata 0.2.45 on (v47)")
+    ap.add_argument("--zero-skip", choices=("on", "off"), default="off", help="on: decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s (about 15 GiB; report m0028: about 3%% faster, 5%% less energy). Default off: no card keeps a second copy of its experts")
     ap.add_argument("--conversation-cache-gib", type=float, metavar="GIB", help=f"RAM for the conversations you have left, all processes together (default {CHATS_GIB}); 0: every change of the conversation reads it again")
     ap.add_argument("--layers", default="", metavar="N,N,N", help="layers per card, together 40; a card without room for its layers refuses to start")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
@@ -229,7 +226,7 @@ def main() -> int:
     cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "")
     n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg)}; {drafting(cfg, a.drafter)}{'zero-skip off; ' if cfg['env'].get('NCX_W2_COLSKIP') == '0' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg)}; {drafting(cfg, a.drafter)}{'zero-skip on; ' if cfg['env'].get('NCX_W2_COLSKIP') == '1' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()

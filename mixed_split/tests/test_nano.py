@@ -221,17 +221,17 @@ class Nano(unittest.TestCase):
         self.addCleanup(os.environ.pop, "NCX_IDX_TILE")
         self.assertEqual(env(), ["0", "16", "0"])
 
-    def test_spare_memory_stays_free_where_others_need_it(self):
+    def test_no_second_copy_unless_asked_for(self):
         for path, backend in (("build-ncx-cuda-v47/ncx", "cuda"), ("build-ncx-hip-v47/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "far_drafter": true, "images": true, "picture_helper": true')).chmod(0o755)
-        for args, want in ((("triple-256k",), None), (("triple-256k", "--vision", "r9700-1"), None), (("triple-256k", "--zero-skip", "off"), "0"), (("dual-128k",), None),
-                           (("dual-128k", "--vision", "r9700-2"), "0"), (("dual-128k", "--drafter", "r9700-1"), "0"), (("dual-128k", "--drafter", "4070"), None)):
-            self.assertEqual(self.nano(*args, "--dry-run").returncode, 0)
-            self.assertEqual(json.loads((self.root / f"out/nano/{args[0]}.json").read_text())["env"].get("NCX_W2_COLSKIP"), want, args)
-        self.assertIn("zero-skip off", self.nano("triple-256k", "--dry-run", "--zero-skip", "off").stdout)
+        for args in (("triple-256k",), ("triple-256k", "--vision", "r9700-1"), ("triple-256k", "--zero-skip", "off"), ("dual-128k",), ("dual-128k", "--drafter", "4070")):
+            r = self.nano(*args, "--dry-run")
+            self.assertEqual(r.returncode, 0)
+            self.assertNotIn("zero-skip", r.stdout)
+            self.assertEqual(json.loads((self.root / f"out/nano/{args[0]}.json").read_text())["env"]["NCX_W2_COLSKIP"], "0", args)
         self.assertIn("cannot skip zeros", self.nano("triple-256k", "--dry-run", "--zero-skip", "on").stderr)  # a build from before 0.2.45
         self.write("build-ncx-hip-v47/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true') + "# NCX_W2_COLSKIP\n").chmod(0o755)
-        self.assertEqual(self.nano("dual-128k", "--dry-run", "--vision", "r9700-2", "--zero-skip", "on").returncode, 0)  # what is given wins
+        self.assertIn("zero-skip on", self.nano("dual-128k", "--dry-run", "--vision", "r9700-2", "--zero-skip", "on").stdout)
         self.assertEqual(json.loads((self.root / "out/nano/dual-128k.json").read_text())["env"]["NCX_W2_COLSKIP"], "1")
 
     def test_the_list_says_what_a_layout_contains(self):
