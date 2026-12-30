@@ -213,7 +213,7 @@ def main() -> int:
     ap.add_argument("--conversation-cache-gib", type=float, metavar="GIB", help=f"RAM for the conversations you have left, all processes together (default {CHATS_GIB}); 0: every change of the conversation reads it again")
     ap.add_argument("--layers", default="", metavar="N,N,N", help="layers per card, together 40; a card without room for its layers refuses to start")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
-    ap.add_argument("--build", default="draft", help="for tests: the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD; `chats2`: the previous build; `overlap`: without --conversation-cache-gib")
+    ap.add_argument("--build", default="v47", help="the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD; `draft`: the way back (Strata 0.2.44, long prompts slower); `chats2`, `overlap`: older ones")
     a = ap.parse_args(today(sys.argv[1:]))
     if a.fast:
         a.overlap_mtp, a.drafter = a.overlap_mtp or "on", a.drafter or "4070"
