@@ -35,7 +35,7 @@ The script reads system information, such as your model, cards, driver versions,
 
 **Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
 
-**Something did not work?** A short comment here is welcome. For a problem that you would like to have investigated, please open an issue with the **Mixed split report** form, which asks for the logs.
+**Something did not work?** Please open a separate issue with the [Mixed split report](https://github.com/civcode/Strata-CrossBackendSplit/issues/new?template=mixed_split_report.yml) form, which asks for the logs. You can link it in your comment here.
 
 **Speed results** are welcome as well: attach the report that `./bench.sh` saves in `bench/results/`.
 
