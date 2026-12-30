@@ -827,7 +827,12 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             const bool deeper = best_parked_ckpt && (!best || best_parked_ckpt->toks.size() > best->toks.size());
             chat_settled = false;
             if (deeper) { best_parked->used = ++park_clock; park_live(best_parked); }
-            else if (!best || (conv_on && live.size() > best->toks.size() && (int)(live.size() - ncx_lcp(live, ids, live.size())) >= conv_min_tokens)) park_live();
+            else {
+                // park_live can evict an unselected parked conversation; do not retain its checkpoint pointers.
+                best_parked = nullptr;
+                best_parked_ckpt = nullptr;
+                if (!best || (conv_on && live.size() > best->toks.size() && (int)(live.size() - ncx_lcp(live, ids, live.size())) >= conv_min_tokens)) park_live();
+            }
             chat_settled = true;
             if (conv_on) e.mx->chat_keep(chat_list());
             if (deeper && !e.mx->chat_resume(best_parked->id, best_parked_ckpt->toks)) {
