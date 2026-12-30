@@ -184,7 +184,7 @@ class Hardware(unittest.TestCase):
 
     def test_row_for_the_table(self):
         with mock.patch.object(mi, "read", side_effect=lambda p: 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\n' if str(p) == "/etc/os-release" else ""):
-            self.assertEqual(self.row(self.report()), "| RTX 4070 Ti SUPER | 2\u00d7 R9700 | Ubuntu 24.04 | 13.0 | 10.1 | STATUS |")
+            self.assertEqual(self.row(self.report()), "| Qwen3.8-Flash-Next | RTX 4070 Ti SUPER | 2\u00d7 R9700 | Ubuntu 24.04 | 13.0 | 10.1 | STATUS |")
         self.assertIn("| RTX 4070 Ti SUPER | RX 7900 XTX |", self.row(self.report(amd=[{"name": "AMD Radeon RX 7900 XTX", "vram_mib": 24560}], smi=("gfx1100",))))
 
     def test_pcie_names_the_slot_first(self):
@@ -228,8 +228,11 @@ class Hardware(unittest.TestCase):
 
     def test_before_an_install(self):
         text = self.report(cfg={})
-        self.assertTrue(self.row(text))
+        self.assertTrue(self.row(text).startswith("| ? | RTX 4070 Ti SUPER |"))       # no model chosen yet
         self.assertNotIn("Run config", text)
+
+    def test_model_title(self):
+        self.assertEqual([mi.model_title(x) for x in ("qwen3.8-flash-next-q2_0", "another-model", None)], ["Qwen3.8-Flash-Next", "another-model", "?"])
 
     def test_gfx_name(self):
         self.assertEqual([mi.gfx_name(x) for x in (120001, 110000, 100306, 90012)], ["gfx1201", "gfx1100", "gfx1036", "gfx90c"])

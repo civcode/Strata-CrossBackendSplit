@@ -36,10 +36,12 @@ guesses and keeps the correct ones.
 The design allows one or more cards on each side. This preview supports one NVIDIA card and one or more AMD cards;
 support for several NVIDIA cards is planned.
 
+The pictures on this page show the split for Qwen3.8-Flash-Next. Other models use the same idea, but details can differ.
+
 The work on each card is Strata's own, unchanged. What is new is the connection in the middle: a shared piece of
 memory that both sides can read and write, and a small set of messages that keeps them in step. The exact paths are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **Keep Strata vanilla
-wherever possible, and make the seam small, smart and fast.**
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **Keep Strata vanilla wherever possible, and make the seam small, smart and
+fast.**
 
 ## Keeping every card busy
 
@@ -70,24 +72,33 @@ Requests with repetition penalties always run one round at a time.
 Benchmark results for this preview are in preparation and will be published here. To measure your own system, see
 [Benchmarking](#benchmarking).
 
+## Models
+
+| Model | Status | How to get it |
+| --- | --- | --- |
+| Qwen3.8-Flash-Next | Preview | Follow [Getting started](#getting-started) |
+| Mistral 5 Nano | In development | Not ready for general use yet; follow the work on the branch [`feat/mistral-split`](https://github.com/civcode/Strata-CrossBackendSplit/tree/feat/mistral-split) |
+
+Each model has its own engine in Strata, so the split is built and tested for each one separately.
+
 ## Hardware compatibility
 
 Strata-CrossBackendSplit is developed on a single workstation. Reports from other systems help us learn which
 combinations of cards work, and every contribution is appreciated.
 
-| NVIDIA | AMD | OS | CUDA | ROCm | Status |
-| --- | --- | --- | --- | --- | --- |
-| RTX 4070 Ti SUPER | 1× or 2× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | <img src="docs/media/status-developer-verified.svg" alt="Developer verified"> |
-| RTX 5080 | R9700 | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
-| RTX 3090 | RX 7900 XTX | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
-| RTX 4090 | RX 9070 XT | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
+| Model | NVIDIA | AMD | OS | CUDA | ROCm | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen3.8-Flash-Next | RTX 4070 Ti SUPER | 1× or 2× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | <img src="docs/media/status-developer-verified.svg" alt="Developer verified"> |
+| Any | RTX 5080 | R9700 | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
+| Any | RTX 3090 | RX 7900 XTX | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
+| Any | RTX 4090 | RX 9070 XT | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
 
 The "Wanted" rows are examples. Any other combination of NVIDIA and AMD cards is just as welcome.
 
 **Share your results**
 
-1. Run `python3 mixed_split/tools/mixed_info.py --hardware`. It prints your cards and software versions, and also works
-   before installation.
+1. Run `python3 mixed_split/tools/mixed_info.py --hardware`. It prints your model, cards and software
+   versions, and also works before installation.
 2. Post the output in the pinned issue
    **[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues)** and tell us how it went.
 
