@@ -32,7 +32,7 @@ class Nano(unittest.TestCase):
         (self.root / "mixed_split").mkdir()
         shutil.copy(REPO / "nano", self.root / "nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
-        for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "images": true, "picture_helper": true, "picture_helper_cpu": true')).chmod(0o755)
         self.write("terminal/serve/server.py", SERVER)
         (self.root / "terminal/.venv/bin").mkdir(parents=True)
@@ -73,6 +73,15 @@ class Nano(unittest.TestCase):
             self.assertEqual(cfg["args"].count("--front-exe"), 1 if name.startswith("two") else 2)
             self.assertTrue(cfg["log"].endswith(f"out/nano/{name}.log"))
 
+    def test_chats2_way_back(self):
+        for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, "")).chmod(0o755)
+        r = self.nano("triple-256k", "--dry-run", "--build", "chats2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        cfg = json.loads((self.root / "out/nano/triple-256k.json").read_text())
+        self.assertIn("build-ncx-hip-chats2", cfg["exe"])
+        self.assertTrue(any("build-ncx-cuda-chats2" in arg for arg in cfg["args"]))
+
     def test_pictures_need_the_module_and_the_build(self):
         def config(*args):
             r = self.nano("triple-256k", "--dry-run", *args)
@@ -86,22 +95,22 @@ class Nano(unittest.TestCase):
         cfg, words = config()
         self.assertEqual((cfg["nemochonk_vision"], cfg["nemochonk_vision_device"]), (module, "cpu"))
         self.assertIn("text and pictures (cpu, loaded when needed)", words)
-        self.assertIn("build-ncx-hip-chats2", cfg["exe"])
+        self.assertIn("build-ncx-hip-draft", cfg["exe"])
         at = cfg["args"].index("--vision-exe")
         self.assertEqual(cfg["args"][at + 1:at + 6], [cfg["exe"], "--vision-gpu", "cpu", "--vision-idle", "60"])
         self.assertIn("(cpu, loaded at the start)", config("--vision-idle", "-1")[1])
         for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "14"]), ("r9700-2", "hip", "1", ["14", "14"])):
             args = config("--vision", place, "--vision-idle", "5")[0]["args"]
             at = args.index("--vision-exe")
-            self.assertIn(f"build-ncx-{build}-chats2", args[at + 1])
+            self.assertIn(f"build-ncx-{build}-draft", args[at + 1])
             self.assertEqual(args[at + 2:at + 6], ["--vision-gpu", card, "--vision-idle", "5"])
             self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--front-layers"], layers)
-        self.write("build-ncx-hip-chats2/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true'))  # the build of report m0009
+        self.write("build-ncx-hip-draft/strata-nemochonk", ENGINE.format("hip", ', "images": true, "picture_helper": true'))  # the build of report m0009
         cfg, words = config()
         self.assertNotIn("--vision-exe", cfg["args"])
         self.assertIn("(cpu, loaded at the start)", words)
         self.assertIn("--vision-exe", config("--vision", "r9700-1")[0]["args"])
-        self.write("build-ncx-hip-chats2/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
+        self.write("build-ncx-hip-draft/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
         self.assertIn("no build with a picture helper", self.nano("two-128k", "--dry-run", "--vision", "r9700-1").stderr)
 
     def test_read_ahead(self):
@@ -121,7 +130,7 @@ class Nano(unittest.TestCase):
             return got[got.index("--conversation-cache-mib") + 1], r.stdout
         self.assertEqual(cache()[0], "0")  # the stand-in is a build without it
         self.assertIn("leave out --chats", self.nano("triple-256k", "--dry-run", "--chats", "4").stderr)
-        for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "chat_cache": true')).chmod(0o755)
         self.assertEqual(cache()[0], "8192")
         self.assertIn("up to 8 GiB of RAM for other chats", cache()[1])
@@ -133,7 +142,7 @@ class Nano(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             return json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_WRITE_AHEAD"), r.stdout
         self.assertIn("leave out --write-ahead", self.nano("triple-256k", "--dry-run", "--write-ahead", "on").stderr)
-        for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "write_ahead": true')).chmod(0o755)
         self.assertIsNone(env()[0])
         self.assertNotIn("written ahead", env()[1])
@@ -146,10 +155,10 @@ class Nano(unittest.TestCase):
             self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
             return json.loads((self.root / f"out/nano/{args[0]}.json").read_text()) if ok else r.stderr, r.stdout
         self.assertIn("process of its own", config("triple-256k", "--drafter", "4070", ok=False)[0])
-        for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "far_drafter": true')).chmod(0o755)
-        for name, place, exe, card, r4 in (("triple-256k", "4070", "build-ncx-cuda-chats2/ncx", "0", "0"), ("triple-256k", "r9700-1", "build-ncx-hip-chats2/strata-nemochonk", "0", None),
-                                           ("two-128k", "4070", "build-ncx-cuda-chats2/ncx", "0", None)):
+        for name, place, exe, card, r4 in (("triple-256k", "4070", "build-ncx-cuda-draft/ncx", "0", "0"), ("triple-256k", "r9700-1", "build-ncx-hip-draft/strata-nemochonk", "0", None),
+                                           ("two-128k", "4070", "build-ncx-cuda-draft/ncx", "0", None)):
             cfg, words = config(name, "--drafter", place)
             at = cfg["args"].index("--draft-exe")
             self.assertEqual(cfg["args"][at:at + 4], ["--draft-exe", str(self.root / exe), "--draft-gpu", card])
@@ -178,8 +187,8 @@ class Nano(unittest.TestCase):
         self.assertIn("no 'x'", self.nano("x").stderr)
         (self.root / "m.gguf").unlink()
         self.assertIn("model file is not there", self.nano("two-128k", "--dry-run").stderr)
-        (self.root / "build-ncx-cuda-chats2/ncx").unlink()
-        self.assertIn("not built yet: build-ncx-cuda-chats2/ncx", self.nano("triple-256k").stderr)
+        (self.root / "build-ncx-cuda-draft/ncx").unlink()
+        self.assertIn("not built yet: build-ncx-cuda-draft/ncx", self.nano("triple-256k").stderr)
 
     def test_start_stop_and_logs(self):
         for sig, whole in ((signal.SIGINT, True), (signal.SIGTERM, False), (signal.SIGHUP, False)):
