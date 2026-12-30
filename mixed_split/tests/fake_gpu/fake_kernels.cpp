@@ -9,6 +9,7 @@
 #include "nc_kernels.cuh"
 #include "ncx_kernels.hpp"
 #include "ncx_pack.hpp"
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -112,7 +113,11 @@ void launch_decode_bf16(int code, const uint8_t* s, int rows, int cols, bool, co
     each(rows, [=](int t) { const uint8_t* p = s + (size_t)t * rb; const u64 h = rb >= 16 ? id16(p) : rd(p); if (h != id16("\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0")) wr(o + (size_t)t * cols, h); });
 }
 void launch_gemv_iq_bf16(int, const uint8_t* w, const bf16* x, int M, int N, int K, bool, float, bf16* y, cudaStream_t) {
-    each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), mix(id16(w), 1))); });  // = nc_bf16_linear with the decoded weights
+    // FAKE_WIDE_FAULT=CARD: on that card a pass of more than 8 rows gets its tenth row wrong (for the test of `ident_wide`)
+    static const char* const fault = std::getenv("FAKE_WIDE_FAULT");
+    static const char* const card = std::getenv("CUDA_VISIBLE_DEVICES");
+    static const bool wrong = fault && card && std::strcmp(fault, card) == 0;
+    each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), mix(id16(w), wrong && M > 8 && t == 9 ? 2 : 1))); });  // = nc_bf16_linear with the decoded weights
 }
 // prompts through 8-bit weights (upstream 0.2.47): decoded to them once per layer, the same rows as above
 void launch_decode_iq_to_q8_64(int, const uint8_t* s, int rows, int cols, int8_t* q, float*, cudaStream_t) { fits("decode to 8 bits", q, rows, cols, 1); fake::enqueue([=] { std::memcpy(q, s, 16); }); }

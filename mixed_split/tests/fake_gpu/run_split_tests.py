@@ -133,6 +133,17 @@ def test_windows() -> None:
 
 def test_wide() -> None:
     """Copied text is checked in windows of up to 32 rows (upstream 0.2.47): greedy, sampled, partly wrong, and in the middle of a session."""
+    for cut in [(), (3,), (2, 3)]:
+        for graphs in "0", "1":
+            r = ncx("ident_wide", *BASE, "--first-prompt", "1", "--gen", "300", *front(*cut), env={"NCX_IDENT_GRAPHS": graphs})
+            check(r.returncode == 0 and " 0 rows differ" in r.stdout and "32 rows:" in r.stdout, f"ident_wide with {cut or 'one process'}, graphs {graphs}", r.stdout[-300:] + r.stderr[-200:])
+    for card, bad in ("7", 0), ("8", 1):  # a fault on one card is found, and on that card
+        gpus = front(2, 3)
+        gpus[5], gpus[11] = "7", "8"
+        r = ncx("ident_wide", *BASE, "--first-prompt", "1", "--gen", "300", *gpus, env={"FAKE_WIDE_FAULT": card})
+        n = [int(ln.split("): ")[1].split()[0]) for ln in r.stdout.splitlines() if "that begin on stage" in ln]
+        small = [ln for ln in r.stdout.splitlines() if " rows checked, " in ln and int(ln.split()[1]) <= 8]
+        check(r.returncode == 3 and len(n) == 3 and n[bad] > 0 and sum(n) == n[bad] and all(" 0 differ" in ln for ln in small), f"ident_wide finds the fault on stage {bad}", r.stdout[-900:] + r.stderr[-200:])
     ids = prompts()[1]
     one = Serve("--spec", "0", "--ctx", "8192")
     want = one.ask(ids, 400)[0]
@@ -373,7 +384,7 @@ def test_write_ahead() -> None:
         check(s.end() == 0 and got == hot and "[toy drafter]" not in s.err, f"sampled, workers {cut}", s.err[-300:])
     took = {}
     for ahead in "1", "0":
-        s = Serve("--spec", "1", *front(2, 3), env={"NCX_SPLIT_WRITE_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "15", "NCX_SPLIT_TIME": "1"})
+        s = Serve("--spec", "1", *front(2, 3), env={"NCX_SPLIT_WRITE_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "15", "NCX_SPLIT_TIME": "1", "NCX_SPEC_WIDE_T": "8"})
         t = time.monotonic()
         got = s.ask(text, 300, "predict=" + ",".join(map(str, want)))[0]
         took[ahead] = time.monotonic() - t
@@ -532,7 +543,7 @@ def test_drafter() -> None:
     got = s.ask(ids, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
     check(s.end() == 0 and got == hot and not wrong(s), "sampled", wrong(s))
     for ahead in "1", "0":
-        s = Serve(*toy, *far, *front(2, 3), env={**truth("far-long", long + want_long), "NCX_SPLIT_AHEAD": ahead})
+        s = Serve(*toy, *far, *front(2, 3), env={**truth("far-long", long + want_long), "NCX_SPLIT_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})
         got, done = s.ask(long, 120)
         check(s.end() == 0 and got == want_long and not wrong(s) and int(done.split()[7]) > 10, f"a prompt longer than its cells, read ahead {ahead}", f"{done} {wrong(s)}")
     # two conversations in turn: the cells are kept with them, so there are drafts right after going back

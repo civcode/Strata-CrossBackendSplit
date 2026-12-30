@@ -8061,6 +8061,7 @@ void Engine::logits_argmax(int row0, int n, int* out) {
 #include "ncx_spec2.inc"
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_pipe.inc"
+#include "ncx_ident_wide.inc"
 #endif
 #include "ncx_spec2_cmd.inc"
 #if defined(STRATA_MIXED_SPLIT)
@@ -8679,6 +8680,9 @@ int main(int argc, char** argv) {
     if (cmd == "ident") return cmd_ident(e, prompts, first, gen > 0 ? gen : 4);
     if (cmd == "tprof") return cmd_tprof(e, prompts, gen > 0 ? gen : 1);
     if (cmd == "ident2") return cmd_ident2(e, prompts, first, gen > 0 ? gen : 60);
+#if defined(STRATA_MIXED_SPLIT)
+    if (cmd == "ident_wide") return cmd_ident_wide(e, prompts, first, gen > 0 ? gen : 300);
+#endif
     if (cmd == "spec2") return cmd_spec2(e, prompts, first, max_prompts, gen > 0 ? gen : 128, predict_arg, no_mtp_arg, no_look_arg, no_pred_arg);
 #if defined(STRATA_USE_HIP)
     if (cmd == "colw2bench") {

@@ -420,7 +420,7 @@ struct MixedArgs {
             if (err.empty()) ncx_worker_streams();
             return;
         }
-        static const char* const known[] = {"serve", "golden", "gen", "run", "dumptaps", "spec", "spec2", "ident2", "bench"};
+        static const char* const known[] = {"serve", "golden", "gen", "run", "dumptaps", "spec", "spec2", "ident2", "ident_wide", "bench"};
         if (std::none_of(std::begin(known), std::end(known), [&](const char* k) { return cmd == k; })) { err = "`" + cmd + "` does not work with a split in this build"; return; }
         mx.specs = workers;
         (void)mx.start_workers(ctx, tmax, kv, max_ckpts, err);
