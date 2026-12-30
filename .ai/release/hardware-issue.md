@@ -1,6 +1,6 @@
 # The pinned issue "Hardware compatibility"
 
-To be opened by the Human User on GitHub and pinned, once `main` has `mixed_info.py --hardware` (with preview 2). The README's hardware table links to the list of issues, where a pinned issue is at the top.
+To be opened by the Human User on GitHub and pinned, now that `main` has `mixed_info.py --hardware` (since 2026-12-30). The README's hardware table links to the list of issues, where a pinned issue is at the top.
 
 **Title:** Hardware compatibility
 
