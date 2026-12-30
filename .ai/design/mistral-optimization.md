@@ -3,6 +3,8 @@
 30 December 2026. Concept by Claude Opus 5.6 (Chat AI), on the Human User's word: the same route as for Qwen3.8-Flash-Next. Sources: the Qwen project's reports and rules
 (`git show origin/release/mixed-split-preview:.ai/...`) and reports m0001 to m0023. Order: first the baseline (step 1), then the update to Strata 0.2.47 (M9), then the rest.
 
+The two overlap concepts (short MTP windows, prompt chunks) are described in [`mistral-overlap-concepts.md`](mistral-overlap-concepts.md).
+
 ## 1. Goal
 
 - **Agent sessions first:** thinking and tool calls in long conversations. That is the Human User's daily work, and it is what no speed test here has covered yet.

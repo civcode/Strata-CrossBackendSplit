@@ -10,7 +10,7 @@ Read this file at the start of every turn. The collaboration protocol is `.ai/WO
 ## What this project is
 
 Mistral 5 Nano (NemoChonk-Nano-95B-A7B) across NVIDIA (CUDA) and AMD (HIP) cards, on upstream Strata. It is a sister
-project of the Qwen split in the same repository (`civcode/Strata-MixedGPU`), with its own branch, folder, handoffs and
+project of the Qwen split in the same repository (`civcode/Strata-CrossBackendSplit`, until 2026-12-30 `civcode/Strata-MixedGPU`), with its own branch, folder, handoffs and
 status.
 
 Upstream runs this model in its own engine, `ncx` (`engine/src/nemochonk/ncx`). It does not use `generate.cpp`,
