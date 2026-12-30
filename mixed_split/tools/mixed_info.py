@@ -451,14 +451,20 @@ def pcie_text(link: str) -> str:
     return top if now == top else f"{top} ({now} at the moment)"
 
 
+def model_title(name: str | None) -> str:
+    """The model as the README names it: "qwen3.8-flash-next-iq3_xxs" is Qwen3.8-Flash-Next; another one keeps its config's name."""
+    known = {"qwen3.8-flash-next": "Qwen3.8-Flash-Next"}
+    return next((t for k, t in known.items() if (name or "").lower().startswith(k)), name or "?")
+
+
 def table_row(h: dict) -> str:
-    """The row of the README's hardware table: NVIDIA, AMD, OS, CUDA, ROCm, status."""
+    """The row of the README's hardware table: model, NVIDIA, AMD, OS, CUDA, ROCm, status."""
     def names(cards):
         short = [re.sub(r"^Radeon (AI PRO |PRO |Pro )?", "", short_card(c.get("name"))) for c in cards]
         return " + ".join((f"{short.count(n)}× " if short.count(n) > 1 else "") + n for n in dict.fromkeys(short)) or "?"
     system = re.sub(r"(\d+\.\d+)\.\d+", r"\1", re.sub(r" (LTS|\(.*\))", "", h["distribution"] or "?"))
     rocm = re.match(r"\d+\.\d+", h["rocm"] or "")
-    return "| " + " | ".join([names(h["nvidia"]), names(h["amd"]), system.strip(), h["cuda_toolkit"] or "?", rocm.group(0) if rocm else "?", "STATUS"]) + " |"
+    return "| " + " | ".join([model_title((h.get("config") or {}).get("model_name")), names(h["nvidia"]), names(h["amd"]), system.strip(), h["cuda_toolkit"] or "?", rocm.group(0) if rocm else "?", "STATUS"]) + " |"
 
 
 def short_card(name: str) -> str:
