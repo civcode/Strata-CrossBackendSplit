@@ -4,6 +4,7 @@
   ncx_session.py run CONFIG.json OUT.json [--turns 40] [--start 20000] [--answer 200] [--grow 1500] [--fresh] [--no-drafts]
   ncx_session.py run CONFIG.json OUT.json --chats 4 [--alone] [--turns 5] ...
   ncx_session.py compare A.json B.json
+  ncx_session.py ident CONFIG.json [--start 23400] [--gen 300]
 
 `run` starts the engine of a run config (exe, args, env, gpu) and sends the same requests every time: the prompt grows by each
 answer and a made-up tool result, sometimes goes back to an earlier state, sometimes another conversation comes between.
@@ -15,6 +16,9 @@ round. `--alone` sends the same requests one conversation after the other: the r
 the live state. With the conversation cache both must be identical. (Without it a change reads the whole prompt again, the
 written tokens then go through the prompt's kernels, and the answers may differ.) RAM is the PSS of the engine and its workers.
 
+`ident` runs the engine's `ident_wide` with the same config: do windows of 1 to 32 rows give the bits of single steps, and if not,
+on which card does it begin? NCX_IDENT_SIZES=2,5,3 sets the window sizes, NCX_IDENT_GRAPHS=1 the server's captured graphs.
+
 Compare a split with one process that got the same requests with the same options. A comparison with `--fresh` only says
 something when one process passes it too: written tokens and prompt tokens go through different kernels."""
 import argparse
@@ -22,6 +26,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -161,6 +166,13 @@ def run(a) -> int:
     return 0 if ok else 1
 
 
+def ident(a) -> int:
+    cmd, env = command(json.loads(Path(a.config).expanduser().read_text(encoding="utf-8")), False, True)
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "p.json").write_text(json.dumps([{"id": "session", "ids": prompt(a.start, 11)}]), encoding="utf-8")
+        return subprocess.run([cmd[0], "ident_wide", *cmd[2:], "--prompts", str(Path(d) / "p.json"), "--first-prompt", "0", "--gen", str(a.gen)], env=env).returncode
+
+
 def compare(a) -> int:
     x, y = (json.loads(Path(p).read_text(encoding="utf-8"))["turns"] for p in (a.a, a.b))
     if x and "chat" in x[0]:  # the order of the conversations does not matter
@@ -198,8 +210,12 @@ def main() -> int:
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
+    i = sub.add_parser("ident")
+    i.add_argument("config")
+    i.add_argument("--start", type=int, default=23400)
+    i.add_argument("--gen", type=int, default=300)
     a = ap.parse_args()
-    return run(a) if a.cmd == "run" else compare(a)
+    return {"run": run, "compare": compare, "ident": ident}[a.cmd](a)
 
 
 if __name__ == "__main__":

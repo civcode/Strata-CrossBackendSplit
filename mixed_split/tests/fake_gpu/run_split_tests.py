@@ -760,6 +760,8 @@ def test_tools() -> None:
         check(r.returncode == 0 and "complete" in r.stdout, f"a session with {name}.json", r.stdout[-300:] + r.stderr[-300:])
     r = subprocess.run([*tool, "compare", str(W / "one-out.json"), str(W / "split-out.json")], capture_output=True, text=True)
     check(r.returncode == 0, "both sessions are identical", r.stdout)
+    r = subprocess.run([*tool, "ident", str(W / "split.json"), "--start", "4300", "--gen", "120"], capture_output=True, text=True, env={**os.environ, "NCX_IDENT_GRAPHS": "1", "NCX_IDENT_SIZES": "16,5,1"})
+    check(r.returncode == 0 and " 0 rows differ" in r.stdout, "windows give the bits of single steps in a long prompt", r.stdout[-300:] + r.stderr[-300:])
     chk = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_check_launch.py")]
     r = subprocess.run([*chk, str(W / "split.json"), "--log", str(W / "split-out.log")], capture_output=True, text=True)
     check(r.returncode == 0, "the launch check accepts config and log", r.stdout + r.stderr)
