@@ -306,6 +306,9 @@ bool Engine::load_dmtp(const std::string& path) {
         cdesc.push_back({g.ver_fused, g.q_conv, g.k_conv, g.v_conv, g.conv_w, g.A_log, g.dt_bias, g.ssm});
     }
     m.n_gdp_commit = (int)cdesc.size();
+#if defined(STRATA_MIXED_SPLIT)
+    if (cdesc.empty()) cdesc.push_back({});  // a drafter by itself has no layers of the model
+#endif
     m.d_gdp_commit = dalloc<ncx::GdpCommitDesc>(cdesc.size());
     CK(cudaMemcpy(m.d_gdp_commit, cdesc.data(), cdesc.size() * sizeof(ncx::GdpCommitDesc), cudaMemcpyHostToDevice));
     if (!d_amax_id) { d_amax_id = dalloc<int32_t>(8); d_amax_val = dalloc<float>(8); }
@@ -325,6 +328,9 @@ bool Engine::load_dmtp(const std::string& path) {
 void Engine::mtp_begin_request(const int* prompt, int n) {
     Mtp& m = mtp;
     if (!m.loaded) return;
+#if defined(STRATA_MIXED_SPLIT)
+    if (m.far) { m.far->begin_request(*this, prompt, n); return; }
+#endif
     for (int i = 0; i < Mtp::PROXY_CTX; ++i) {
         if (m.ctx_ids[(size_t)i] >= 0) {
             m.in_sub[(size_t)m.ctx_ids[(size_t)i]] = 0;
@@ -352,6 +358,9 @@ void Engine::mtp_begin_request(const int* prompt, int n) {
 void Engine::mtp_note_tokens(const int* toks, int n) {
     Mtp& m = mtp;
     if (!m.loaded) return;
+#if defined(STRATA_MIXED_SPLIT)
+    if (m.far) { m.far->note(*this, toks, n); return; }
+#endif
     for (int i = 0; i < n; ++i) {
         const int tok = toks[i];
         if (tok < 0 || tok >= VOCAB || m.in_sub[(size_t)tok] != 0) continue;
@@ -489,6 +498,9 @@ void Engine::mtp_step_graph_body(const bf16* h_in, bf16* h_out, bool reuse_row) 
 ncx::MtpProxyResult Engine::mtp_draft_step(const int* tok_or_null, int cell_pos, int step_kind) {
     Mtp& m = mtp;
     if (pp_on) pp_end();
+#if defined(STRATA_MIXED_SPLIT)
+    if (m.far) return m.far->step(*this, tok_or_null, cell_pos, step_kind);
+#endif
     mtp_flush_ctx();
     const bool reuse_row = (step_kind == 1);
     const bool ab = (step_kind >= 2 && (step_kind & 1) == 0);

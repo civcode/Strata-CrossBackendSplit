@@ -248,6 +248,11 @@ In version 1 the cards take turns. Two extensions let them overlap, both taken f
   - **Way back:** before `Ahead` a worker copies its recurrent state and the inputs of window *w* on the card (about 1.1 MiB per recurrent layer), then keeps *w* whole. `Undo` n puts the copy back and keeps n rows of *w*. A worker that has not begun the wrong window skips it. The host needs no way back: it only runs windows whose guess was right.
   - **Drafts:** while the workers compute, the host's card is free. It goes on drafting behind window *w*: from copied text, else with the drafter's chain of at most 7 steps. A guess must be at least 30% likely (`NCX_WRITE_AHEAD_MIN`).
   - **Same tokens:** every row that counts goes through the same kernels as without it. Off unless `NCX_SPLIT_WRITE_AHEAD=1`.
+- **The drafter on any card (M8, written):** with `--draft-exe EXE --draft-gpu CARD` the MTP drafter is a process of its own (`ncx draft-worker`), as the picture encoder is. It holds the draft block with all 512 experts, its cells and the output head, about 2.2 GiB, and no layers. Without the options it stays in the host's process.
+  - **The host decides everything.** It sends commands through a ring in shared memory (`draft_link.hpp`): `Begin`, `Note`, `Cells`, `Step`, `Save`, `Load`. Each one names the position it works at, so the drafter cannot fall out of step. The rows of the last layer travel in the same memory.
+  - **Why not a thread in the first worker, as for Qwen:** the draft steps switch settings of `ncx` that hold for the whole process, and share its work buffers with the layers. A process of its own needs neither locks nor a second set of buffers in the worker, and works on any card, also on one without layers.
+  - **On the first card with windows started ahead,** a draft step waits until that card has done its part of the window. The card is idle after that.
+  - **A drafter that is lost costs speed, never a token:** the host goes on without drafts and says so in the log.
 
 ## 8. State and sessions
 
@@ -257,7 +262,7 @@ Every stage keeps the state of its own layers. No state crosses between cards.
 | --- | --- | --- |
 | GDP recurrent state | 0.85 MiB per GDP layer, 27 MiB for all 32 | Copied |
 | DSA attention cache | 1,280 bytes per token and layer (BF16), 1.25 GiB for 8 layers at 128K | Stays on the card, valid up to the restored position |
-| Drafter state | On the host only | Last hidden row copied |
+| Drafter state | With the drafter | Last hidden row, kept by the host |
 | Token history | 4 bytes per token | Kept as the key |
 
 ### Checkpoints

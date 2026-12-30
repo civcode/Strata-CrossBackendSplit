@@ -27,7 +27,8 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Done (m0005) |
 | M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
-| M7 Pipelining | Faster writing | all | Written, handoff m0016 |
+| M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018); off by default, noise open (m0019) |
+| M8 Drafter on any card | The drafter's work and memory where there is room | all | Written, handoff m0020 |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 
@@ -250,7 +251,20 @@ M6 has passed: `./nano` starts with 8 GiB (`--chats`).
 
 On Qwen with three cards this step raised decode from 113 to 138 tok/s. Nano’s windows are different, so the gain has to be measured again.
 
-## 11. Gates and risks
+## 11. M8: the drafter on any card
+
+**Goal:** the drafter runs on the 4070 or the first R9700 when the user wants it, as in the Qwen split (the Human User, 2026-12-30: "as flexible as qwen flash next").
+
+**What it may bring:** less work for the second R9700, which has the weaker cooler and the most other tasks, and with windows started ahead two cards that work at the same time. On Qwen it made the fans quieter, not the writing faster (report 0158).
+
+### Check
+
+- [ ] Every answer is identical with the drafter on each card.
+- [ ] As many drafts are accepted as on the last card.
+- [ ] A drafter that ends in the middle of an answer costs no token and no restart.
+- [ ] Speed, power and fans of all cards, against the drafter on the last card.
+
+## 12. Gates and risks
 
 The Human User decides at every gate, based on the reports of the milestones before it.
 

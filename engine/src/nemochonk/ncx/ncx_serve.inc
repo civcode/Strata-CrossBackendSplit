@@ -153,6 +153,9 @@ static size_t ncx_dsa_kv_layer_bytes(const Engine& e, int len) {
 }
 
 static size_t ncx_mtp_ring_bytes(const Engine& e) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (e.mtp.loaded && e.mtp.far) return e.mtp.far->state_bytes;
+#endif
     if (!e.mtp.loaded || !e.mtp.kc_i8 || e.mtp.W_mtp <= 0) return 0;
     return (size_t)e.mtp.W_mtp * ((size_t)ATT_HD * 2 + 8);
 }
@@ -218,7 +221,11 @@ static void ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
         CK(ncx::state_to_host(b + kc_b + vc_b, l.dsa.ikc, ikc_b, e.st));
         off += lb;
     }
+#if defined(STRATA_MIXED_SPLIT)
+    const bool mtp_valid = e.mtp.loaded && e.mtp.mpos == len - 1 && len > 1 && ncx_mtp_ring_bytes(e) > 0;
+#else
     const bool mtp_valid = e.mtp.loaded && e.mtp.mpos == len - 1 && len > 1 && e.mtp.kc_i8 != nullptr;
+#endif
     bool any_mtp = false;
     if (mtp_valid) {
         for (const auto& c : p.ckpts) if (c.mtp_ok) { any_mtp = true; break; }
@@ -233,10 +240,22 @@ static void ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
         const size_t kb = (size_t)p.mtp_w * ATT_HD;
         const size_t sb = (size_t)p.mtp_w * sizeof(float);
         p.mtp_ring.resize(2 * kb + 2 * sb);
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mtp.far) {
+            if (!e.mtp.far->save_cells(e, p.mtp_ring.data())) {  // the drafter is lost: nothing of it is kept
+                p.mtp_ring.clear();
+                p.mtp_w = 0;
+                for (auto& c : p.ckpts) { c.mtp_ok = false; c.hprev.clear(); }
+            }
+        } else {
+#endif
         CK(ncx::state_to_host(p.mtp_ring.data(), e.mtp.kc_i8, kb, e.st));
         CK(ncx::state_to_host(p.mtp_ring.data() + kb, e.mtp.vc_i8, kb, e.st));
         CK(ncx::state_to_host(p.mtp_ring.data() + 2 * kb, e.mtp.ks_f32, sb, e.st));
         CK(ncx::state_to_host(p.mtp_ring.data() + 2 * kb + sb, e.mtp.vs_f32, sb, e.st));
+#if defined(STRATA_MIXED_SPLIT)
+        }
+#endif
     } else {
         p.mtp_ring.clear();
         p.mtp_w = 0;
@@ -277,10 +296,17 @@ static bool ncx_park_restore(Engine& e, const NcxParkedConv& p, const NcxCkpt& c
     if (e.mtp.loaded && ck.mtp_ok && p.mtp_w == e.mtp.W_mtp && !p.mtp_ring.empty()) {
         const size_t kb = (size_t)p.mtp_w * ATT_HD;
         const size_t sb = (size_t)p.mtp_w * sizeof(float);
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mtp.far) (void)e.mtp.far->load_cells(e, p.mtp_ring.data());
+        else {
+#endif
         CK(ncx::state_to_card(e.mtp.kc_i8, p.mtp_ring.data(), kb, e.st));
         CK(ncx::state_to_card(e.mtp.vc_i8, p.mtp_ring.data() + kb, kb, e.st));
         CK(ncx::state_to_card(e.mtp.ks_f32, p.mtp_ring.data() + 2 * kb, sb, e.st));
         CK(ncx::state_to_card(e.mtp.vs_f32, p.mtp_ring.data() + 2 * kb + sb, sb, e.st));
+#if defined(STRATA_MIXED_SPLIT)
+        }
+#endif
         e.mtp.mpos_lo = p.mtp_mpos_lo;
         e.mtp.ring_max_written = p.mtp_ring_max;
         h2d_bytes += p.mtp_ring.size();

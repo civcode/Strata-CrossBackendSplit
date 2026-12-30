@@ -420,6 +420,9 @@ struct Spec2 {
 // When save_last_anchor=true, caches the last row's (u0, x_attn) into (u0_anchor, x_attn_anchor) so Pass 1 reuses it directly.
 static void mtp_kv_only(Engine& e, const int* tok, const bf16* hidden, int N, bool save_last_anchor = false) {
     Engine::Mtp& m = e.mtp;
+#if defined(STRATA_MIXED_SPLIT)
+    if (m.far) { m.far->cells(e, tok, hidden, N, save_last_anchor); return; }
+#endif
     Layer& l = m.l;
     Dsa& d = l.dsa;
     const int cap = std::max(1, m.scratch_rows);

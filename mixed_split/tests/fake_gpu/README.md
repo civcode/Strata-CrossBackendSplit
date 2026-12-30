@@ -12,6 +12,8 @@ python3 mixed_split/tests/fake_gpu/run_split_tests.py /tmp/ncx-fake
 - `fake_kernels.cpp`: ncx's launch functions without the arithmetic. Each row is one 64-bit value that depends on its input,
   the weights, the recurrent state and the cached rows.
 - `fake_vision.cpp`: one row per picture cell, made from its pixels, in place of the picture encoder.
+- `fake_dmtp.inc`: a drafter that checks the bookkeeping of its cells (`--dmtp5 toy`), in either process.
+- `make_toy_dmtp.py`: a drafter's file without weights, for the real loader and the real draft steps.
 - `make_toy_gguf.py`: a sparse model with the real tensor shapes and 8 blocks.
 
 **It finds** wrong layers or weights, lost or doubled state steps, wrong positions, incomplete copies, and errors in the

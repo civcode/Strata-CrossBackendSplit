@@ -88,6 +88,17 @@ def problems(cfg: dict, info=split_info) -> list[str]:
     for flag in ("--peer-auto", "--peer-device", "--gpus", "--gpu-ids"):
         if flag in args and not (flag == "--gpus" and value(args, flag) == "1"):
             bad.append(f"{flag} does not go together with a split")
+    if "--draft-exe" in args:
+        exe, card = value(args, "--draft-exe"), value(args, "--draft-gpu")
+        i = info(exe) or {}
+        if not str(card or "").isdigit():
+            bad.append("the drafter has no --draft-gpu CARD")
+        if not i.get("far_drafter") or (host and not host.get("far_drafter")):
+            bad.append(f"the drafter cannot be a process of its own in this build: {exe}. Build both again, or leave it on the last card")
+        elif host and i["build"] != host["build"]:
+            bad.append(f"the drafter: built from {i['build']}, the host from {host['build']}")
+        if not cfg.get("nemochonk_dmtp5") and "--dmtp5" not in args:
+            bad.append("--draft-exe without a drafter: the config names no nemochonk_dmtp5")
     if "--vision" in args:
         bad.append('--vision does not belong in "args": name the picture module in "nemochonk_vision"')
     if chats.isdigit() and int(chats) > 0 and host and not host.get("chat_cache"):

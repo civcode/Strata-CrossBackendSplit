@@ -26,6 +26,7 @@
 #include "nc_pdl.cuh"
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_build_id.hpp"
+#include "strata/mixed_split/draft_link.hpp"
 #include "strata/mixed_split/stage_chain.hpp"
 #include <poll.h>
 #include <sys/socket.h>
@@ -476,6 +477,7 @@ struct Engine;
 static Engine* g_prof_engine = nullptr;
 #if defined(STRATA_MIXED_SPLIT)
 struct NcxMixed;
+struct FarDrafter;
 #endif
 struct Engine {
 #if defined(STRATA_MIXED_SPLIT)
@@ -1700,6 +1702,9 @@ struct Engine {
         size_t rb_max = 0;
         ncx::GdpCommitDesc* d_gdp_commit = nullptr;
         int n_gdp_commit = 0;
+#if defined(STRATA_MIXED_SPLIT)
+        struct FarDrafter* far = nullptr;     // the drafter is a process of its own (ncx_drafter.inc); null: it is here
+#endif
         void reset_ring(int p0 = 0) { mpos = p0; mpos_lo = p0; ring_max_written = p0; anchor_ready = false; }
     } mtp;
     bool load_dmtp(const std::string& path);
@@ -1732,6 +1737,7 @@ struct Engine {
 
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_mixed.inc"
+#include "ncx_drafter.inc"
 
 #endif
 bool Engine::load(const std::string& path, int ctx, int tmax) {
@@ -2135,6 +2141,10 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
     }
     (void)used0;
     if (d_stage) { CK(cudaFree(d_stage)); d_stage = nullptr; stage_cap = 0; }  // upload staging is not part of the steady footprint
+#if defined(STRATA_MIXED_SPLIT)
+    if (mx && mx->drafter_only) tier.full = true;  // there are no layers, so no experts
+    else
+#endif
     setup_experts();
     reset();
     size_t fb = 0, tb = 0;
@@ -5857,9 +5867,9 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (cmd == "split-info") {  // what ncx_check_launch.py compares
 #if defined(STRATA_USE_HIP)
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true,\"far_drafter\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #else
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true,\"far_drafter\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #endif
         return 0;
     }
@@ -5972,6 +5982,15 @@ int main(int argc, char** argv) {
         peer_dev_arg = nd >= 2 ? 1 : -1;
     }
 #if defined(STRATA_MIXED_SPLIT)
+    if (cmd == "draft-worker") return draft_worker(model, dmtp_path);
+    if (g_drafter.on()) {
+        if (dmtp_path.empty() || g_drafter.card.empty() || cmd == "front-stage") {
+            std::fprintf(stderr, "[ncx] drafter: --draft-exe goes with --dmtp5 PACK and --draft-gpu CARD\n");
+            return 2;
+        }
+        g_drafter.model = model;
+        g_drafter.path.swap(dmtp_path);  // nothing of the drafter on this process's card
+    }
     if (cmd == "vision-worker") return ncx_pic::worker(vision_pack, vision_mode != "cpu", g_pictures.idle_s);
     if (g_pictures.on()) {
         if (vision_pack.empty() || cmd != "serve" || g_pictures.card.empty()) {
@@ -6066,7 +6085,7 @@ int main(int argc, char** argv) {
     }
     e.want_hist = (cmd == "serve" && spec_arg != 0) || cmd == "spec2" || !dmtp_path.empty();  // load_dmtp allocates history even with --spec 0
 #if defined(STRATA_MIXED_SPLIT)
-    if (g_mixed) e.want_hist = true;  // (a worker does not know whether its host drafts)
+    if (g_mixed || g_drafter.on()) e.want_hist = true;  // (a worker does not know whether its host drafts)
 #endif
     NcxVision vision_enc;
     double vision_load_s = 0;
@@ -6133,6 +6152,10 @@ int main(int argc, char** argv) {
         if (cmd == "front-stage") return run_front_stage(e, *g_mixed, max_ckpts_arg);
         std::string err;
         if (!g_mixed->connect(e, err)) { std::fprintf(stderr, "[ncx] mixed split: %s\n", err.c_str()); return 1; }
+    }
+    if (g_drafter.on()) {  // after the stages: it takes what they leave free
+        std::string err;
+        if (!g_drafter.start(e, err)) { std::fprintf(stderr, "[ncx] drafter on card %s: %s\n", g_drafter.card.c_str(), err.c_str()); return 1; }
     }
 #endif
     if (cmd == "serve") {
@@ -6800,6 +6823,7 @@ int main(int argc, char** argv) {
     }
     std::fflush(stdout);
     g_pictures.drop();
+    g_drafter.drop();
     if (g_mixed) {
         g_mixed->finish();
         std::fflush(stderr);

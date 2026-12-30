@@ -32,7 +32,7 @@ VISION_HOLD_GIB = 4.1  # the encoder on the host's card: 2.2 GiB at rest, 4.0 at
 LAYER_MS = {"cuda": 0.26, "hip": 0.40}  # per layer and drafting window of about 4 rows, report m0005
 HOST_MS = 2.0  # head, sampling and drafter, on the last stage
 DROP = {"--serve": 0, "--vision": 1, "--vision-mode": 1, "--gpus": 1, "--gpu-ids": 1, "--peer-device": 1, "--peer-share0": 1, "--vram-gib": 1, "--vram-gib1": 1, "--ram-gib": 1,
-        "--peer-auto": 0, "--peer-pool": 0, "--peer-staged": 0, "--conversation-cache-mib": 1, "--conversation-cache-slots": 1, "--conversation-cache-min-tokens": 1, "--ctx": 1, "--tmax": 1, "--kv": 1, "--front-exe": 1, "--front-layers": 1,
+        "--peer-auto": 0, "--peer-pool": 0, "--peer-staged": 0, "--conversation-cache-mib": 1, "--draft-exe": 1, "--draft-gpu": 1, "--conversation-cache-slots": 1, "--conversation-cache-min-tokens": 1, "--ctx": 1, "--tmax": 1, "--kv": 1, "--front-exe": 1, "--front-layers": 1,
         "--front-gpu": 1, "--front-arg": 1}
 
 # Strata's server takes options that differ from "args_written" for changes by hand and sorts them by name. That tears the options of
@@ -112,7 +112,7 @@ def cuts(tables: list[dict], hold: float, layer_ms: list[float] | None = None, h
     return sorted(out, key=lambda c: (max(0.0, round(max(c["ms"]) - best - 0.1, 2)), -room(c)))
 
 
-def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str, vision: str = "", vision_device: str = "cpu", vision_idle: float = 60, chats_mib: int = 0) -> dict:
+def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ctx: int, tmax: int, kv: str, backend: str, vision: str = "", vision_device: str = "cpu", vision_idle: float = 60, chats_mib: int = 0, drafter: tuple[str, str] | None = None) -> dict:
     cfg = {k: v for k, v in base.items() if not k.startswith("nemochonk_vision") and k not in ("vision", "vision_device", "gpus", *SERVER_KEYS)}
     exe, card = stages[-1]
     args = [*kept_args([str(a) for a in base["args"]]), "--ctx", str(ctx), "--tmax", str(tmax), "--kv", kv, "--conversation-cache-mib", str(chats_mib)]
@@ -127,6 +127,10 @@ def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ct
             args += ["--vision-exe", exe, "--vision-gpu", card, "--vision-idle", f"{vision_idle:g}"]
             if (exe, card) in stages and split_info(exe).get("backend") == "cuda":  # else an NVIDIA stage fills the helper's room with its speed cache (R4 experts)
                 cfg["env"]["NCX_R4_EXPERTS"] = "0"
+    if drafter and drafter != stages[-1]:  # a process of its own on that card; without it the drafter is in the host's
+        args += ["--draft-exe", drafter[0], "--draft-gpu", drafter[1]]
+        if drafter in stages and split_info(drafter[0]).get("backend") == "cuda":  # as above: 2 GiB must stay free
+            cfg["env"]["NCX_R4_EXPERTS"] = "0"
     return cfg
 
 
@@ -158,6 +162,7 @@ def main() -> int:
     ap.add_argument("--vision", metavar="FILE", default="", help="NemoChonk-Nano-95B-A7B-Vision.strata: the model reads pictures, too")
     ap.add_argument("--vision-device", default="cpu", metavar="cpu|EXE:cpu|EXE:CARD|gpu", help="where pictures are encoded: the processor or a card; with EXE by a helper process that is loaded only when it is needed")
     ap.add_argument("--chats", type=float, default=0, metavar="GIB", help="RAM for conversations that are not the current one, all processes together; 0: none is kept")
+    ap.add_argument("--drafter", default="", metavar="EXE:CARD", help="the card of the MTP drafter (2.2 GiB); without it the last stage's")
     ap.add_argument("--vision-idle", type=float, default=60, help="seconds without a picture after which the helper ends and frees its memory; below 0: never")
     a = ap.parse_args()
     if (a.what == "config") != bool(a.out):
@@ -217,7 +222,11 @@ def main() -> int:
         sys.exit(f"--layers needs {len(stages) - 1} number(s), one per worker")
     if not any(c["layers"][:-1] == layers for c in fits):
         print(f"WARNING: {layers} does not fit by this estimate{' or leaves less free than --keep-gib' if keep else ''}; the engine refuses to start if the memory is not enough")
-    cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"], str(Path(a.vision).expanduser().resolve()) if a.vision else "", a.vision_device, a.vision_idle, round(a.chats * 1024))
+    exe, _, card = a.drafter.rpartition(":")
+    if a.drafter and not (exe and card.isdigit()):
+        ap.error("--drafter needs EXE:CARD")
+    drafter = (exe, card) if a.drafter else None
+    cfg = make_config(base, stages, layers, ctx, a.tmax, a.kv, infos[-1]["backend"], str(Path(a.vision).expanduser().resolve()) if a.vision else "", a.vision_device, a.vision_idle, round(a.chats * 1024), drafter)
     out = Path(a.out).expanduser()
     if out.resolve() == Path(a.base).expanduser().resolve():
         sys.exit("OUT must not be BASE")

@@ -1,5 +1,6 @@
 // The stage chain without a GPU (stage_chain.hpp): a toy model whose layers carry state, run once in one piece and once
 // cut into two and three stages that talk over real sockets and shared memory.  Every token must come out the same.
+#include "strata/mixed_split/draft_link.hpp"
 #include "strata/mixed_split/stage_chain.hpp"
 #include "strata/mixed_split/worker_process.hpp"
 
@@ -616,6 +617,112 @@ void test_worker_environment() {
 }
 } // namespace
 
+/// The drafter's ring: every command in order and with its own rows, sleep and wake, a lost and a silent drafter.
+void test_draft_link() {
+    std::string err;
+    const DraftLayout lay{16, 600};
+    SharedRegion region;
+    CHECK(SharedRegion::create(lay.slots(30000), region, err) && region.slot_bytes(2) == 30000);
+    const DraftMemory mem(region, lay);
+    int sock[2] = {-1, -1};
+    CHECK(::socketpair(AF_UNIX, SOCK_STREAM, 0, sock) == 0);
+    std::vector<int64_t> kept;            // the drafter's: token and row of every cell
+    std::vector<uint8_t> state;
+    long wrong = 0, steps = 0;
+    std::atomic<bool> silent{false};
+    std::thread drafter([&] {
+        draft_serve(mem, sock[1], [&](DraftCmd& c) {
+            const int32_t* tok = mem.tokens(c);
+            const uint8_t* rows = mem.rows(c.seq, c.large);
+            while (silent.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            switch ((DraftOp) c.op) {
+                case DraftOp::Cells:
+                    kept.resize((size_t) c.mpos);
+                    for (int64_t i = 0; i < c.n; ++i) {
+                        int64_t v = 0;
+                        std::memcpy(&v, rows + i * 16, 8);
+                        wrong += v != tok[i] * 7 + c.mpos + i;
+                        kept.push_back(tok[i]);
+                    }
+                    break;
+                case DraftOp::Step: ++steps; c.r_tok = (int32_t) (kept.at((size_t) c.cell) + c.kind); c.r_prob = 0.5f; break;
+                case DraftOp::Save: state.assign((size_t) c.n, (uint8_t) (c.pos & 255)); std::memcpy(mem.large[c.large], state.data(), state.size()); break;
+                case DraftOp::Load: state.assign(mem.large[c.large], mem.large[c.large] + c.n); break;
+                default: break;
+            }
+        });
+    });
+    DraftSender tx;
+    CHECK(!tx.alive());
+    tx.begin(mem, sock[0], 300);
+    std::vector<int32_t> all;
+    uint32_t x = 7;
+    auto rnd = [&](uint32_t n) { x = x * 1664525u + 1013904223u; return (x >> 8) % n; };
+    for (int round = 0; round < 3000; ++round) {
+        if (round % 700 == 699) std::this_thread::sleep_for(std::chrono::milliseconds(60));   // it falls asleep
+        const int n = round % 10 == 0 ? 1 + (int) rnd(600) : 1 + (int) rnd(kDrafterRows);
+        DraftCmd* c = tx.next(DraftOp::Cells);
+        CHECK(c != nullptr);
+        if (c == nullptr) break;
+        if (n > kDrafterRows) CHECK(tx.take_large(*c));
+        int32_t* tok = c->large < 0 ? c->tok : reinterpret_cast<int32_t*>(mem.large[c->large]);
+        c->n = n;
+        c->mpos = (int64_t) all.size();
+        for (int i = 0; i < n; ++i) {
+            tok[i] = (int32_t) rnd(100000);
+            const int64_t v = tok[i] * 7 + c->mpos + i;
+            std::memcpy(tx.rows(*c) + i * 16, &v, 8);
+            all.push_back(tok[i]);
+        }
+        tx.send();
+        for (int d = 0; d < (int) rnd(4); ++d) {
+            c = tx.next(DraftOp::Step);
+            const size_t at = rnd((uint32_t) all.size());
+            c->cell = (int64_t) at;
+            c->kind = d;
+            tx.send();
+            const DraftCmd* r = tx.finish();
+            CHECK(r != nullptr && r->r_tok == all[at] + d && r->r_prob == 0.5f);
+        }
+        if (rnd(8) == 0) all.resize(all.size() - rnd((uint32_t) std::min<size_t>(all.size(), 50)));   // drafts that were wrong
+    }
+    CHECK(tx.finish() != nullptr && wrong == 0 && steps > 1000 && kept.size() >= all.size());
+    DraftCmd* c = tx.next(DraftOp::Save);
+    CHECK(tx.take_large(*c));
+    c->n = 30000;
+    c->pos = 77;
+    tx.send();
+    const DraftCmd* r = tx.finish();
+    CHECK(r != nullptr && mem.large[r->large][0] == 77 && mem.large[r->large][29999] == 77);
+    c = tx.next(DraftOp::Load);
+    CHECK(tx.take_large(*c));
+    std::memset(mem.large[c->large], 9, 30000);
+    c->n = 30000;
+    tx.send();
+    CHECK(tx.finish() != nullptr && state.size() == 30000 && state[29999] == 9);
+    // silent: the host gives up once, and everything after that returns at once
+    silent.store(true);
+    CHECK(tx.next(DraftOp::Note) != nullptr);
+    tx.send();
+    const double t0 = draft_ms();
+    CHECK(tx.finish() == nullptr && !tx.alive() && tx.why() == "no reply in time" && draft_ms() - t0 > 250 && draft_ms() - t0 < 2000);
+    CHECK(tx.next(DraftOp::Step) == nullptr && tx.finish() == nullptr);
+    silent.store(false);
+    // it ends when the host closes the socket, also in its sleep; and a drafter that has ended is noticed
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    (void) ::shutdown(sock[0], SHUT_RDWR);
+    drafter.join();
+    std::memset(region.slot(0), 0, SharedRegion::kPage);
+    int two[2] = {-1, -1};
+    CHECK(::socketpair(AF_UNIX, SOCK_STREAM, 0, two) == 0);
+    tx.begin(mem, two[0], 60000);
+    (void) ::close(two[1]);
+    CHECK(tx.next(DraftOp::Note) != nullptr);
+    tx.send();
+    CHECK(tx.finish() == nullptr && tx.why() == "it has ended");
+    for (int fd : {sock[0], sock[1], two[0]}) (void) ::close(fd);
+}
+
 int main() {
     test_layers_and_marks();
     test_identity_words();
@@ -625,6 +732,7 @@ int main() {
     test_read_ahead();
     test_chats();
     test_write_ahead();
+    test_draft_link();
     std::printf("stage chain: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

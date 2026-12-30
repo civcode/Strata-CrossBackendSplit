@@ -395,6 +395,8 @@ struct MixedArgs {
         else if (a == "--front-layers") worker().layers = std::atoi(nx().c_str());
         else if (a == "--front-gpu") worker().gpu = nx();
         else if (a == "--front-arg") worker().args.push_back(nx());
+        else if (a == "--draft-exe") g_drafter.exe = nx();
+        else if (a == "--draft-gpu") g_drafter.card = nx();
         else if (a == "--vision-exe") g_pictures.exe = nx();
         else if (a == "--vision-gpu") g_pictures.card = nx();
         else if (a == "--vision-idle") g_pictures.idle_s = std::atof(nx().c_str());

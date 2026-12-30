@@ -63,6 +63,8 @@ struct NcxMixed {
     ms::StageRange range;                // this process's entries of the model's layer list
     int n_layers = 0, n_moe = 0;         // of the whole model
     bool need_embedding = true;          // the first stage, and the host when it drafts
+    bool drafter_only = false;           // no stage: the drafter's own process, with the output head and no layers
+    std::function<void()> also_print;    // the drafter's times
 
     std::vector<ms::WorkerProcess> procs;
     ms::StageChain chain;
@@ -107,6 +109,7 @@ struct NcxMixed {
         if (!pack.is_gguf) { err = "a split needs a GSQ-RCO GGUF; Strata packs (.strata) are not supported yet"; return false; }
         n_layers = (int)pack.layer_ids.size();
         n_moe = (int)pack.moe_ids.size();
+        if (drafter_only) { ncx_shrink_pack(pack, {0, 0}, true, true); return true; }
         if (host()) {
             std::vector<int> k;
             for (const auto& w : specs) k.push_back(w.layers);
@@ -123,6 +126,7 @@ struct NcxMixed {
     }
     /// Version 1 keeps every expert of a stage in its card's memory.
     void no_fit(double missing_gib) const {
+        if (drafter_only) { std::fprintf(stderr, "[ncx] drafter: it does not fit its card: %.2f GiB are missing\n", std::max(0.01, missing_gib)); return; }
         std::fprintf(stderr, "[ncx] mixed split: stage %d does not fit its card: %.2f GiB are missing for layers %d:%d. Move layers to another stage "
                              "(--front-layers), or use a smaller context or model.\n", stage, std::max(0.01, missing_gib), range.begin, range.end);
     }
@@ -174,6 +178,7 @@ struct NcxMixed {
         if (time_on && pipe.windows)
             std::fprintf(stderr, "[split] stage %d: %ld windows, one every %.3f ms, %.3f ms of it waiting for stage %d; %ld started ahead, %ld of them right\n", stage,
                          pipe.windows, pipe.ms / pipe.windows, pipe.wait_ms / pipe.windows, stage - 1, pipe.ahead, pipe.right);
+        if (time_on && also_print) also_print();
         pipe.windows = pipe.ahead = pipe.right = 0;
         pipe.ms = pipe.wait_ms = 0;
         ahead_chunks = ahead_rows = 0;
@@ -524,7 +529,7 @@ void NcxMixed::pipe_begin(const Engine& e) {
     ms::pipe_quick_timer();
     pipe.on = true;
     pipe.ready = pipe.was_ahead = false;
-    pipe.w_next = 0;
+    pipe.w_cur = pipe.w_next = 0;
     pipe.t0 = now_s();
 }
 

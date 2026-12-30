@@ -140,6 +140,26 @@ class Nano(unittest.TestCase):
         self.assertEqual(env("--write-ahead", "on")[0], "1")
         self.assertIn("answers written ahead", env("--write-ahead", "on")[1])
 
+    def test_drafter(self):
+        def config(*args, ok=True):
+            r = self.nano(*args, "--dry-run")
+            self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+            return json.loads((self.root / f"out/nano/{args[0]}.json").read_text()) if ok else r.stderr, r.stdout
+        self.assertIn("process of its own", config("triple-256k", "--drafter", "4070", ok=False)[0])
+        for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "far_drafter": true')).chmod(0o755)
+        for name, place, exe, card, r4 in (("triple-256k", "4070", "build-ncx-cuda-chats2/ncx", "0", "0"), ("triple-256k", "r9700-1", "build-ncx-hip-chats2/strata-nemochonk", "0", None),
+                                           ("two-128k", "4070", "build-ncx-cuda-chats2/ncx", "0", None)):
+            cfg, words = config(name, "--drafter", place)
+            at = cfg["args"].index("--draft-exe")
+            self.assertEqual(cfg["args"][at:at + 4], ["--draft-exe", str(self.root / exe), "--draft-gpu", card])
+            self.assertEqual(cfg["env"].get("NCX_R4_EXPERTS"), r4)
+            self.assertIn(f"drafter on {place}", words)
+        for args in ((), ("--drafter", "r9700-2")):  # the last card: as before
+            cfg, words = config("triple-256k", *args)
+            self.assertNotIn("--draft-exe", cfg["args"])
+            self.assertNotIn("drafter on", words)
+
     def test_own_layers(self):
         def front(*args):
             r = self.nano(*args, "--dry-run")

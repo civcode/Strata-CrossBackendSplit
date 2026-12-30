@@ -49,8 +49,8 @@ def answers(r: subprocess.CompletedProcess) -> list[str]:
     return [ln.split(") :")[-1] for ln in r.stdout.splitlines() if ln.startswith("GEN ")]
 
 
-def workers() -> list[str]:
-    r = subprocess.run(["pgrep", "-f", f"{NCX} front-stage"], capture_output=True, text=True)
+def workers(kind: str = "front-stage") -> list[str]:
+    r = subprocess.run(["pgrep", "-f", f"{NCX} {kind}"], capture_output=True, text=True)
     return r.stdout.split()
 
 
@@ -463,6 +463,92 @@ def test_agent() -> None:
                 ids = corpus[:4500]
         fresh.end()
         check(s.end() == 0 and not bad and resumed > 20 and "is lost" not in s.err, f"an agent's chat of 30 turns, {room} checkpoints", f"{bad} {resumed}")
+
+
+def test_drafter() -> None:
+    """M8: the drafter in a process of its own.  The toy drafter checks its cells there, too."""
+    far = ("--draft-exe", str(NCX), "--draft-gpu", "0")
+    toy = ("--dmtp5", "toy", "--spec", "1", "--ctx", "32768")
+    corpus = prompts()[3] * 4
+    ids = prompts()[0]
+
+    def truth(name: str, text: list[int]) -> dict:
+        (W / f"{name}.txt").write_text(" ".join(map(str, text)))
+        return {"FAKE_TRUTH": str(W / f"{name}.txt")}
+
+    def wrong(s: Serve) -> str:
+        return "\n".join([ln for ln in s.err.splitlines() if "[toy drafter]" in ln][:4])
+
+    one = Serve("--spec", "0", "--ctx", "32768")
+    want = one.ask(ids, 300)[0]
+    after = one.ask(ids + want + ids[:50], 30)[0]
+    long = corpus[:9000]  # longer than the drafter's 8,192 cells
+    want_long = one.ask(long, 120)[0]
+    hot = one.ask(ids, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
+    one.end()
+    env = {**truth("far", ids + want), "NCX_SPLIT_TEST_SLOW_WINDOW": "3"}  # (drafts must be worth their time)
+    for cut in [(), (3,), (2, 3), (1, 1, 4)]:
+        for more in ({}, {"NCX_SPLIT_WRITE_AHEAD": "1"}, {"NCX_SPLIT_WRITE_AHEAD": "1", "NCX_SPLIT_TEST_GUESS": "3", "NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}):
+            if not cut and more:
+                continue
+            s = Serve(*toy, *far, *front(*cut), env={**env, **more})
+            got, drafted = [], []
+            for n in (300, 300, 7, 1, 2):
+                a, done = s.ask(ids, n)
+                got.append(a)
+                drafted.append(int(done.split()[7]))
+            got.append(s.ask(ids + want + ids[:50], 30)[0])
+            rc = s.end()
+            check(rc == 0 and got == [want, want, want[:7], want[:1], want[:2], after] and min(drafted[:2]) > (20 if cut else 0), f"workers {cut}, {more or 'as it is'}", f"{drafted} {s.err[-300:]}")
+            check(not wrong(s) and "drafter: a process of its own" in s.err, "and every cell is right", wrong(s))
+    s = Serve(*toy, *far, *front(2, 3), env=truth("far-hot", ids + hot))
+    got = s.ask(ids, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
+    check(s.end() == 0 and got == hot and not wrong(s), "sampled", wrong(s))
+    for ahead in "1", "0":
+        s = Serve(*toy, *far, *front(2, 3), env={**truth("far-long", long + want_long), "NCX_SPLIT_AHEAD": ahead})
+        got, done = s.ask(long, 120)
+        check(s.end() == 0 and got == want_long and not wrong(s) and int(done.split()[7]) > 10, f"a prompt longer than its cells, read ahead {ahead}", f"{done} {wrong(s)}")
+    # two conversations in turn: the cells are kept with them, so there are drafts right after going back
+    other = corpus[300:4900]
+    for place in ((), far):
+        first = Serve("--spec", "0", "--ctx", "32768")
+        text = corpus[:4500]
+        a1 = first.ask(text, 40)[0]
+        b1 = first.ask(other, 40)[0]
+        a2 = first.ask(text + a1 + corpus[50:90], 60)[0]
+        first.end()
+        s = Serve(*toy, *place, *front(2, 3), "--conversation-cache-mib", "8000", env={**truth("far-chat", text + a1), "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})
+        got = [s.ask(text, 40)[0]]
+        truth("far-chat", other + b1)  # (read again with every request)
+        got.append(s.ask(other, 40)[0])
+        truth("far-chat", text + a1 + corpus[50:90] + a2)
+        a, done = s.ask(text + a1 + corpus[50:90], 60)
+        back = s.resumed
+        check(s.end() == 0 and got + [a] == [a1, b1, a2] and back >= 4500 and int(done.split()[7]) > 5 and not wrong(s), f"a kept conversation, the drafter {'by itself' if place else 'on the host'}", f"{back} {done} {wrong(s)}")
+    # lost: the answers go on without it, and the process ends
+    for what, words, extra in (("DIE", "it has ended", {}), ("HANG", "no reply in time", {"NCX_DRAFT_TIMEOUT_MS": "500"})):
+        for more in ({}, {"NCX_SPLIT_WRITE_AHEAD": "1"}):
+            for nth in ("1", "2", "25"):
+                s = Serve(*toy, *far, *front(2, 3), "--conversation-cache-mib", "8000", env={**env, **more, **extra, f"NCX_DRAFT_TEST_{what}": nth})
+                got = [s.ask(ids, 300)[0], s.ask(corpus[:1500], 20)[0], s.ask(ids + want + ids[:50], 30)[0]]
+                rc = s.end()
+                check(rc == 0 and got[0] == want and got[2] == after and s.err.count("written without it") == 1 and words in s.err, f"{what} at draft {nth} {more or ''}", f"rc {rc} {[len(g) for g in got]} {s.err[-300:]}")
+    time.sleep(0.2)
+    check(not workers() and not workers("draft-worker"), "no process is left behind")
+    # a file in the real format: the real loader in an engine without layers, and the real draft steps (what they draft means nothing)
+    subprocess.run([sys.executable, str(HERE / "make_toy_dmtp.py"), str(W / "toy.strata")], check=True, stdout=subprocess.DEVNULL)
+    for place in ((), far):
+        s = Serve("--dmtp5", str(W / "toy.strata"), "--spec", "1", *place, *front(2, 3), "--conversation-cache-mib", "8000", env={"NCX_SPLIT_TEST_SLOW_WINDOW": "3", "NCX_SPLIT_TIME": "1"})
+        got = [s.ask(ids, 300)[0], s.ask(corpus[:4500], 20)[0], s.ask(ids + want + ids[:50], 30)[0]]
+        check(s.end() == 0 and got[0] == want and got[2] == after and "512/512 experts" in s.err and (not place or "[split] drafter: " in s.err), f"the real loader and draft steps, {'by itself' if place else 'on the host'}", s.err[-300:])
+    # it cannot start: said, and nothing runs
+    for words, args, more in (("it could not be loaded", ("--dmtp5", "/nowhere"), {}), ("GiB free on its card", ("--dmtp5", "toy"), {"NCX_DRAFT_GIB": "900"})):
+        r = ncx("serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", *args, *far, *front(2, 3), env=more)
+        check(r.returncode == 1 and words in r.stderr and "drafter on card 0" in r.stderr and not workers() and not workers("draft-worker"), f"no start: {words}", f"{r.returncode} {r.stderr[-300:]}")
+    r = ncx("serve", "--model", str(W / "toy.gguf"), *far)
+    check(r.returncode == 2 and "--draft-exe goes with" in r.stderr, "the options without a drafter are refused", r.stderr[-200:])
+    r = ncx("draft-worker", "--model", str(W / "toy.gguf"), "--dmtp5", "toy")
+    check(r.returncode == 2 and "not by hand" in r.stderr, "it is not started by hand", r.stderr[-200:])
 
 
 def picture(name: str, w: int, h: int, seed: int) -> tuple[Path, list[int]]:
