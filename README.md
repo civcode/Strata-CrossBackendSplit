@@ -11,7 +11,7 @@ split across CUDA and HIP; everything else is Strata as it is.
 > back to [Strata](https://github.com/Niko1221/Strata).
 
 > [!IMPORTANT]
-> **Preview.** Linux only, built from source, tested on one machine. See
+> **Preview.** Linux only, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
 
 ## How it works
