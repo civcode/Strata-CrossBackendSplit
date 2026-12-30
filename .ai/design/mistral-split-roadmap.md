@@ -28,7 +28,7 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
 | M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018, m0019); off by default |
-| M8 Drafter on any card | The drafter's work and memory where there is room | all | Runs on every card (m0021); same answers open, handoff m0022 |
+| M8 Drafter on any card | The drafter's work and memory where there is room | all | Works: same answers on every card (m0022), no clear gain in speed or noise; last checks in handoff m0023 |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 
@@ -259,9 +259,9 @@ On Qwen with three cards this step raised decode from 113 to 138 tok/s. Nano’s
 
 ### Check
 
-- [ ] Every answer is identical with the drafter on each card.
-- [ ] As many drafts are accepted as on the last card.
-- [ ] A drafter that ends in the middle of an answer costs no token and no restart.
+- [x] Every answer is identical with the drafter on each card.
+- [x] As many drafts are accepted as on the last card.
+- [x] A drafter that ends in the middle of an answer costs no token and no restart.
 - [ ] Speed, power and fans of all cards, against the drafter on the last card.
 
 ## 12. Gates and risks
