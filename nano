@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
 
-    ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--vision-unload-after 60] [--fast] [--overlap-read on|off] [--overlap-mtp off|on]
+    ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--vision-unload-after 60] [--fast] [--overlap-prefill on|off] [--overlap-mtp off|on]
                 [--drafter r9700-2|4070|r9700-1] [--conversation-cache-gib 8] [--layers 14,15,11] [--dry-run]
 
 --vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one
 (--vision-unload-after; below 0: it stays).
 --fast: more speed for more power and noise, the same as --overlap-mtp on --drafter 4070. What you give yourself wins.
---overlap-read: all cards read a long prompt at the same time, more than twice as fast; off: one after the other, quieter.
+--overlap-prefill: all cards process a long prompt (prefill) at the same time, more than twice as fast; off: one after the other, quieter.
 --overlap-mtp: the next MTP window is started before the last one is checked. Faster when the guess is right, more power and noise.
 --drafter: the card that guesses the next words (2.2 GiB). Without it the last card of the layout, which also has the most other work.
 --conversation-cache-gib: RAM for conversations you have left, so that going back does not read them again; 0: none.
@@ -17,7 +17,7 @@ Writes the run config to out/nano/NAME.json, checks it, and starts Strata's serv
 is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
 
 The cards and builds are those of the project's test machine; other PCs: mixed_split/tools/ncx_mixed_setup.py.
-The names before 30 December still work: --read-ahead, --write-ahead, --vision-idle, --chats, two-128k."""
+Former names still work: --overlap-read, --read-ahead, --write-ahead, --vision-idle, --chats, two-128k."""
 import argparse
 import json
 import os
@@ -47,7 +47,7 @@ LAYOUTS = {
     "dual-128k": ([AMD_1, AMD_2], [21], 131072, "both R9700s; the 4070 stays off and free"),
 }
 
-FORMER = {"--read-ahead": "--overlap-read", "--write-ahead": "--overlap-mtp", "--vision-idle": "--vision-unload-after", "--chats": "--conversation-cache-gib", "two-128k": "dual-128k"}
+FORMER = {"--read-ahead": "--overlap-prefill", "--overlap-read": "--overlap-prefill", "--write-ahead": "--overlap-mtp", "--vision-idle": "--vision-unload-after", "--chats": "--conversation-cache-gib", "two-128k": "dual-128k"}
 
 
 def stop(text: str) -> None:
@@ -103,7 +103,7 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
     if not ahead:
         cfg["env"]["NCX_SPLIT_AHEAD"] = "0"
     if name.endswith("blender") or (len(stages) == 2 and any(PLACES.get(p, NVIDIA)[0] == AMD_1[0] for p in (vision_on, drafter))):
-        cfg["env"].setdefault("NCX_W2_COLSKIP", "0")  # since Strata 0.2.47 an AMD card uses spare memory to write faster (0.8 GiB a layer); here others need it
+        cfg["env"].setdefault("NCX_W2_COLSKIP", "0")  # since Strata 0.2.47 an AMD card uses spare memory to decode faster (0.8 GiB a layer); here others need it
     if write:
         if not can.get("write_ahead"):
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")
@@ -125,9 +125,9 @@ def words(cfg: dict, place: str, idle: float) -> str:
     return f"text and pictures ({place}, {'loaded when needed' if '--vision-exe' in cfg['args'] and idle >= 0 else 'loaded at the start'})"
 
 
-def reading(cfg: dict) -> str:
+def prefill(cfg: dict) -> str:
     together = cfg["env"].get("NCX_SPLIT_AHEAD") != "0" and (check.split_info(cfg["exe"]).get("protocol") or 0) >= 10
-    words = "long prompts read by all cards at once" if together else "prompts read card after card"
+    words = "prefill on all cards at once" if together else "prefill card after card"
     return words + (", MTP windows overlapped" if cfg["env"].get("NCX_SPLIT_WRITE_AHEAD") == "1" else "")
 
 
@@ -187,8 +187,8 @@ def main() -> int:
     ap.add_argument("--vision", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works). r9700-2 got very hot with it (report m0007)")
     ap.add_argument("--vision-unload-after", type=float, default=60, metavar="S", help="the encoder's memory is free again S seconds after the last picture; below 0: it is loaded at the start and stays")
     ap.add_argument("--fast", action="store_true", help="the same as --overlap-mtp on --drafter 4070: about 14%% faster code, 8%% faster German text (report m0022), more power and noise")
-    ap.add_argument("--overlap-read", choices=("on", "off"), default="on", help="all cards read a long prompt at the same time (report m0012: 100,000 tokens in 16 s instead of 36); off: quieter while it reads")
-    ap.add_argument("--overlap-mtp", choices=("on", "off"), help="the next MTP window starts before the last one is checked, so that all cards work at the same time while the answer is written (default off)")
+    ap.add_argument("--overlap-prefill", choices=("on", "off"), default="on", help="prefill: all cards process a long prompt at the same time (report m0012: 100,000 tokens in 16 s instead of 36); off: quieter during prefill")
+    ap.add_argument("--overlap-mtp", choices=("on", "off"), help="the next MTP window starts before the last one is checked, so that all cards work at the same time during decode (default off)")
     ap.add_argument("--drafter", choices=tuple(PLACES), help="the card of the MTP drafter (default r9700-2, the last one of every layout)")
     ap.add_argument("--conversation-cache-gib", type=float, metavar="GIB", help=f"RAM for the conversations you have left, all processes together (default {CHATS_GIB}); 0: every change of the conversation reads it again")
     ap.add_argument("--layers", default="", metavar="N,N,N", help="layers per card, together 40; a card without room for its layers refuses to start")
@@ -204,10 +204,10 @@ def main() -> int:
         stop(f"there is no {a.name!r}.\n\n{listing()}")
     folder = ROOT / "out" / "nano"
     folder.mkdir(parents=True, exist_ok=True)
-    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_read == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "")
+    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "")
     n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {reading(cfg)}; {drafting(cfg, a.drafter)}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg)}; {drafting(cfg, a.drafter)}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()

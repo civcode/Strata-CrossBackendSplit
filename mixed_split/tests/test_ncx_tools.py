@@ -17,7 +17,7 @@ import ncx_check_launch as chk  # noqa: E402
 import ncx_golden_diff as gd  # noqa: E402
 import ncx_layers as nl  # noqa: E402
 import ncx_mixed_setup as mk  # noqa: E402
-import ncx_writing_speed as ws  # noqa: E402
+import ncx_decode_speed as ws  # noqa: E402
 
 INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
 GOOD = {"exe": "/hip", "gpu": 0, "env": {"HSA_ENABLE_SDMA": "0"},

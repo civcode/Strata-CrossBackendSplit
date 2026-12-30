@@ -44,7 +44,7 @@ The Human User sees Nano write much slower in the C++ task of the Qwen project (
 | **No drafting at all** | The fault report of 30 December says "drafting off". Against it: on the stand-in 16 agent chats kept the drafter in step in all 256 answers | No `MTP_STATS` line in the engine's log; about half the speed |
 | **Not writing, but reading or thinking longer** | Many short requests, each with a fixed cost; Nano may write more thinking for the same step | tok/s are fine, the session is still slow |
 
-`mixed_split/tools/ncx_writing_speed.py` separates the first four with one table, by length and temperature. The replay shows the last one.
+`mixed_split/tools/ncx_decode_speed.py` separates the first four with one table, by length and temperature. The replay shows the last one.
 
 ### Answer (report m0024)
 
@@ -63,7 +63,7 @@ Rules as in the Qwen project: one job at a time, a fresh start per run, the refe
 
 | Measure | Tool | Used for |
 | --- | --- | --- |
-| Writing speed by length and temperature, tokens and ms per window, time on each card | `ncx_writing_speed.py` with `NCX_SPLIT_TIME=1` | Every change. About 5 minutes |
+| Decode speed by length and temperature, tokens and ms per window, time on each card | `ncx_decode_speed.py` with `NCX_SPLIT_TIME=1` | Every change. About 5 minutes |
 | Thinking / tool calls in tok/s, reading time, session time | `replay_session.py --as-live --length own --sampling recorded` on a fixed part of a recording | Every candidate for daily use |
 | Power, hotspot, fan in RPM and percent per card, J/token | `system_probe.py` | The same replay |
 | Identical answers | `ident2`, `ncx_session.py`, the requests of m0018 | Before every speed test |
