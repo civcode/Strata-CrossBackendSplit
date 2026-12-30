@@ -16,6 +16,8 @@ The loudest fan as low as possible, the three fans close together in percent, at
 
 **Prefill is where the balance is off, and the 4070 also sets its pace.** Its work per prompt token is about 101 us with 14 layers, the first R9700's 84, the second's about 68 (at the start of a prompt).
 
+**The sweep runs with `--zero-skip off`** (the Human User): without the second copy of the experts on the R9700s. The figures above were measured with it. Without it a window takes about 3% longer and 5% more energy (m0028), all of it on the R9700s.
+
 ## Levers
 1. **Layers per card.** Calculated pace at the start of a prompt (the slowest card, us per token):
 

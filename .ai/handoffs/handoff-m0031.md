@@ -17,6 +17,7 @@ Find the best setting for overlapping windows in agent work, thinking and tool c
   - `NCX_WRITE_AHEAD_MIN` (0.3): how likely everything must be right before the next window starts early.
 - **From m0029:** a right early window saves about 10 ms, a wrong one costs 2.1 ms while thinking and 0.1 ms in tool calls. Only 10% of the thinking windows start early. **From Flash Next (report 0163):** one guess per window was best for thinking (114 against 103 tok/s with three), three for tool calls.
 - Every guess is checked, so the answers must not change.
+- **`--zero-skip off` in every run** (the Human User, 2026-12-31), on both sides of every pair, the one R9700 too (`NCX_W2_COLSKIP=0`). See handoff m0032.
 - **New since m0030:** with builds of Strata 0.2.47 `./nano` sets `NCX_DSA_FILTER=0`, `NCX_IDX_TILE=64` and `NCX_R4_EXPERTS=0` by itself. Values given in the shell win.
 - **Why m0030's answers differed below 128K (Chat AI, from the source, not yet proven):** not the search. The larger blocks take 48 MiB more on the 4070, and with that the room for the smallest second form of its experts (64 of them, about 230 MiB) was gone. The report's memory table shows it: 180 MiB more free with the switches on. That form rounds differently (report m0022).
 

@@ -17,6 +17,7 @@ Why Tier 1: about 8 hours without anyone to ask, with choices by rule in between
 - Branch `mistral/m9-strata-0.2.47`: `git fetch origin`, a clean `git status` (the Human User's untracked folder in `docs/bench-results/` does not count), `git pull --ff-only`. No new worktree.
 - Read `.ai/handoffs/handoff-m0031.md` (tasks, reporting) and `.ai/design/mistral-balance.md` (why, and what is known). **Step 2 of the latter, power limits, is dropped: no sudo, no change of power limits, clocks or fan curves.**
 - `./nano` starts `v47` by default since 2026-12-30. **This handoff uses `--build win` for every run after the build**, so that all runs have the same engine. It is always `triple-256k`; the layers are given with `--layers`.
+- **`--zero-skip off` in every run of every part, part A included** (the Human User, 2026-12-31): the R9700s keep no second copy of their experts (15 GiB). It is not `./nano`'s default, so it has to be given each time. Check it once per start: `NCX_W2_COLSKIP` is `0` in the config, and the log has no `hip-colw2` line. A run without it does not count and is repeated.
 - **Today** means `--layers 14,14,12`, drafter on the last card.
 - The Human User leaves the sound level meter on. `system_probe.py` records it by itself (`sound`).
 
@@ -33,7 +34,7 @@ Why Tier 1: about 8 hours without anyone to ask, with choices by rule in between
 
 ## One balance run (parts B, C, D, E, F)
 1. Cool down with nothing running, at least 3 and at most 8 minutes, until all three cards are at 45 C or below (R9700: hotspot; 4070: core).
-2. Start `./nano`, wait until it is ready.
+2. Start `./nano ... --zero-skip off`, wait until it is ready.
 3. **Decode load:** the C++ replay as in m0029 (`session-0156b --start 110 --limit 40 --as-live --length own --sampling recorded`). In part F all 73 requests.
 4. One minute without requests.
 5. **Prefill load:** prompts of about 196,000 tokens, one token of answer, each with another first line so that nothing is reused, one after the other for at least 3 minutes. The first minute is warming up and does not count for fans, power and sound.
