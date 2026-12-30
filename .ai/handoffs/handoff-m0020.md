@@ -6,12 +6,12 @@
 2
 
 ## Objective
-The MTP drafter can run on the 4070 or the first R9700 (`./nano ... --drafter 4070`). Check that no answer changes, and measure what it does to speed, power and fans. **Comes after m0019.**
+The MTP drafter can run on the 4070 or the first R9700 (`./nano ... --drafter 4070`). Check that no answer changes, and measure what it does to speed, power and fans.
 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- **New branch `mistral/m8-drafter-place`,** from `mistral/m7-write-ahead`: `git fetch origin`, a clean `git status`, `git switch mistral/m8-drafter-place`, `git pull --ff-only`. No new worktree. Report m0019 is not in it; use its best drafting settings as environment variables if it has any.
+- **New branch `mistral/m8-drafter-place`,** from `mistral/m7-write-ahead`: `git fetch origin`, a clean `git status`, `git switch mistral/m8-drafter-place`, `git pull --ff-only`. No new worktree. Drafting settings stay at their defaults (report m0019: no other one is better).
 - **New build folders `build-ncx-hip-draft` and `build-ncx-cuda-draft`.** All older builds stay. Every `./nano` below gets `--build draft --port 8090`.
 - **How it works** (specification, section 7, "The drafter on any card"; `ncx_drafter.inc`, `draft_link.hpp`): a process of its own, `draft-worker`, with the draft block, its cells and the output head. The host sends it commands through shared memory. It starts after the stages and refuses to start with less than 2.2 GiB free.
 - **Without `--drafter` nothing changes:** the drafter stays in the host's process on the last card.
@@ -29,7 +29,7 @@ The MTP drafter can run on the 4070 or the first R9700 (`./nano ... --drafter 40
    - with `--drafter 4070`: `ncx_session.py` with `--chats 3 --start 20000 --turns 4`. After going back to a chat drafts must be accepted again.
 5. **The drafter is as good there:** accepted of drafted tokens per request, for the last card, the 4070 and the first R9700.
 6. **Speed:** the coding request and the German text, three times each, in turn: write-ahead off and on, each with the drafter on the last card, the 4070 and the first R9700. tok/s, ms per window, `stage 0` ms, the drafter's ms per step.
-7. **Power and fans:** the ten coding requests of m0019 task 1, once per setting, two minutes of cooling down before each: write-ahead off and on, each with the drafter on the last card and on the 4070. Per card: power, fan in RPM and percent (average, highest 10-second average), hotspot; the sound meter if it is connected.
+7. **Power and fans:** the ten coding requests of m0019 task 1 with their reasoning budget, once per setting, two minutes of cooling down before each: write-ahead off and on, each with the drafter on the last card and on the 4070. Per card: power, fan in RPM and percent (average, highest 10-second average), hotspot; the sound meter if it is connected.
 8. **Lost and ended:** `NCX_DRAFT_TEST_DIE=50` with `--drafter 4070`: the answer is still right, the log says `answers are written without it`, the next request works. Ctrl+C while it writes: seconds until all has ended, the drafter's process too; no signal 9; kernel log clean.
 
 ## Constraints

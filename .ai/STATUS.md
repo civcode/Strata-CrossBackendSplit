@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0019** on `mistral/m7-write-ahead`: noise of write-ahead in real work, and the drafting settings. After it handoff m0020 on `mistral/m8-drafter-place`: the drafter on any card (M8, on the Human User's word of 2026-12-30). **Report m0018: M7 gives 8, 6 and 7% (code, German, JSON), identical answers,** nine clean stops; it stays off by default. The fix for "the two sessions are out of step" is done and merged (report m0017). M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **Coding Agent, handoff m0020** on `mistral/m8-drafter-place`: the drafter on any card (M8, on the Human User's word of 2026-12-30). **M7 (reports m0016, m0018, m0019):** 6 to 8% faster writing with identical answers; in ten coding requests 6.7% faster, some 20 W more on each R9700, 14% more energy per token, fans 6 to 7% faster, the second one below the first. It stays off by default. **Drafting settings:** none is better than the default (depth 3, stop at 0.35). The SIGKILL of m0016 is plausibly a second interrupt of the test script; `nano` keeps such a one back now. M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-chats2` and `build-ncx-cuda-chats2`, both from `1e739c4aa`. Way back: `--build chats`, then `overlap` (without the conversation cache), `pictures`, `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
@@ -101,8 +101,8 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, m0009 to m0011 passed; merged on 2026-12-29 |
 | `mistral/m5-overlap` | prompts read ahead on every stage | m0012 to m0014 passed; merged on 2026-12-29 |
 | `mistral/m6-chat-cache` | conversations kept in RAM on every stage | m0015 passed; merged. |
-| `mistral/m7-write-ahead` | windows started ahead | m0016: answers identical, stopped at a SIGKILL of the engine, probably a second interrupt of the test script (m0018); m0019 open |
-| `mistral/m8-drafter-place` | the drafter on any card (`--drafter`) | m0020, open, after m0019 |
+| `mistral/m7-write-ahead` | windows started ahead | m0016, m0018, m0019: works, off by default |
+| `mistral/m8-drafter-place` | the drafter on any card (`--drafter`) | m0020, open |
 | `mistral/fix-chat-resume` | the host no longer uses a dropped conversation; `nano` passes on one stop signal only | m0017 passed; merged |
 
 - **From m0006 on, work and handoffs are on `mistral/vision`;** from m0002 to m0005 they were on `mistral/m4-mixed-cards`, which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
