@@ -161,7 +161,7 @@ class LayoutSummary(unittest.TestCase):
 
 
 class Hardware(unittest.TestCase):
-    """--hardware: the short report for the hardware table"""
+    """--hardware: the short report for the hardware issue"""
     NV = {"gpus": [{"name": "NVIDIA GeForce RTX 4070 Ti SUPER", "vram_mib": 16376, "driver": "580.1", "pcie": "gen4 x4"}], "cuda": "13.0"}
     AMD = [{"name": "AMD Radeon AI PRO R9700", "vram_mib": 32624, "driver": "amdgpu in kernel 7.0.0", "pcie": "gen5 x8"}] * 2 + [
         {"name": "AMD Radeon Graphics", "vram_mib": 512, "driver": "amdgpu in kernel 7.0.0"}]
@@ -178,14 +178,11 @@ class Hardware(unittest.TestCase):
                 mock.patch.object(mi, "cuda_toolkits", return_value=["/usr/local/cuda-13.0 (13.0)", "/usr/local/cuda (13.0)"]):
             return mi.render_hardware(mi.hardware(self.CFG if cfg is None else cfg))
 
-    @staticmethod
-    def row(text):
-        return next(ln for ln in text.splitlines() if ln.endswith("| STATUS |"))
-
-    def test_row_for_the_table(self):
-        with mock.patch.object(mi, "read", side_effect=lambda p: 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\n' if str(p) == "/etc/os-release" else ""):
-            self.assertEqual(self.row(self.report()), "| Qwen3.8-Flash-Next | RTX 4070 Ti SUPER | 2\u00d7 R9700 | Ubuntu 24.04 | 13.0 | 10.1 | STATUS |")
-        self.assertIn("| RTX 4070 Ti SUPER | RX 7900 XTX |", self.row(self.report(amd=[{"name": "AMD Radeon RX 7900 XTX", "vram_mib": 24560}], smi=("gfx1100",))))
+    def test_the_model_has_a_line(self):
+        text = self.report()
+        self.assertIn("| Model | Qwen3.8-Flash-Next (qwen3.8-flash-next-iq3_xxs) |", text)
+        self.assertEqual(text.count("qwen3.8-flash-next-iq3_xxs"), 1)
+        self.assertNotIn("STATUS", text)                                             # the README's row is the maintainer's work
 
     def test_pcie_names_the_slot_first(self):
         self.assertEqual(mi.pcie_text("gen1 x4 (the slot can do gen4 x4)"), "gen4 x4 (gen1 x4 at the moment)")
@@ -212,7 +209,6 @@ class Hardware(unittest.TestCase):
     def test_built_in_graphics_are_not_a_card_of_the_split(self):
         text = self.report()
         self.assertIn("| Built-in graphics (not used by the split) | Radeon Graphics (gfx1036) |", text)
-        self.assertNotIn("Graphics", self.row(text))
 
     def test_no_serial_numbers_and_no_paths(self):
         text = self.report()
@@ -228,7 +224,8 @@ class Hardware(unittest.TestCase):
 
     def test_before_an_install(self):
         text = self.report(cfg={})
-        self.assertTrue(self.row(text).startswith("| ? | RTX 4070 Ti SUPER |"))       # no model chosen yet
+        self.assertIn("| NVIDIA | RTX 4070 Ti SUPER", text)
+        self.assertNotIn("| Model |", text)                                          # no model chosen yet
         self.assertNotIn("Run config", text)
 
     def test_model_title(self):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The mixed split's facts for a report: the machine, both engines' builds, the run config and what the last server log says.
 
-    python3 mixed_split/tools/mixed_info.py --hardware         # only the cards, drivers and versions, for the hardware table
+    python3 mixed_split/tools/mixed_info.py --hardware         # only the model, cards, drivers and versions, for the hardware issue
     python3 mixed_split/tools/mixed_info.py                    # the newest strata-*.json here, its log
     python3 mixed_split/tools/mixed_info.py --config strata-x.json [--log strata-x.log] [--out info.md] [--json]
 
@@ -457,16 +457,6 @@ def model_title(name: str | None) -> str:
     return next((t for k, t in known.items() if (name or "").lower().startswith(k)), name or "?")
 
 
-def table_row(h: dict) -> str:
-    """The row of the README's hardware table: model, NVIDIA, AMD, OS, CUDA, ROCm, status."""
-    def names(cards):
-        short = [re.sub(r"^Radeon (AI PRO |PRO |Pro )?", "", short_card(c.get("name"))) for c in cards]
-        return " + ".join((f"{short.count(n)}× " if short.count(n) > 1 else "") + n for n in dict.fromkeys(short)) or "?"
-    system = re.sub(r"(\d+\.\d+)\.\d+", r"\1", re.sub(r" (LTS|\(.*\))", "", h["distribution"] or "?"))
-    rocm = re.match(r"\d+\.\d+", h["rocm"] or "")
-    return "| " + " | ".join([model_title((h.get("config") or {}).get("model_name")), names(h["nvidia"]), names(h["amd"]), system.strip(), h["cuda_toolkit"] or "?", rocm.group(0) if rocm else "?", "STATUS"]) + " |"
-
-
 def short_card(name: str) -> str:
     return re.sub(r"^(NVIDIA GeForce|NVIDIA|AMD) ", "", name or "?")
 
@@ -498,7 +488,8 @@ def render_hardware(h: dict) -> str:
     dash = lambda v: v if v not in (None, "") else "not found"  # noqa: E731
     pcie = lambda cards: "; ".join(f"{short_card(c.get('name'))}: {pcie_text(c['pcie'])}" for c in cards if c.get("pcie")) or "not read"  # noqa: E731
     c = h.get("config")
-    rows = [("NVIDIA", grouped(h["nvidia"])), ("AMD", grouped(h["amd"])),
+    rows = [*([("Model", f"{model_title(c['model_name'])} ({c['model_name']})")] if c and c.get("model_name") else []),
+            ("NVIDIA", grouped(h["nvidia"])), ("AMD", grouped(h["amd"])),
             *([("Built-in graphics (not used by the split)", grouped(h["built_in"]))] if h["built_in"] else []),
             ("PCIe", "; ".join(x for x in (pcie(h["nvidia"]), pcie(h["amd"])) if x != "not read") or "not read"),
             ("NVIDIA driver", f"{dash(h['nvidia_driver'])}" + (f" (supports CUDA {h['cuda_driver_supports']})" if h.get("cuda_driver_supports") else "")),
@@ -508,10 +499,9 @@ def render_hardware(h: dict) -> str:
             ("Strata-CrossBackendSplit", h["version"])]
     if c:
         o = c["options"]
-        rows.append(("Run config", ", ".join(x for x in (c.get("model_name"), f"{o.get('--front-layers')} layers on the NVIDIA card",
+        rows.append(("Run config", ", ".join(x for x in (f"{o.get('--front-layers')} layers on the NVIDIA card",
                                                          f"layer split {c['layer_split']}" if c.get("layer_split") else "", f"context {o.get('--max-context', 'default')}") if x)))
     L = ["### Hardware report", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
-         "Row for the hardware table:", "", "```text", table_row(h), "```", "",
          "**Status:** works / works with issues / does not work / not tried yet", "**Tests:** ", "**Notes:** "]
     return "\n".join(L) + "\n"
 
@@ -520,7 +510,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, help="the run config (default: the newest strata-*.json in this checkout)")
     ap.add_argument("--log", type=Path, help="the server log (default: the config's \"log\")")
-    ap.add_argument("--hardware", action="store_true", help="only the cards, drivers and versions, short enough to paste into an issue")
+    ap.add_argument("--hardware", action="store_true", help="only the model, cards, drivers and versions, short enough to paste into an issue")
     ap.add_argument("--out", type=Path, help="write the report here (default: print it)")
     ap.add_argument("--json", action="store_true", help="JSON instead of Markdown")
     ap.add_argument("--no-kernel", action="store_true", help="leave out the kernel lines")
