@@ -93,7 +93,10 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 
 ## GPU use and safety
 
-- **The Human User decides which project uses the GPUs.** A handoff with GPU runs starts only on his word.
+- **The Human User decides which project uses the GPUs. Giving the Coding Agent the handoff text is his word** (Human User, 2026-12-30): it releases the GPUs for
+  this handoff and its budget, and says that his server is off. The Coding Agent then works on its own until the handoff is finished or a stop condition is met. It does
+  not ask for a confirmation before the first GPU run or between tasks.
+- Before the first GPU run the Coding Agent looks by itself whether an engine or another GPU program is running. Only if there is one: do not stop it, do what needs no GPU, and tell the Human User.
 - Budget: up to 30 minutes of GPU time per handoff, runs one after another, never two GPU jobs at once.
 - After each GPU run, make the abnormal-state check of `.ai/WORKFLOW.md`, Section 12. On a symptom: no further GPU runs
   in this turn, and report `Stopped (safety)`.
