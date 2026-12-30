@@ -224,8 +224,23 @@ struct NcxMixed {
         double t0 = 0, ms = 0, wait_ms = 0;
     } pipe;
     bool pipe_wanted = std::getenv("NCX_SPLIT_WRITE_AHEAD") && std::atoi(std::getenv("NCX_SPLIT_WRITE_AHEAD")) != 0;
+    /// "A" or "A,B": A while the model thinks, B for the rest.
+    struct ByPhase {
+        double think, rest;
+        ByPhase(const char* name, double both) : think(both), rest(both) {
+            const char* v = std::getenv(name);
+            if (!v || !*v) return;
+            think = rest = std::atof(v);
+            if (const char* comma = std::strchr(v, ',')) rest = std::atof(comma + 1);
+        }
+        double now() const { return g_trace.phase == 1 ? think : rest; }
+    };
     /// A window is started ahead when its guess is at least this likely.
-    const double pipe_min = std::getenv("NCX_WRITE_AHEAD_MIN") ? std::atof(std::getenv("NCX_WRITE_AHEAD_MIN")) : 0.3;
+    const ByPhase pipe_min{"NCX_WRITE_AHEAD_MIN", 0.3};
+    /// With windows started ahead: the drafter's guesses in one window, at most.  Copied text is not limited.  (A window started ahead counts
+    /// only when everything in the one before was right.)
+    const ByPhase pipe_drafts{"NCX_OVERLAP_DRAFTS", 7};
+    int drafts_now() const { return std::max(1, (int)pipe_drafts.now()); }
     uint64_t pipe_w = 0;                  // the window that forward() is running on a worker; 0: an ordinary step
     ms::PipeHop* pipe_hop(int hop) { return ms::pipe_hop(region->slot(ms::mark_slot(hop))); }
     ms::PipeControl* pipe_ctl() { return ms::pipe_control(region->slot(ms::mark_slot(0))); }

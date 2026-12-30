@@ -546,7 +546,11 @@ static void mtp_chain(Spec2& S, int y_cur, int rem, std::vector<int>& chain, std
     chain.push_back(pr1.tok);
     probs.push_back(pr1.prob);
 
+#if defined(STRATA_MIXED_SPLIT)
+    const int max_d = std::max(1, std::min({e.acfg.mtp_max_depth, S.cfg.max_t - 1, rem - 1, 7, e.mx && e.mx->pipe.on ? e.mx->drafts_now() : 7}));
+#else
     const int max_d = std::max(1, std::min({e.acfg.mtp_max_depth, S.cfg.max_t - 1, rem - 1, 7}));
+#endif
     const int b0 = Spec2::prob_bin(pr1.prob);
     double run_cur = S.mp_q(0, b0);
     double E_cur = 1.0 + run_cur;
@@ -594,7 +598,7 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     ++S.tick;
     const double td0 = now_s();
 #if defined(STRATA_MIXED_SPLIT)
-    if (g_trace.on && S.st.cycles == 1) g_trace.begin_answer(S.H, y_cur);
+    if (S.st.cycles == 1) g_trace.begin_answer(S.H, y_cur);  // (thinking or not: also for the settings in NcxMixed::ByPhase)
     int trace_flags = 0;
 #endif
     Spec2::Cand c_pred, c_look;
@@ -845,8 +849,8 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
 #if defined(STRATA_MIXED_SPLIT)
     if (g_trace.on) {
         g_trace.add({"cycle", pos0, K + 1, n_acc, K ? src : -1, trace_flags + 16 * g_trace.phase, {td0, tv0, g_trace.t_rows, t_known, t_sent, now_s()}});
-        for (int t : emitted) g_trace.note(t);
     }
+    for (int t : emitted) g_trace.note(t);
 #endif
     return (int)emitted.size();
 }
