@@ -49,13 +49,48 @@ flowchart LR
 
 **The mixed split: two processes, with the exact data paths**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/mixedgpu-paths-dark.svg">
-  <img alt="The data paths of the mixed split. The NVIDIA cards write the intermediate results of the first layers into shared memory, where the AMD cards read them. The AMD cards compute the other layers; the output head scores the words and passes them to the generation loop. The results of the last layer go through shared memory to the drafter, and the guessed words go through shared memory to the generation loop. A control link carries commands and replies between the two processes." src="media/mixedgpu-paths-light.svg">
-</picture>
+```mermaid
+flowchart TB
+    subgraph HPROC["HIP process: the host"]
+        H0["AMD GPUs 1 … m<br/>other layers<br/>(vanilla layer split)"]
+        HH["Output head<br/>on the last AMD GPU"]
+        HOST["Generation loop"]
+    end
+    subgraph SEAM["Mixed split seam"]
+        MB["Shared memory:<br/>activations, ready flag"]
+        MF["Shared memory:<br/>final rows"]
+        MG["Shared memory:<br/>guesses"]
+        ML["FrontLink:<br/>commands and replies"]
+    end
+    subgraph CPROC["CUDA process: the front stage"]
+        C0["NVIDIA GPU<br/>first layers<br/>(more GPUs: planned)"]
+        CD["MTP drafter<br/>on the NVIDIA GPU<br/>(default)"]
+    end
 
-Each side runs vanilla's layer split across its own cards. The picture shows overlapping decode windows, the default with
-two or more AMD cards. More than one NVIDIA card is planned.
+    C0 ==> MB ==> H0
+    H0 ==> MF ==> CD
+    CD ==> MG ==> HOST
+    H0 ==> HH ==> HOST
+    ML <-.-> HOST
+    CPROC <-.-> ML
+
+    classDef mixed fill:#ede9fe,stroke:#7c3aed,color:#3b0764
+    classDef cuda fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef hip fill:#fee2e2,stroke:#dc2626,color:#450a0a
+    classDef memory fill:#fef3c7,stroke:#d97706,color:#78350f
+
+    class C0,CD cuda
+    class H0,HH,HOST hip
+    class ML mixed
+    class MB,MF,MG memory
+    style CPROC fill:transparent,stroke:#16a34a
+    style SEAM fill:transparent,stroke:#7c3aed
+    style HPROC fill:transparent,stroke:#dc2626
+```
+
+Thick arrows carry data, the dotted ones commands and replies. The diagram shows overlapping decode windows, the default
+with two or more AMD cards; the colors stand for the CUDA process (green), the HIP process (red), shared memory (yellow)
+and the control link (purple).
 
 The HIP process is the host: it runs vanilla's generation loop, output head, sampler, prompt and conversation caches and
 the serving API, and it starts the CUDA process. The CUDA process is a **front stage**: a vanilla Strata engine started
@@ -132,23 +167,27 @@ setup builds both together. The commands for a manual build are in
 A long prompt is read in chunks. While the AMD cards process chunk *c*, the NVIDIA card already computes chunk *c+1*
 into the second of two shared row buffers, so the two sides work at the same time. Vanilla's chunk plan is unchanged.
 Where a checkpoint is due, the front stage saves its part as soon as its own chunk is done and then reads ahead past it.
+The final rows of each chunk go back through shared memory, so that the drafter on the NVIDIA card knows the prompt too.
+Several AMD cards also overlap among themselves, as in vanilla's layer split; the diagram shows them as one.
 
 ```mermaid
 sequenceDiagram
     participant N as NVIDIA GPU (CUDA process)
-    participant B as Shared rows (buffers A and B)
-    participant A as AMD GPUs (HIP process)
+    participant B as Shared memory (buffers A and B)
+    participant H as AMD GPUs (HIP process)
     N->>B: chunk 1 into buffer A
     par
-        B->>A: AMD GPUs read chunk 1 from buffer A
+        B->>H: first AMD GPU reads chunk 1 from buffer A
     and
         N->>B: chunk 2 into buffer B
     end
+    H-->>N: final rows of chunk 1, for the drafter
     par
-        B->>A: AMD GPUs read chunk 2 from buffer B
+        B->>H: first AMD GPU reads chunk 2 from buffer B
     and
         N->>B: chunk 3 into buffer A
     end
+    H-->>N: final rows of chunk 2, for the drafter
 ```
 
 ## Pipelined MTP speculative decoding
@@ -171,17 +210,18 @@ sequenceDiagram
     participant H as AMD stages and head
     L->>F: run window n
     F->>H: activations and ready flag (shared memory)
-    L->>F: commit window n and run window n+1, on the guess that n is fully accepted
+    Note over L: if window n is likely to be accepted whole
+    L->>F: commit window n, run window n+1
     F->>H: activations of window n+1
     H-->>L: tokens for window n
     Note over L: compare them with the guesses
-    alt all guesses right
+    alt window n accepted whole, and n+1 starts with the right token
         Note over L,F: window n+1 goes on
-    else a guess was wrong
+    else
         L->>F: undo window n+1, commit window n with the real count
     end
     H->>D: final rows of window n (shared memory)
-    L->>D: draft the next tokens
+    L->>D: draft for the next window
     D-->>L: guesses (shared memory)
 ```
 
