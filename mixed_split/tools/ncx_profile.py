@@ -23,9 +23,9 @@ from collections import defaultdict
 from pathlib import Path
 
 PHASES = {0: "answer", 1: "thinking", 2: "tool calls"}
-GROUPS = (("drafter", r"mtp|dmtp"), ("experts", r"expert|iq_w[12]|_w[12]_|colw2|combine|latent"), ("recurrent layers", r"gdp"),
+GROUPS = (("drafter", r"mtp|dmtp"), ("experts", r"expert|iq_w[12]|iq_tc|_w[12]_|colw2|combine|latent"), ("recurrent layers", r"gdp"),
           ("attention", r"mqa|dsa|tkp|topk_det|kv_cache|idx_k|attn"), ("router", r"router"), ("head and sampling", r"argmax|logit|row_max|hist|filter"),
-          ("matrices of the trunk", r"gemv|gemm|quant_act|quant_x|_q8|iq6|linear"), ("residual and norms", r"wide_|norm|residual"), ("copies", r"copy|memcpy|fill|memset"))
+          ("matrices of the trunk", r"gemv|gemm|quant_act|quant_x|_q8|iq6|linear|pp_xq|decode_iq"), ("residual and norms", r"wide_|norm|residual"), ("copies", r"copy|memcpy|fill|memset"))
 
 
 def load(folder: str) -> tuple[dict, dict]:
@@ -231,6 +231,8 @@ def kernel_spans(path: str) -> tuple[list[tuple[float, float, str]], tuple[str, 
 
 
 def short(name: str) -> str:
+    if m := re.match(r"Cijk_\w*?_(MT\d+x\d+x\d+)", name):  # a matrix product of rocBLAS: its name holds 1,000 letters of settings
+        return "rocblas_gemm_" + m[1]
     name = re.sub(r"\[clone [^]]*\]|\.kd$", "", name)
     name = re.sub(r"<.*", "", re.sub(r"\(.*", "", name)).strip()
     return re.sub(r"^(void |__device_stub__)", "", name).split("::")[-1].strip() or "?"
