@@ -24,82 +24,86 @@ generation logic wherever possible.
 Vanilla Strata already splits a model across GPUs of one make. Each GPU runs a stage of layers, and a stage hands its
 activations to the next through **mapped pinned host memory**, with a ready flag the next GPU waits on. The mixed split
 keeps that design and moves one boundary of it between two processes: a CUDA process for the NVIDIA card and the
-ordinary HIP Strata process for the AMD cards. What crosses the boundary is exactly what vanilla already puts in host
-memory between its stages, now in a shared memory mapping that both processes see.
+ordinary HIP Strata process for the AMD cards. The activations that cross the boundary are exactly what vanilla already
+puts in host memory between its stages, now in a shared memory mapping that both processes see. With the MTP drafter on
+the NVIDIA card (the default), its input and its guesses cross the boundary too.
+
+**Vanilla Strata: a native layer split**
 
 ```mermaid
-flowchart TB
+flowchart LR
+    V0["GPU 0<br/>Verifier / Prefill"]
+    VB["Mapped Pinned<br/>Host Memory"]
+    V1["GPU 1<br/>Verifier / Prefill"]
+    VB2["Mapped Pinned<br/>Host Memory"]
+    V2["GPU 2<br/>Verifier / Prefill<br/>+ Output Head"]
 
-    subgraph VANILLA["Vanilla Strata — Native Layer Split"]
-        direction LR
-
-        V0["GPU 0<br/>Verifier / Prefill"]
-        VB["Mapped Pinned<br/>Host Memory"]
-        V1["GPU 1<br/>Verifier / Prefill"]
-        VB2["Mapped Pinned<br/>Host Memory"]
-        V2["GPU 2<br/>Verifier / Prefill<br/>+ Output Head"]
-
-        V0 ==> VB ==> V1 ==> VB2 ==> V2
-    end
-
-    subgraph MIXED["Strata Mixed Split — n × NVIDIA + m × AMD"]
-        direction LR
-
-        subgraph CPROC["CUDA Process"]
-            C0["NVIDIA GPUs 1 … n<br/>Vanilla Verifier / Prefill<br/>(n > 1: planned)"]
-        end
-
-        subgraph SEAM["Mixed Split Seam"]
-            MB["Shared memfd Mapping<br/>Pinned Host Memory"]
-            ML["FrontLink<br/>Control Protocol"]
-        end
-
-        subgraph HPROC["HIP Process"]
-            H0["AMD GPU 1<br/>Vanilla Verifier / Prefill"]
-            H1["AMD GPU m<br/>Vanilla Verifier / Prefill"]
-            HH["Output Head<br/>on the last AMD GPU"]
-            HOST["Vanilla Generation Loop"]
-
-            H0 ==>|"vanilla layer split"| H1 --> HH
-            HH --> HOST
-        end
-
-        C0 ==> MB ==> H0
-        C0 <-.-> ML
-        ML <-.-> HOST
-    end
-
-    VANILLA ~~~ MIXED
+    V0 ==> VB ==> V1 ==> VB2 ==> V2
 
     classDef vanilla fill:#dbeafe,stroke:#2563eb,color:#172554
-    classDef mixed fill:#ede9fe,stroke:#7c3aed,color:#3b0764
-    classDef cuda fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef hip fill:#fee2e2,stroke:#dc2626,color:#450a0a
     classDef memory fill:#fef3c7,stroke:#d97706,color:#78350f
 
-    class V0,V1,V2,HH,HOST vanilla
-    class C0 cuda
-    class H0,H1 hip
-    class ML mixed
-    class VB,VB2,MB memory
+    class V0,V1,V2 vanilla
+    class VB,VB2 memory
 ```
 
-The HIP process is the host: it runs vanilla's generation loop, output head, sampler, MTP drafter, prompt and
-conversation caches and the serving API, all unchanged. The CUDA process is a **front stage**: a vanilla Strata engine
-started for the first layers only, driven over a small control protocol (FrontLink) instead of the serving API.
+**The mixed split: two processes, with the exact data paths**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/mixedgpu-paths-dark.svg">
+  <img alt="The data paths of the mixed split. The NVIDIA cards write the intermediate results of the first layers into shared memory, where the AMD cards read them. The AMD cards compute the other layers; the output head scores the words and passes them to the generation loop. The results of the last layer go through shared memory to the drafter, and the guessed words go through shared memory to the generation loop. A control link carries commands and replies between the two processes." src="media/mixedgpu-paths-light.svg">
+</picture>
+
+Each side runs vanilla's layer split across its own cards. The picture shows overlapping decode windows, the default with
+two or more AMD cards. More than one NVIDIA card is planned.
+
+The HIP process is the host: it runs vanilla's generation loop, output head, sampler, prompt and conversation caches and
+the serving API, and it starts the CUDA process. The CUDA process is a **front stage**: a vanilla Strata engine started
+for the first layers only, driven over a small control protocol (FrontLink) instead of the serving API. By default it
+also runs the MTP drafter; if the NVIDIA card cannot load it, the last AMD card does. `STRATA_MIXED_FRONT_DRAFTER=0`
+keeps it there.
 
 | Reused from vanilla Strata, unchanged | Added by the mixed split |
 | --- | --- |
 | GPU kernels (CUDA and HIP), weights and expert caches | The front-stage worker process and its launcher |
-| Verifier, prefill, layer-split stages and their hand-off format | A shared memfd region for activations and ready flags |
-| Generation loop, sampling, MTP speculative decoding, pipelined windows | FrontLink: a control protocol for windows, prompt chunks and session operations |
+| Verifier, prefill, layer-split stages and their hand-off format | A shared memfd region for activations, ready flags and the drafter's input and guesses |
+| Generation loop, sampling, MTP speculative decoding, pipelined windows | FrontLink: a control protocol for windows, prompt chunks, the drafter and session operations |
 | Prompt cache, conversation snapshots, parking and restore | Mirroring of session operations on the front stage |
 | Server, OpenAI- and Anthropic-compatible API, setup | `--front-exe` / `--front-layers` options and a setup choice |
 
-In numbers: the seam library is about 1,700 lines (`mixed_split/`). The hooks in vanilla's engine are 1,537 added
-lines in 7 files, none deleted, and every one is inside `#if defined(STRATA_MIXED_SPLIT)`. Built without that option,
-the engine is vanilla 0.2.15; [`mixed_split/tools/check_off_is_vanilla.py`](../mixed_split/tools/check_off_is_vanilla.py) checks this without a GPU. The full list
-of changes and the reasons for them: [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md).
+The seam library in `mixed_split/` is about 2,400 lines. The hooks in vanilla's engine touch 13 C++ files, and every one
+is inside `#if defined(STRATA_MIXED_SPLIT)`. Built without that option, these files are vanilla 0.2.15 with three
+backported upstream changes; [`mixed_split/tools/check_off_is_vanilla.py`](../mixed_split/tools/check_off_is_vanilla.py)
+checks this without a GPU. The full list of changes and the reasons for them: [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md).
+
+## What crosses between the two processes
+
+The overview in the [README](../README.md) shows the order of the steps. This section lists the exact paths.
+
+**Shared memory** carries the data. Both processes map it and register it with their GPU runtime:
+
+| Data | From | To |
+| --- | --- | --- |
+| Activations of a decode window, with a ready flag (a second set for overlapping windows) | NVIDIA card | first AMD card |
+| Activations of a prompt chunk, in two row buffers used in turn | NVIDIA card | first AMD card |
+| Final rows of the last layer: the drafter's input, for decode windows and for prompt chunks | last AMD card | drafter on the NVIDIA card |
+| Guesses, when decode windows overlap | drafter | generation loop |
+
+The guesses never go straight to the layers on the NVIDIA card. The generation loop reads them, decides what the next
+window holds and sends its tokens to the front stage. When decode windows do not overlap (the default with one AMD card),
+the guesses come back in the reply on the control link instead of through shared memory.
+
+**FrontLink**, a socket between the two processes, carries commands and replies. The host sends a command and the front
+stage answers each one. The only message the front stage sends unasked is at the start: whether it could load the drafter.
+
+| Command | What it does |
+| --- | --- |
+| Hello, Shutdown | Compare the model, the layer split and the protocol version, hand over the shared memory; end the front stage |
+| Run, Commit; PlRun, PlCommit, PlUndo | Compute a decode window, keep its accepted tokens; the same for overlapping windows, which can also be undone |
+| Prefill; PfStart, PfWait | Read a prompt chunk; start the next one early and wait for it |
+| MtpPrefill, MtpDraft, MtpChain, MtpChainExtend, MtpKvRestore | Feed the drafter, ask it for guesses, roll its state back |
+| Session | Mirror what the host does with a conversation: reset, snapshot, restore, park, unpark, drop |
+| Images | Hand over a request's image data |
 
 ## Two builds, two processes
 
@@ -126,8 +130,8 @@ setup builds both together. The commands for a manual build are in
 ## Pipelined prefill
 
 A long prompt is read in chunks. While the AMD cards process chunk *c*, the NVIDIA card already computes chunk *c+1*
-into the second of two shared row buffers, so the two sides work at the same time. Vanilla's chunk plan is unchanged;
-nothing is read ahead past a checkpoint.
+into the second of two shared row buffers, so the two sides work at the same time. Vanilla's chunk plan is unchanged.
+Where a checkpoint is due, the front stage saves its part as soon as its own chunk is done and then reads ahead past it.
 
 ```mermaid
 sequenceDiagram
@@ -151,25 +155,34 @@ sequenceDiagram
 
 Strata drafts several tokens with the model's own MTP layer and verifies them in one window. With
 `--pipeline-windows 2` it starts the next window before the current one is judged, guessing that all drafts will be
-accepted. The mixed split keeps this: the front stage mirrors the first local stage's two verifiers (one per window
-parity), snapshots its state before each launch, and on a wrong guess restores it and replays the commit with the real
-count. The guessing and rollback logic is vanilla's.
+accepted. The mixed split keeps this: the front stage has two verifiers (one per window parity), snapshots its state
+before each launch, and on a wrong guess restores it and replays the commit with the real count. The guessing and
+rollback logic is vanilla's.
+
+Setup turns the overlap on with two or more AMD cards. The NVIDIA card is then a pipeline stage of its own in front of
+the AMD stages (`STRATA_MIXED_C3=1`). With one AMD card setup writes `--pipeline-windows 0`: the next window starts after
+the check. The overlap is a preview option there; see [MIXED_SPLIT.md](MIXED_SPLIT.md).
 
 ```mermaid
 sequenceDiagram
     participant L as Vanilla generation loop (HIP)
     participant F as Front stage (NVIDIA)
+    participant D as MTP drafter (NVIDIA)
     participant H as AMD stages and head
     L->>F: run window n
     F->>H: activations and ready flag (shared memory)
-    L->>F: run window n+1 on the guess that n is fully accepted
+    L->>F: commit window n and run window n+1, on the guess that n is fully accepted
     F->>H: activations of window n+1
-    H-->>L: verdict for window n
-    alt guess right
-        L->>F: commit window n, keep window n+1
-    else guess wrong
-        L->>F: roll back window n+1, commit window n with the real count
+    H-->>L: tokens for window n
+    Note over L: compare them with the guesses
+    alt all guesses right
+        Note over L,F: window n+1 goes on
+    else a guess was wrong
+        L->>F: undo window n+1, commit window n with the real count
     end
+    H->>D: final rows of window n (shared memory)
+    L->>D: draft the next tokens
+    D-->>L: guesses (shared memory)
 ```
 
 Session operations travel the same way: when vanilla snapshots, restores, parks or drops a conversation, the front

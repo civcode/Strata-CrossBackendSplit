@@ -24,10 +24,20 @@ A language model is a stack of layers, and every word passes through all of them
 layers over several cards of one make. The mixed split lets the stack cross from an NVIDIA card to AMD cards: the
 NVIDIA card computes the first layers, then hands its intermediate result to the AMD cards, which compute the rest.
 
-![Native split versus mixed split: vanilla Strata passes results between its GPUs through pinned host memory; the mixed split keeps vanilla's work on both sides, a CUDA process on the NVIDIA cards and a HIP process on the AMD cards, each with vanilla's layer split across its cards, connected through shared memory and a small control protocol](docs/media/mixedgpu-seam.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mixedgpu-overview-dark.svg">
+  <img alt="Overview of the mixed split. The NVIDIA cards compute the first layers and put their intermediate results into shared memory. The AMD cards compute the other layers, and the output head on the last AMD card computes the words. The generation loop keeps the correct words and starts the next round: the results for the next guess go through shared memory to the drafter on the NVIDIA side, which guesses the next words. A control link carries commands and replies between the two processes." src="docs/media/mixedgpu-overview-light.svg">
+</picture>
+
+The **drafter** is a small extra part of the model that guesses the next words. The **generation loop** checks the
+guesses and keeps the correct ones.
+
+The design allows one or more cards on each side. This preview supports one NVIDIA card and one or more AMD cards;
+support for several NVIDIA cards is planned.
 
 The work on each card is Strata's own, unchanged. What is new is the connection in the middle: a shared piece of
-memory that both sides can read and write, and a small set of messages that keeps them in step. **Keep Strata vanilla
+memory that both sides can read and write, and a small set of messages that keeps them in step. The exact paths are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **Keep Strata vanilla
 wherever possible, and make the seam small, smart and fast.**
 
 ## Keeping every card busy
@@ -35,17 +45,24 @@ wherever possible, and make the seam small, smart and fast.**
 Splitting a model over cards only pays off if no card waits for another. The mixed split overlaps their work in the
 two places where it matters.
 
-**Reading your prompt.** A long prompt is read in pieces. While the AMD cards work on one piece, the NVIDIA card
-already prepares the next, using two buffers in turn.
+**Reading your prompt.** A long prompt is read in parts. While the AMD cards work on one part, the NVIDIA card
+already computes the next, using two buffers in turn.
 
-![Prefill overlap: the NVIDIA GPU prepares chunk 2 while the AMD GPUs process chunk 1, alternating between buffer A and buffer B](docs/media/mixedgpu-prefill-overlap.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mixedgpu-reading-dark.svg">
+  <img alt="Reading a prompt: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/mixedgpu-reading-light.svg">
+</picture>
 
 **Writing the answer.** Strata guesses a few words ahead and then checks the guesses all at once, which is much
-faster than producing one word at a time. It also starts the next batch of guesses before the current check is
-finished. If the check confirms the guesses, that head start is kept; if not, it is undone. The mixed split can
-keep this overlap with one or more AMD cards. Requests with repetition penalties still run one window at a time.
+faster than producing one word at a time. It can also start the next round of guesses before the current check is
+finished. If the check confirms the guesses, this early start is kept; if not, it is undone. The mixed split uses it by
+default with two or more AMD cards. With one AMD card it is a preview option, and the next round starts after the check.
+Requests with repetition penalties always run one round at a time.
 
-![MTP overlap: window 2 starts on the NVIDIA GPU on a guess while the AMD GPUs still check window 1; if all of window 1 was accepted the head start is kept, otherwise window 2 is rolled back](docs/media/mixedgpu-mtp-overlap.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mixedgpu-writing-dark.svg">
+  <img alt="Writing an answer: round 2 starts on the NVIDIA card while the AMD card still checks the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/mixedgpu-writing-light.svg">
+</picture>
 
 ## Performance
 
