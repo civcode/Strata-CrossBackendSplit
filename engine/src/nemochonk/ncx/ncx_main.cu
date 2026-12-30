@@ -2340,7 +2340,7 @@ bool Engine::load(const std::string& path, int ctx, int tmax) {
 #if defined(STRATA_MIXED_SPLIT)
     bool tier_planned_full = true;
     double plan_missing_gib = 0;
-    if (mx) kv_resident_arg = kv_grow_arg = 0;  // a stage has its whole attention cache on its card from the start: no room shows then, not in a long conversation
+    if (mx) kv_resident_arg = kv_grow_arg = 0;  // a stage has its whole attention cache on its card, from the start
 #endif
     CK(cudaSetDevice(0));
 #if !defined(STRATA_USE_HIP)

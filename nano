@@ -7,7 +7,6 @@
 --vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one
 (--vision-unload-after; below 0: it stays).
 --fast: more speed for more power and noise, the same as --overlap-mtp on --drafter 4070. What you give yourself wins.
-(With the drafter on it the 4070 takes 13 layers: a long conversation needs the room.)
 --overlap-read: all cards read a long prompt at the same time, more than twice as fast; off: one after the other, quieter.
 --overlap-mtp: the next MTP window is started before the last one is checked. Faster when the guess is right, more power and noise.
 --drafter: the card that guesses the next words (2.2 GiB). Without it the last card of the layout, which also has the most other work.
@@ -76,8 +75,6 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
         stop("the 4070 has no room for its layers, the drafter and the picture encoder together; give another --vision or --drafter, or fewer layers there with --layers")
     if vision_on == "4070" and NVIDIA in stages:
         layers = [12, 16]  # room for the encoder beside the layers (about 4.4 GiB)
-    elif drafter == "4070" and NVIDIA in stages and layers[0] > 13:
-        layers = [13, layers[1] + layers[0] - 13]  # the 4070's attention cache grows with the conversation (3.8 KiB a token) and needs the room beside the drafter
     if own:
         try:
             given = [int(x) for x in own.split(",")]
