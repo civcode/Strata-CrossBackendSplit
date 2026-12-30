@@ -27,21 +27,15 @@ Please create a separate issue for everything else. If something did not work, t
    - **What I tested:** the model, and for example "chat", "a coding agent for an hour" or `./bench.sh`
    - **Notes:** anything that may help others with the same cards
 
+The first comment shows an example.
+
 The script reads system information, such as your model, cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers. User names, computer names and home folders are replaced. Everything stays on your device. Please review the output before posting it here.
 
 **Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
 
-## Example: the developer's workstation
-
-(paste the output of the command here, without its last three lines)
-
-**Status:** works
-**What I tested:** Qwen3.8-Flash-Next, daily use with a coding agent, and `./bench.sh`
-**Notes:** The NVIDIA card is connected over OCuLink (PCIe 4.0 x4).
-
 ---
 
-**Before it is opened:** run the command on the workstation and paste its output as the example.
+**First comment:** the output of the command on the developer's workstation, with Status, What I tested and Notes filled in, as the example.
 
 **After it is opened:** pin it ("Pin issue" in the right-hand column of the issue page).
 
