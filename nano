@@ -2,7 +2,7 @@
 """Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
 
     ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--vision-unload-after 60] [--fast] [--overlap-prefill on|off] [--overlap-mtp off|on]
-                [--drafter r9700-2|4070|r9700-1] [--conversation-cache-gib 8] [--layers 14,15,11] [--dry-run]
+                [--drafter r9700-2|4070|r9700-1] [--zero-skip on|off] [--conversation-cache-gib 8] [--layers 14,15,11] [--dry-run]
 
 --vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one
 (--vision-unload-after; below 0: it stays).
@@ -10,6 +10,8 @@
 --overlap-prefill: all cards process a long prompt (prefill) at the same time, more than twice as fast; off: one after the other, quieter.
 --overlap-mtp: the next MTP window is started before the last one is checked. Faster when the guess is right, more power and noise.
 --drafter: the card that guesses the next words (2.2 GiB). Without it the last card of the layout, which also has the most other work.
+--zero-skip: decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s
+(about 15 GiB, 0.8 per layer with experts; report m0028: about 3% faster, 5% less energy); off: that memory stays free.
 --conversation-cache-gib: RAM for conversations you have left, so that going back does not read them again; 0: none.
 --layers: another placement of the 40 layers, in the order of the cards (4070, first R9700, second R9700).
 
@@ -20,6 +22,7 @@ The cards and builds are those of the project's test machine; other PCs: mixed_s
 Former names still work: --overlap-read, --read-ahead, --write-ahead, --vision-idle, --chats, two-128k."""
 import argparse
 import json
+import mmap
 import os
 import signal
 import socket
@@ -41,10 +44,9 @@ CHATS_GIB = 8
 PLACES = {"4070": NVIDIA, "r9700-1": AMD_1, "r9700-2": AMD_2}
 #        name: cards in layer order (the last is the host), layers of all but the last, context, what it is for
 LAYOUTS = {
-    "triple-256k": (ALL, [14, 14], 262144, "all three cards, even load: daily work"),
-    "triple-256k-blender": (ALL, [12, 16], 262144, "all three cards, about 5 GiB free on the 4070 and 13 and 18 on the R9700s"),
-    "triple-128k": (ALL, [15, 15], 131072, "all three cards, as measured in report m0005"),
-    "dual-128k": ([AMD_1, AMD_2], [21], 131072, "both R9700s; the 4070 stays off and free"),
+    "triple-256k": (ALL, [14, 14], 262144, "even load, daily work"),
+    "triple-128k": (ALL, [15, 15], 131072, "as measured in report m0005"),
+    "dual-128k": ([AMD_1, AMD_2], [21], 131072, "the 4070 stays off and free"),
 }
 
 FORMER = {"--read-ahead": "--overlap-prefill", "--overlap-read": "--overlap-prefill", "--write-ahead": "--overlap-mtp", "--vision-idle": "--vision-unload-after", "--chats": "--conversation-cache-gib", "two-128k": "dual-128k"}
@@ -55,7 +57,15 @@ def stop(text: str) -> None:
 
 
 def listing() -> str:
-    return "\n".join([__doc__.split("\n")[0], ""] + [f"  {n:22} {c // 1024}K context, {w}" for n, (_, _, c, w) in LAYOUTS.items()])
+    names = {NVIDIA: "4070", AMD_1: "first R9700", AMD_2: "second R9700"}
+    rows = [f"  {n:12} {c // 1024}K context; layers: " + ", ".join(f"{k} on the {names[s]}" for s, k in zip(cards, [*own, 40 - sum(own)])) + f"; {w}" for n, (cards, own, c, w) in LAYOUTS.items()]
+    return "\n".join([__doc__.split("\n")[0], "", *rows])
+
+
+def knows(exe: str, word: bytes) -> bool:
+    """Does the program contain this word?"""
+    with open(exe, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+        return m.find(word) >= 0
 
 
 def today(args: list[str]) -> list[str]:
@@ -69,7 +79,7 @@ def today(args: list[str]) -> list[str]:
     return out
 
 
-def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "") -> tuple[dict, Path]:
+def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "") -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
     if vision_on == drafter == "4070" and NVIDIA in stages and not own:
         stop("the 4070 has no room for its layers, the drafter and the picture encoder together; give another --vision or --drafter, or fewer layers there with --layers")
@@ -102,8 +112,12 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
     cfg["log"] = str(folder / f"{name}.log")
     if not ahead:
         cfg["env"]["NCX_SPLIT_AHEAD"] = "0"
-    if name.endswith("blender") or (len(stages) == 2 and any(PLACES.get(p, NVIDIA)[0] == AMD_1[0] for p in (vision_on, drafter))):
-        cfg["env"].setdefault("NCX_W2_COLSKIP", "0")  # since Strata 0.2.47 an AMD card uses spare memory to decode faster (0.8 GiB a layer); here others need it
+    if skip == "on" and not knows(stages[-1][0], b"NCX_W2_COLSKIP"):
+        stop(f"the build build-ncx-hip-{build} cannot skip zeros (it came with Strata 0.2.45); leave out --zero-skip")
+    if not skip and len(stages) == 2 and any(PLACES.get(p, NVIDIA)[0] == AMD_1[0] for p in (vision_on, drafter)):
+        skip = "off"  # the encoder or the drafter needs the memory
+    if skip:
+        cfg["env"]["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"
     if write:
         if not can.get("write_ahead"):
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")
@@ -184,12 +198,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=listing(), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?", metavar="NAME")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--vision", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works). r9700-2 got very hot with it (report m0007)")
+    ap.add_argument("--vision", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works; with 4070 it keeps 12 layers and the first R9700 gets 16). r9700-2 got very hot with it (report m0007)")
     ap.add_argument("--vision-unload-after", type=float, default=60, metavar="S", help="the encoder's memory is free again S seconds after the last picture; below 0: it is loaded at the start and stays")
     ap.add_argument("--fast", action="store_true", help="the same as --overlap-mtp on --drafter 4070: about 14%% faster code, 8%% faster German text (report m0022), more power and noise")
     ap.add_argument("--overlap-prefill", choices=("on", "off"), default="on", help="prefill: all cards process a long prompt at the same time (report m0012: 100,000 tokens in 16 s instead of 36); off: quieter during prefill")
     ap.add_argument("--overlap-mtp", choices=("on", "off"), help="the next MTP window starts before the last one is checked, so that all cards work at the same time during decode (default off)")
     ap.add_argument("--drafter", choices=tuple(PLACES), help="the card of the MTP drafter (default r9700-2, the last one of every layout)")
+    ap.add_argument("--zero-skip", choices=("on", "off"), help="decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s (about 15 GiB; report m0028: about 3%% faster, 5%% less energy); off: that memory stays free. Default on; off in dual-128k when an R9700 also has the picture encoder or --drafter. Builds from Strata 0.2.45 on (v47)")
     ap.add_argument("--conversation-cache-gib", type=float, metavar="GIB", help=f"RAM for the conversations you have left, all processes together (default {CHATS_GIB}); 0: every change of the conversation reads it again")
     ap.add_argument("--layers", default="", metavar="N,N,N", help="layers per card, together 40; a card without room for its layers refuses to start")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
@@ -200,14 +215,16 @@ def main() -> int:
     if not a.name:
         print(listing())
         return 0
+    if a.name == "triple-256k-blender":
+        stop("triple-256k-blender is gone. The same: ./nano triple-256k --layers 12,16,12 --zero-skip off")
     if a.name not in LAYOUTS:
         stop(f"there is no {a.name!r}.\n\n{listing()}")
     folder = ROOT / "out" / "nano"
     folder.mkdir(parents=True, exist_ok=True)
-    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "")
+    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "")
     n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg)}; {drafting(cfg, a.drafter)}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg)}; {drafting(cfg, a.drafter)}{'zero-skip off; ' if cfg['env'].get('NCX_W2_COLSKIP') == '0' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()
