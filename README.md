@@ -10,7 +10,7 @@ split across CUDA and HIP; everything else is Strata as it is.
 > If it proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it
 > back to [Strata](https://github.com/Niko1221/Strata).
 
-> [!WARNING]
+> [!IMPORTANT]
 > **Preview.** Linux only, built from source, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
 
@@ -188,12 +188,10 @@ before sharing it. See [Community benchmarks](docs/COMMUNITY_BENCHMARKS.md#run-t
 
 ## Contributing
 
-This project is for people who like to dig in. If you have an NVIDIA card and AMD cards in one PC and can debug a
-build or a crash yourself, or with an AI coding agent, your help is very welcome: **pull requests, and issues that come
-with a diagnosis**. Reports that include logs and a description of the steps are the easiest to act on. Please start
-with the output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with
-paths and names removed); for a report that it works, or about speed, add the report of `./bench.sh`. To share only
-which cards you run, see [Hardware compatibility](#hardware-compatibility).
+Pull requests are welcome, and so are issues that come with logs and the steps to reproduce them. Please start with the
+output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with paths and names
+removed); for a report that it works, or about speed, add the report of `./bench.sh`. To share only which cards you run,
+see [Hardware compatibility](#hardware-compatibility).
 
 To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works),
 [.ai/DIVERGENCE.md](.ai/DIVERGENCE.md) (every change against vanilla Strata and why) and
