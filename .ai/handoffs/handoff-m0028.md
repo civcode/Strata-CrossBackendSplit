@@ -33,7 +33,7 @@ Finish m0025 with the present `v47`: the open correctness pairs, prefill and dec
 6. **J/tok** for tasks 4 and 5: energy of the three cards divided by the decoded tokens, prefill apart if the time stamps allow it; in the replay thinking and tool calls apart. Say how it was calculated.
 
 ## Constraints
-- One GPU job at a time; the Human User's server must be off: ask him, do not stop it. Never SIGKILL a GPU process.
+- One GPU job at a time; never SIGKILL a GPU process. **The handoff text from the Human User releases the GPUs: do not ask before a run** (`.ai/PROJECT.md`, GPU use). If his server is running all the same, do not stop it, tell him.
 - Temperature limit of `.ai/PROJECT.md`, with a script that acts by itself. Kernel log after every task.
 - Stop at the first amdgpu or NVRM message. Exception, allowed by the Human User: `... hogged CPU for >10000us N times`. Report count and time, and go on.
 - No build is made, changed or deleted, and `nano`'s default stays `draft`.
