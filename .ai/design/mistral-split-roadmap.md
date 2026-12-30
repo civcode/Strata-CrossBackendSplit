@@ -307,5 +307,5 @@ This roadmap contains no dates. The work depends on when the cards are free, and
 - [Mistral mixed split: architecture specification](mistral-split-specification.md), mainly section 12
 - Engine tests in upstream 0.2.44: [`golden`](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/nemochonk/ncx/ncx_main.cu), [`ident2`](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/nemochonk/ncx/ncx_fastmtp_ident2.inc), [`spec2`](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/nemochonk/ncx/ncx_spec2_cmd.inc)
 - Memory figures: upstream’s [fit planner](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/strata_control/nemochonk_fit.py), run for a 32 GB card with the drafter on
-- Pinned copy: [`conversation_readback.hpp`](https://github.com/civcode/Strata-MixedGPU/blob/release/mixed-split-preview/src/core/conversation_readback.hpp) on the Qwen branch
-- Project rules: [`.ai/PROJECT.md`](https://github.com/civcode/Strata-MixedGPU/blob/feat/mistral-split/.ai/PROJECT.md)
+- Pinned copy: [`conversation_readback.hpp`](https://github.com/civcode/Strata-CrossBackendSplit/blob/release/mixed-split-preview/src/core/conversation_readback.hpp) on the Qwen branch
+- Project rules: [`.ai/PROJECT.md`](https://github.com/civcode/Strata-CrossBackendSplit/blob/feat/mistral-split/.ai/PROJECT.md)
