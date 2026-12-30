@@ -114,3 +114,6 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 The rules for benchmarks, replays, decode phases and J/tok are the Qwen project's. Read them with
 `git show release/mixed-split-preview:.ai/PROJECT.md`. In addition, every comparison with Qwen states both builds, the
 cards used, the drafter, the context limit and the reasoning setting.
+
+**Terms (Human User, 2026-12-30):** *prefill* for processing the prompt, *decode* for producing the answer. Not "reading" and "writing" any more, in reports,
+handoffs, options and tables. Older documents stay as they are.

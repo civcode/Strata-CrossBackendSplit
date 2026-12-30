@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""How fast the running server writes, by the length of the conversation and the temperature, and why:
+"""Decode speed of the running server, by the length of the conversation and the temperature, and why:
 
-    ncx_writing_speed.py run OUT.json [--url http://127.0.0.1:8090] [--log out/nano/triple-256k.log]
+    ncx_decode_speed.py run OUT.json [--url http://127.0.0.1:8090] [--log out/nano/triple-256k.log]
         [--sizes 1000,20000,60000,120000,200000] [--temps 0,1] [--repeats 2] [--tokens 800]
-    ncx_writing_speed.py table OUT.json
-    ncx_writing_speed.py log ENGINE.log          what an engine log tells about a session that is over (no server, no GPU)
+    ncx_decode_speed.py table OUT.json
+    ncx_decode_speed.py log ENGINE.log          what an engine log tells about a session that is over (no server, no GPU)
 
 Each request is C++ source of this repository, cut to the length, and a C++ task. tok/s = tokens per window / ms per window, so the
 table says which of the two changes: fewer accepted drafts, or slower windows. Start the server with NCX_SPLIT_TIME=1 for the time on
-each card. Shorter texts are the beginning of longer ones, so every request reads only what is new. Only numbers are kept."""
+each card. Shorter texts are the beginning of longer ones, so the prefill of every request is only what is new. Only numbers are kept."""
 import argparse
 import json
 import re
@@ -50,7 +50,7 @@ def ask(url: str, text: str, task: str, temp: float, seed: int, tokens: int) -> 
             "stream": True, "stream_options": {"include_usage": True}}
     r = replay_session.send(url, "/v1/chat/completions", json.dumps(body).encode(), None)
     if r["error"]:
-        sys.exit(f"ncx_writing_speed: {r['error']}")
+        sys.exit(f"ncx_decode_speed: {r['error']}")
     t, u = r["timings"] or {}, r["usage"] or {}
     return {"prompt": u.get("prompt_tokens"), "tokens": t.get("predicted_n"), "ms": t.get("predicted_ms"), "drafted": t.get("draft_n"),
             "accepted": t.get("draft_n_accepted"), "read": t.get("prompt_n"), "read_ms": t.get("prompt_ms"), "phases": replay_session.phases(r["chunks"])}
@@ -60,13 +60,13 @@ def run(a: argparse.Namespace) -> None:
     code, rows, per_token = corpus(), [], 3.0
     log = Path(a.log) if a.log else None
     if log and not log.is_file():
-        sys.exit(f"ncx_writing_speed: no log at {log}")
+        sys.exit(f"ncx_decode_speed: no log at {log}")
     ask(a.url, code[:2000], "Say yes.", 0, 0, 16)  # the first request after a start is slower
     for size in map(int, a.sizes.split(",")):
         for repeat in range(a.repeats):
             for temp in map(float, a.temps.split(",")):
                 if size * per_token > len(code):
-                    sys.exit(f"ncx_writing_speed: the source is too short for {size} tokens")
+                    sys.exit(f"ncx_decode_speed: the source is too short for {size} tokens")
                 at = log.stat().st_size if log else 0
                 row = {"size": size, "temp": temp, "repeat": repeat, **ask(a.url, code[:int(size * per_token)], TASKS[repeat % len(TASKS)], temp, repeat + 1, a.tokens)}
                 if log:

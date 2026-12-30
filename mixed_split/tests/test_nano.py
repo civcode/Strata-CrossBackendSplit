@@ -113,8 +113,8 @@ class Nano(unittest.TestCase):
         self.write("build-ncx-hip-draft/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
         self.assertIn("no build with a picture helper", self.nano("dual-128k", "--dry-run", "--vision", "r9700-1").stderr)
 
-    def test_overlap_read(self):
-        for option, env, word in (([], None, "all cards at once"), (["--overlap-read", "on"], None, "all cards at once"), (["--overlap-read", "off"], "0", "card after card")):
+    def test_overlap_prefill(self):
+        for option, env, word in (([], None, "all cards at once"), (["--overlap-prefill", "on"], None, "all cards at once"), (["--overlap-prefill", "off"], "0", "card after card")):
             r = self.nano("triple-256k", "--dry-run", *option)
             self.assertIn(word, r.stdout)
             self.assertEqual(json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_AHEAD"), env)
@@ -195,12 +195,15 @@ class Nano(unittest.TestCase):
         self.write("x/NemoChonk-Nano-95B-A7B-Vision.strata", "")
         made = []
         for args in (("two-128k", "--read-ahead", "off", "--write-ahead=on", "--vision", "r9700-1", "--vision-idle", "-1", "--chats", "3"),
-                     ("dual-128k", "--overlap-read", "off", "--overlap-mtp=on", "--vision", "r9700-1", "--vision-unload-after", "-1", "--conversation-cache-gib", "3")):
+                     ("dual-128k", "--overlap-prefill", "off", "--overlap-mtp=on", "--vision", "r9700-1", "--vision-unload-after", "-1", "--conversation-cache-gib", "3")):
             r = self.nano(*args, "--dry-run")
             self.assertEqual(r.returncode, 0, r.stderr)
             made.append((r.stdout, (self.root / "out/nano/dual-128k.json").read_text()))
             self.assertEqual(r.stderr.count(" now"), 5 if args[0] == "two-128k" else 0)
         self.assertEqual(*made)
+        r = self.nano("dual-128k", "--dry-run", "--overlap-read", "off")
+        self.assertIn("--overlap-read is called --overlap-prefill now", r.stderr)
+        self.assertIn("prefill card after card", r.stdout)
         for part in ('"3072"', '"-1"', '"NCX_SPLIT_AHEAD": "0"', '"NCX_SPLIT_WRITE_AHEAD": "1"'):
             self.assertIn(part, made[0][1])
 
