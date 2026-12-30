@@ -10,7 +10,11 @@ To be opened by the Human User on GitHub and pinned, now that `main` has `mixed_
 
 Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same time. It is developed on a single workstation, so reports from other systems help us learn which combinations of cards and models work. Confirmed reports are added to the [hardware table in the README](https://github.com/civcode/Strata-CrossBackendSplit#hardware-compatibility). Thank you for contributing.
 
-**How to share your results**
+## This issue is for reporting hardware compatibility
+
+Please create a separate issue for everything else. If something did not work, the [Mixed split report](https://github.com/civcode/Strata-CrossBackendSplit/issues/new?template=mixed_split_report.yml) form asks for the logs; you can link that issue in your comment here.
+
+## How to share your results
 
 1. In the `Strata-CrossBackendSplit` folder, run:
 
@@ -25,19 +29,15 @@ Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same t
 
 The script reads system information, such as your model, cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers. User names, computer names and home folders are replaced. Everything stays on your device. Please review the output before posting it here.
 
-**Example: the developer's workstation**
+**Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
+
+## Example: the developer's workstation
 
 (paste the output of the command here, without its last three lines)
 
 **Status:** works
 **What I tested:** Qwen3.8-Flash-Next, daily use with a coding agent, and `./bench.sh`
 **Notes:** The NVIDIA card is connected over OCuLink (PCIe 4.0 x4).
-
-**Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
-
-**Something did not work?** Please open a separate issue with the [Mixed split report](https://github.com/civcode/Strata-CrossBackendSplit/issues/new?template=mixed_split_report.yml) form, which asks for the logs. You can link it in your comment here.
-
-**Speed results** are welcome as well: attach the report that `./bench.sh` saves in `bench/results/`.
 
 ---
 
