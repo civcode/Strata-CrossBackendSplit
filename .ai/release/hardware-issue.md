@@ -8,7 +8,7 @@ To be opened by the Human User on GitHub and pinned, once `main` has `mixed_info
 
 ---
 
-Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same time. It is developed on a single workstation, so reports from other systems help us learn which combinations of cards work. Confirmed reports are added to the [hardware table in the README](https://github.com/civcode/Strata-CrossBackendSplit#hardware-compatibility). Thank you for contributing.
+Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same time. It is developed on a single workstation, so reports from other systems help us learn which combinations of cards and models work. Confirmed reports are added to the [hardware table in the README](https://github.com/civcode/Strata-CrossBackendSplit#hardware-compatibility). Thank you for contributing.
 
 **How to share your results**
 
@@ -20,17 +20,17 @@ Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same t
 
 2. Post the output as a comment and complete the three lines at the end:
    - **Status:** works, works with issues, does not work, or not tried yet
-   - **What I tested:** for example "chat", "a coding agent for an hour" or `./bench.sh`
+   - **What I tested:** the model, and for example "chat", "a coding agent for an hour" or `./bench.sh`
    - **Notes:** anything that may help others with the same cards
 
-The script only reads information. It prints your cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers, and user names, computer names and home folders are replaced. Please review it before posting.
+The script only reads information. It prints your model, cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers, and user names, computer names and home folders are replaced. Please review it before posting.
 
 **Example: the developer's workstation**
 
 (paste the output of the command here, without its last three lines)
 
 **Status:** works
-**What I tested:** daily use with a coding agent, and `./bench.sh`
+**What I tested:** Qwen3.8-Flash-Next, daily use with a coding agent, and `./bench.sh`
 **Notes:** The NVIDIA card is connected over OCuLink (PCIe 4.0 x4).
 
 **Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
