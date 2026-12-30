@@ -89,9 +89,9 @@ The limits are calculated from the stage times above. They are ceilings, not for
 
 | | Change | Ceiling | Noise | Effort |
 | --- | --- | --- | --- | --- |
-| A | **Strata 0.2.47 (M9):** new reading kernels for the R9700, faster expert sums while writing, faster search in long conversations | Unknown; measured against step 1 | Same or less | Merged; builds and tests in handoff m0025 |
+| A | **Strata 0.2.47 (M9):** new reading kernels for the R9700, faster expert sums while writing, faster search in long conversations | Measured (m0028): decode the same, prefill 14% faster (one start each) | About 3% less energy per window | Done, after one correction (m0027); on trial with `--build v47` |
 | A1 | **Spare card memory (in 0.2.47):** AMD cards keep a second copy of expert weights in a better order. The split leaves 15 to 20 GiB free on the R9700s, one card alone has none | Measured (m0028), per MTP window: about 3% less time | About 5% less energy | Done: on by default, `nano --zero-skip off` leaves the memory free |
-| A2 | **Wide windows (in 0.2.47):** copied text is checked in windows of up to 32 tokens instead of 8. Code edits copy a lot | For copied passages up to four times fewer windows | Less per token | Works in the split; later also with overlap, whose command ring has room for 8 rows |
+| A2 | **Wide windows (in 0.2.47):** copied text is checked in windows of up to 32 tokens instead of 8. Code edits copy a lot | For copied passages up to four times fewer windows | Less per token | Done without overlap (m0027: a file printed again 13% faster, code 4%); open with overlap, whose command ring has room for 8 rows |
 | B | **More right guesses for the overlap:** a second-best guess, another threshold for sampled text, no guess after an uncertain draft | If every window overlapped, the slowest card would set the pace: 7.1 instead of 16.7 ms | More | Medium |
 | C | **Drafting at temperature 1.0:** thresholds learned apart for thinking and tool calls; drafts from the conversation itself, which code edits repeat | Up to the difference between temperature 0 and 1 in step 1 | Less per token | Small to medium |
 | D | **Head and drafting:** about 2 ms of the host's 7.1 | 12% | Less | Medium; first the profile |
@@ -101,13 +101,13 @@ The limits are calculated from the stage times above. They are ceilings, not for
 
 ## 8. Order
 
-| Step | Content | Who | Decision afterwards |
-| --- | --- | --- | --- |
-| 1 | **Baseline and the C++ question,** with today's `draft` builds: handoff m0024 | Coding Agent | Which cause is it? |
-| 2 | **M9:** merge 0.2.47, build beside the old ones, correctness, then the measurements of step 1 again | Chat AI merges, Coding Agent builds and tests | Do the new builds become the daily ones? |
-| 3 | **Recording** of the C++ task on Nano, 30 minutes | Coding Agent, on the Human User's word | |
-| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list |
-| 5 | **One change at a time,** each with a switch, an estimate before and a measurement after | Both | Keep, `--fast` only, or drop |
-| 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates |
+| Step | Content | Who | Decision afterwards | Status, 30 December, 21:00 |
+| --- | --- | --- | --- | --- |
+| 1 | **Baseline and the C++ question,** with today's `draft` builds: handoff m0024 | Coding Agent | Which cause is it? | **Done** (m0024): thinking drafts worse, long conversations cost 15% per window |
+| 2 | **M9:** merge 0.2.47, build beside the old ones, correctness, then the measurements of step 1 again | Chat AI merges, Coding Agent builds and tests | Do the new builds become the daily ones? | **Measured** (m0025 to m0028); trial by the Human User |
+| 3 | **Recording** of the C++ task on Nano, 30 minutes | Coding Agent, on the Human User's word | | Open; the Qwen recording serves until then |
+| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list | Open |
+| 5 | **One change at a time,** each with a switch, an estimate before and a measurement after | Both | Keep, `--fast` only, or drop | Next: short MTP windows with overlap ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)) |
+| 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates | Open; one R9700 is to be measured again with the same version |
 
 If step 1 finds a plain fault, it is fixed before step 2.
