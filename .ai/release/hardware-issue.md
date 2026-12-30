@@ -23,7 +23,7 @@ Strata-CrossBackendSplit runs one AI model on NVIDIA and AMD cards at the same t
    - **What I tested:** the model, and for example "chat", "a coding agent for an hour" or `./bench.sh`
    - **Notes:** anything that may help others with the same cards
 
-The script reads system information, such as your model, cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers. User names, computer names and home folders are replaced. Everything stays on your device. Please review it before posting.
+The script reads system information, such as your model, cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers. User names, computer names and home folders are replaced. Everything stays on your device. Please review the output before posting it here.
 
 **Example: the developer's workstation**
 
