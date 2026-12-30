@@ -241,7 +241,7 @@ ROCP_TOOL_LIBRARIES=/x/librocprofiler-sdk-tool.so ROCPROF_KERNEL_TRACE=1 exec "$
                 self.assertEqual([got["args"][5], got["args"][9]], [cfg["args"][5], cfg["args"][9]], "AMD programs stay")
                 r, w = os.pipe()
                 script = f'exec {got["args"][1]} "$@" 3>&{w}'
-                p = subprocess.run(["sh", "-c", script, "sh", "front-stage", "--model", "a b"], env={**os.environ, **got["env"]}, pass_fds=(w,), capture_output=True, text=True)
+                p = subprocess.run(["bash", "-c", script, "bash", "front-stage", "--model", "a b"], env={**os.environ, **got["env"]}, pass_fds=(w,), capture_output=True, text=True)
                 os.close(w)
                 self.assertEqual(os.read(r, 100), b"hello\n", p.stderr)
                 os.close(r)

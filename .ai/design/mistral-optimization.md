@@ -85,6 +85,18 @@ One profile of the same replay part, on the updated build (as report 0094, about
 
 **Result:** a table of the five largest costs, each with the gain if it were gone. The Human User chooses from it.
 
+### What it showed (report m0029)
+
+| # | Cost | Size | What follows |
+| --- | --- | --- | --- |
+| 1 | The cards wait for each other | 11.1 of 19 ms per window, 58% | Windows of variable length with overlap (step 5b) |
+| 2 | Rejected drafts, mostly thinking (49% accepted) | 1.9 ms per window, and the missing tokens | The same step: fewer guesses where the drafter is unsure |
+| 3 | Pauses between the kernels on the R9700s | about 3.2 ms per window, 17% | Upstream's kernels; later |
+| 4 | Key search in a long conversation | 2.9 ms per window at 182,000 tokens, 15% | Upstream's kernels; later |
+| 5 | Key search in prefill, partly done twice | 200,000 tokens in 32.8 s; 23.4 with two switches | **First, handoff m0030:** no build, no code |
+
+**About overlap:** a right early window saves about 10 ms. A wrong one costs 2.1 ms while thinking and 0.1 ms in tool calls. So an early start pays from a chance of about 18% on while thinking (2.1 / (9.5 + 2.1)) and nearly always in tool calls. `NCX_WRITE_AHEAD_MIN` is 0.3 for both, and only 10% of the thinking windows are started early. The price is power: 0.15 instead of 0.3 drew 20 to 31 W more for 1 to 3% (m0018).
+
 ## 7. Candidates, before the profile
 
 The limits are calculated from the stage times above. They are ceilings, not forecasts.
@@ -108,8 +120,9 @@ The limits are calculated from the stage times above. They are ceilings, not for
 | 1 | **Baseline and the C++ question,** with today's `draft` builds: handoff m0024 | Coding Agent | Which cause is it? | **Done** (m0024): thinking drafts worse, long conversations cost 15% per window |
 | 2 | **M9:** merge 0.2.47, build beside the old ones, correctness, then the measurements of step 1 again | Chat AI merges, Coding Agent builds and tests | Do the new builds become the daily ones? | **Measured** (m0025 to m0028); trial by the Human User |
 | 3 | **Recording** of the C++ task on Nano, 30 minutes | Coding Agent, on the Human User's word | | Open; the Qwen recording serves until then |
-| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list | Handoff m0029 |
-| 5 | **One change at a time,** each with a switch, an estimate before and a measurement after | Both | Keep, `--fast` only, or drop | Next: short MTP windows with overlap ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)) |
+| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list | **Done** (m0029), see section 6 |
+| 5a | **Prefill:** the two switches of m0029 | Coding Agent | On by default? | Handoff m0030 |
+| 5b | **Windows of variable length with overlap** ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)): one guess where the drafter is unsure, up to three where it is sure; another threshold for thinking than for tool calls | Chat AI writes, Coding Agent measures | Keep, `--fast` only, or drop | Next |
 | 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates | Open; one R9700 is to be measured again with the same version |
 
 If step 1 finds a plain fault, it is fixed before step 2.

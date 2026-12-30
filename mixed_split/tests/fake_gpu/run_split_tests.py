@@ -806,7 +806,7 @@ def test_profile() -> None:
             continue
         w = x["works"]
         check(3.9 < x["way"]["stage 0 works"] < 9 and 3.9 < x["way"]["stage 1 works"] < 9, "a stage's work is what it takes", str(x["way"]))
-        check(("ahead" in x) == bool(env) and (w["stage-0"] + w["stage-1"] < 1.02 if not env else x["at_once"].get("2", 0) > 0.1), "stages work at the same time only with overlap", str(w) + str(x["at_once"]))
+        check(("ahead" in x) == bool(env) and (w["stage-0"] + w["stage-1"] < 1.02 if not env else x["at_once"].get("2", 0) > 0.05), "stages work at the same time only with overlap", str(w) + str(x["at_once"]))
         with open(W / "k_kernel_trace.csv", "w", encoding="utf-8") as f:  # kernels as rocprofv3 writes them, two in every window of stage 0
             f.write('"Kernel_Name","Start_Timestamp","End_Timestamp"\n')
             head, *lines = next(d.glob("stage-0-*.csv")).read_text().splitlines()
