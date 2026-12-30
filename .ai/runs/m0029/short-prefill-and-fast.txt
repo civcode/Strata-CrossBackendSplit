@@ -1,0 +1,27 @@
+requests in the replay 80
+752 new, 0.468 s, steps [] [(752, 175)] before 0 ms, after stage-1 0 ms
+3142 new, 1.238 s, steps [(1094, 200)] [(2048, 413), (1094, 230)] before 330 ms, after stage-1 265 ms
+272 new, 0.265 s, steps [] [(272, 87)] before 0 ms, after stage-1 0 ms
+233 new, 0.226 s, steps [] [(233, 75)] before 0 ms, after stage-1 0 ms
+140 new, 0.169 s, steps [] [(140, 54)] before 0 ms, after stage-1 0 ms
+735 new, 0.450 s, steps [(426, 131)] [(309, 95), (426, 111)] before 105 ms, after stage-1 103 ms
+266 new, 0.260 s, steps [] [(266, 86)] before 0 ms, after stage-1 0 ms
+324 new, 0.282 s, steps [] [(324, 97)] before 0 ms, after stage-1 0 ms
+193 new, 0.190 s, steps [] [(193, 63)] before 0 ms, after stage-1 0 ms
+2294 new, 1.281 s, steps [(246, 94)] [(2048, 475), (246, 73)] before 388 ms, after stage-1 346 ms
+1106 new, 0.707 s, steps [] [(1106, 273)] before 0 ms, after stage-1 0 ms
+1382 new, 0.849 s, steps [] [(1382, 331)] before 0 ms, after stage-1 0 ms
+421 new, 0.352 s, steps [] [(421, 121)] before 0 ms, after stage-1 0 ms
+2825 new, 1.241 s, steps [(1638, 318)] [(1187, 287), (1638, 389)] before 233 ms, after stage-1 300 ms
+answers 40 prefill s 19.2 new 28694 median s 0.348 new 390
+sum s: before first step 1.88, stage0 0.90, stage1 3.19, after stage1 1.73
+fit s = 0.157 + 0.449 per 1000 new
+between requests s 27.3 median ms 195
+replay thinking none n 4108 ms 17.12 rows 2.72, against a fresh one of the same rows +0.00 | right n 192 ms 8.95 rows 3.42, against a fresh one of the same rows -9.52 | wrong n 243 ms 20.60 rows 3.41, against a fresh one of the same rows +2.13
+replay tool calls none n 1614 ms 18.97 rows 3.84, against a fresh one of the same rows -0.00 | right n 888 ms 10.75 rows 4.94, against a fresh one of the same rows -10.49 | wrong n 873 ms 20.12 rows 4.34, against a fresh one of the same rows +0.11
+bench answer none n 758 ms 14.65 rows 3.01, against a fresh one of the same rows -0.00 | right n 62 ms 7.70 rows 1.98, against a fresh one of the same rows -5.36 | wrong n 98 ms 15.66 rows 3.37, against a fresh one of the same rows +0.59
+bench thinking none n 718 ms 14.97 rows 3.10, against a fresh one of the same rows +0.00 | right n 89 ms 8.73 rows 5.34, against a fresh one of the same rows -9.70 | wrong n 70 ms 16.09 rows 3.63, against a fresh one of the same rows +0.14
+tl R9700-1 4 rows: pause 0-2 ms: nan (n 0); pause 2-6 ms: nan (n 0); pause 6-10 ms: nan (n 0); pause 10-14 ms: 6.80 (n 2805); pause 14-20 ms: 6.78 (n 138); pause 20-1000 ms: 6.81 (n 28);
+tl 4070 4 rows: pause 0-2 ms: nan (n 0); pause 2-6 ms: nan (n 0); pause 6-10 ms: nan (n 0); pause 10-14 ms: 4.34 (n 1086); pause 14-20 ms: 4.34 (n 1770); pause 20-1000 ms: 4.34 (n 115);
+tlfast R9700-1 4 rows: pause 0-2 ms: 6.42 (n 269); pause 2-6 ms: 6.66 (n 238); pause 6-10 ms: 6.79 (n 344); pause 10-14 ms: 6.79 (n 1771); pause 14-20 ms: 6.76 (n 60); pause 20-1000 ms: 6.93 (n 6);
+tlfast 4070 4 rows: pause 0-2 ms: 4.30 (n 106); pause 2-6 ms: 4.29 (n 217); pause 6-10 ms: 4.28 (n 385); pause 10-14 ms: 4.30 (n 911); pause 14-20 ms: 4.27 (n 1052); pause 20-1000 ms: 4.37 (n 19);

@@ -1,0 +1,22 @@
+tl bench: chat requests 10 tokens 914 windows 413 tok/win 2.21 rows 3.29 acc 53% ms/win 14.97 tok/s 147.8 mean pos 79
+tl bench: 4K requests 3 tokens 69 windows 39 tok/win 1.77 rows 2.69 acc 45% ms/win 14.89 tok/s 118.8 mean pos 4095
+tl bench: 16K requests 3 tokens 69 windows 41 tok/win 1.68 rows 2.73 acc 39% ms/win 15.40 tok/s 109.3 mean pos 16234
+tl bench: agent requests 18 tokens 945 windows 482 tok/win 1.96 rows 2.86 acc 52% ms/win 15.22 tok/s 128.8 mean pos 8406
+tl bench:think chat requests 10 tokens 914 windows 377 tok/win 2.42 rows 3.44 acc 58% ms/win 15.33 tok/s 158.1 mean pos 100
+tl bench:think 4K requests 3 tokens 69 windows 25 tok/win 2.76 rows 3.24 acc 79% ms/win 15.92 tok/s 173.4 mean pos 4106
+tl bench:think 16K requests 3 tokens 69 windows 24 tok/win 2.88 rows 3.33 acc 80% ms/win 16.54 tok/s 173.8 mean pos 16245
+tl bench:think agent requests 18 tokens 1134 windows 452 tok/win 2.51 rows 3.60 acc 58% ms/win 16.58 tok/s 151.4 mean pos 8085
+tlfast bench: chat requests 10 tokens 914 windows 431 tok/win 2.12 rows 3.07 acc 54% ms/win 13.82 tok/s 153.5 mean pos 80
+tlfast bench: 4K requests 3 tokens 69 windows 39 tok/win 1.77 rows 2.72 acc 45% ms/win 14.59 tok/s 121.2 mean pos 4095
+tlfast bench: 16K requests 3 tokens 69 windows 40 tok/win 1.73 rows 2.73 acc 42% ms/win 15.10 tok/s 114.2 mean pos 16235
+tlfast bench: agent requests 18 tokens 880 windows 439 tok/win 2.00 rows 2.93 acc 52% ms/win 14.72 tok/s 136.2 mean pos 7993
+tlfast bench:think chat requests 10 tokens 914 windows 385 tok/win 2.37 rows 3.39 acc 58% ms/win 13.88 tok/s 171.1 mean pos 99
+tlfast bench:think 4K requests 3 tokens 69 windows 30 tok/win 2.30 rows 2.87 acc 70% ms/win 14.17 tok/s 162.3 mean pos 4106
+tlfast bench:think 16K requests 3 tokens 69 windows 24 tok/win 2.88 rows 3.29 acc 82% ms/win 16.13 tok/s 178.3 mean pos 16245
+tlfast bench:think agent requests 18 tokens 1134 windows 470 tok/win 2.41 rows 3.45 acc 58% ms/win 14.98 tok/s 161.1 mean pos 8187
+ref1 nothink chat n 9 gen 900 decode tok/s pooled 145.6 median 148.0 acc 52% tok/win~ 2.10
+   agent n 18 gen 894 decode tok/s pooled 128.6 median 130.2 acc 49% tok/win~ 1.91
+{'decode_tps': (148.0, 118.2, 168.3), 'ttft_s': (0.1, 0.096, 0.111), 'generated_tokens': (100, 100, 100), 'prompt_tokens': (33, 30, 39)} None
+ref1 think chat n 9 gen 900 decode tok/s pooled 159.1 median 155.8 acc 57% tok/win~ 1.69
+   agent n 18 gen 1152 decode tok/s pooled 138.0 median 135.4 acc 51% tok/win~ 1.67
+{'decode_tps': (155.8, 149.2, 175.3), 'ttft_s': (0.114, 0.111, 0.125), 'generated_tokens': (100, 100, 100), 'prompt_tokens': (43, 40, 49)} None

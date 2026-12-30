@@ -1,0 +1,113 @@
+{
+ "timeline": {
+  "decode": {
+   "thinking": {
+    "tokens": 49,
+    "windows": 23,
+    "tok_s": 137.88589407949135,
+    "tokens_per_window": 2.130434782608696,
+    "ms_per_window": 15.450708695267247,
+    "accepted": 0.6842105263157895,
+    "rows": 2.652173913043478
+   },
+   "all": {
+    "tokens": 49,
+    "windows": 23,
+    "tok_s": 137.88589407949135,
+    "tokens_per_window": 2.130434782608696,
+    "ms_per_window": 15.450708695267247,
+    "accepted": 0.6842105263157895,
+    "rows": 2.652173913043478
+   }
+  },
+  "way": {
+   "drafting before the window": 1.2657818178095939,
+   "hand-off to stage 0": 0.007772727588995953,
+   "stage 0 works": 2.9756909088146957,
+   "hand-off to stage 1": 0.011904548128685829,
+   "stage 1 works": 5.541749997725922,
+   "hand-off to the host": 0.011449999874457717,
+   "host works, tokens known": 5.6700500023329035,
+   "commit sent": 0.059527271580670706,
+   "drafter catches up": 0.06507727481551807,
+   "until the next window": 0.001690905430057848
+  },
+  "works": {
+   "stage-0": 0.19057293837027525,
+   "stage-1": 0.35596988221927073,
+   "host": 0.44767722794120146
+  },
+  "at_once": {
+   "0": 0.00577995146925258,
+   "1": 0.9942200485307474
+  },
+  "requests": {
+   "n": 1,
+   "prefill_s": 0.8590945000032661,
+   "decode_s": 0.3553897999954643,
+   "between_s": 0,
+   "new_prompt_tokens": 24
+  }
+ },
+ "host": {
+  "clock": "monotonic_us",
+  "share_inside": 0.46947376664790846,
+  "windows": {
+   "ms": 5.642800002217131,
+   "kernels": 287.95652173913044,
+   "work": 0.662496224596705,
+   "small_gaps": 0.24477234529204195,
+   "large_gaps": 0.0,
+   "edges": 0.09273143011125304,
+   "groups_ms": {
+    "residual and norms": 0.1749115212790101,
+    "matrices of the trunk": 1.84156348974363,
+    "router": 0.08607208260598229,
+    "other": 0.011913210745779392,
+    "experts": 0.7222972660953098,
+    "recurrent layers": 0.10529726442536744,
+    "attention": 0.04068734225533579,
+    "head and sampling": 0.7527080426529131,
+    "copies": 0.002883477819800053
+   }
+  },
+  "drafting and catching up": {
+   "ms": 1.2741304362071273,
+   "kernels": 75.04347826086956,
+   "work": 0.6360152861163156,
+   "small_gaps": 0.3109179008066259,
+   "large_gaps": 0.02561269412609939,
+   "edges": 0.027454118950959033,
+   "groups_ms": {
+    "copies": 0.017746349761222045,
+    "residual and norms": 0.07342721801251173,
+    "other": 0.12086416878130125,
+    "matrices of the trunk": 0.3215631301788127,
+    "drafter": 0.2642936027689796,
+    "experts": 0.006047002819326261,
+    "recurrent layers": 0.006424961611628532
+   }
+  }
+ },
+ "stage-1": {
+  "clock": "boottime_us",
+  "share_inside": 0.42332685513656465,
+  "windows": {
+   "ms": 5.499986954458544,
+   "kernels": 347.6521739130435,
+   "work": 0.6352930726580479,
+   "small_gaps": 0.2749334973941084,
+   "large_gaps": 0.0,
+   "edges": 0.08977342994784364,
+   "groups_ms": {
+    "residual and norms": 0.213788795087527,
+    "matrices of the trunk": 1.9308172802835621,
+    "router": 0.11636426738139403,
+    "other": 0.015951306483222415,
+    "experts": 1.0421687120865302,
+    "recurrent layers": 0.12165634467711915,
+    "attention": 0.05335690587779264
+   }
+  }
+ }
+}

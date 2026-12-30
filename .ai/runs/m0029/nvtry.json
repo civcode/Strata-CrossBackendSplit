@@ -1,0 +1,73 @@
+{
+ "timeline": {
+  "decode": {
+   "thinking": {
+    "tokens": 49,
+    "windows": 23,
+    "tok_s": 151.30681223012164,
+    "tokens_per_window": 2.130434782608696,
+    "ms_per_window": 14.080230435154036,
+    "accepted": 0.7027027027027027,
+    "rows": 2.608695652173913
+   },
+   "all": {
+    "tokens": 49,
+    "windows": 23,
+    "tok_s": 151.30681223012164,
+    "tokens_per_window": 2.130434782608696,
+    "ms_per_window": 14.080230435154036,
+    "accepted": 0.7027027027027027,
+    "rows": 2.608695652173913
+   }
+  },
+  "way": {
+   "drafting before the window": 1.1216181777523493,
+   "hand-off to stage 0": 0.007163639317943968,
+   "stage 0 works": 3.014804544033144,
+   "hand-off to stage 1": 0.013509091910567473,
+   "stage 1 works": 4.916540908611338,
+   "hand-off to the host": 0.008377272355243225,
+   "host works, tokens known": 5.08036363581513,
+   "commit sent": 0.025749999622348696,
+   "drafter catches up": 0.035427273277574306,
+   "until the next window": 0.002731821124060926
+  },
+  "works": {
+   "stage-0": 0.21208768496583974,
+   "stage-1": 0.3464493694500039,
+   "host": 0.43742984664072726
+  },
+  "at_once": {
+   "0": 0.004033098943429078,
+   "1": 0.9959669010565709
+  },
+  "requests": {
+   "n": 1,
+   "prefill_s": 0.7890130000014324,
+   "decode_s": 0.32386760000372306,
+   "between_s": 0,
+   "new_prompt_tokens": 24
+  }
+ },
+ "stage-0": {
+  "clock": "realtime_us",
+  "share_inside": 0.040969900093513575,
+  "windows": {
+   "ms": 2.986243476777378,
+   "kernels": 276.6521739130435,
+   "work": 0.9406418212941138,
+   "small_gaps": 0.03194599852893103,
+   "large_gaps": 0.021011532010824677,
+   "edges": 0.0064006481661305166,
+   "groups_ms": {
+    "copies": 0.019125316454016644,
+    "residual and norms": 0.21280413088591202,
+    "matrices of the trunk": 1.3583846714185632,
+    "recurrent layers": 0.7915807806927225,
+    "attention": 0.03104624540909477,
+    "router": 0.06772124249002208,
+    "experts": 1.0335756384808084
+   }
+  }
+ }
+}

@@ -1,0 +1,91 @@
+== tl prefill s 32.79
+  0-16K pace 99.5 stage-0 98.9 stage-1 84.7
+  16-32K pace 101.9 stage-0 101.2 stage-1 87.4
+  32-64K pace 105.6 stage-0 104.9 stage-1 93.3
+  64-96K pace 146.2 stage-0 115.8 stage-1 159.0
+  96-128K pace 169.2 stage-0 122.2 stage-1 170.0
+  128-160K pace 190.0 stage-0 156.9 stage-1 194.2
+  160-196K pace 226.5 stage-0 187.9 stage-1 230.1
+== tlfast prefill s 32.97
+  0-16K pace 100.4 stage-0 99.7 stage-1 85.1
+  16-32K pace 102.7 stage-0 102.1 stage-1 87.8
+  32-64K pace 106.9 stage-0 106.2 stage-1 93.8
+  64-96K pace 146.1 stage-0 117.0 stage-1 158.9
+  96-128K pace 169.6 stage-0 123.3 stage-1 170.2
+  128-160K pace 189.9 stage-0 158.0 stage-1 194.3
+  160-196K pace 227.9 stage-0 189.0 stage-1 232.5
+host routers 784 chunks stage-0 98
+== amd prefill s 34.17
+  0-16K pace 99.5 stage-0 98.8 stage-1 85.4 host kernels 68.3
+  16-32K pace 127.4 stage-0 101.0 stage-1 144.4 host kernels 113.4
+  32-64K pace 110.0 stage-0 104.9 stage-1 93.1 host kernels 73.4
+  64-96K pace 161.4 stage-0 115.7 stage-1 174.3 host kernels 118.8
+  96-128K pace 171.9 stage-0 122.2 stage-1 172.3 host kernels 118.1
+  128-160K pace 192.3 stage-0 157.1 stage-1 196.7 host kernels 132.9
+  160-196K pace 230.0 stage-0 188.1 stage-1 233.8 host kernels 153.5
+  kernels stage-1 us per token by place [(0, 16), (16, 32), (32, 64), (64, 96), (96, 128), (128, 160), (160, 196)]
+   attention                       5.7   21.6   14.5   72.2   82.9  105.8  139.5
+   experts                        33.0   46.8   31.8   31.1   31.0   30.9   30.9
+   matrices of the trunk          18.3   20.1   18.2   25.2   18.4   18.3   18.3
+   recurrent layers               11.3   11.2   11.0   11.0   10.9   10.9   10.9
+   residual and norms              6.0    6.0    5.9    6.0    6.0    6.0    6.0
+   other                           2.5    2.5    2.4    2.4    2.4    2.4    2.4
+   router                          0.6    0.6    0.6    0.6    0.6    0.6    0.6
+   copies                          0.0    0.0    0.0    0.4    0.4    0.4    0.5
+   grows k_topk_det_fast                       0.7    1.9    5.5   15.5   22.3   40.9   60.5
+   grows k_dsa_scores_filter_hip_wmma          0.0    0.0    0.0   25.2   24.3   26.9   31.2
+   grows k_dsa_topk_from_cands                 0.0    0.0    0.0   12.2   12.6   14.5   17.6
+   grows k_dsa_indexer_scores_hip_wmma         0.0    0.0    0.0    0.0    0.0   12.7   17.4
+   grows k_dsa_coarse_bound                    0.0    0.0    0.0    3.6    3.7    4.4    5.5
+   grows k_dsa_coarse_scores_hip_wmma          0.0    0.0    0.0    0.9    1.1    1.9    2.3
+   grows __amd_rocclr_copyBuffer               0.0    0.0    0.0    0.2    0.2    0.2    0.3
+   grows __amd_rocclr_fillBufferUnAligned      0.0    0.0    0.0    0.2    0.2    0.2    0.3
+   grows k_dsa_indexer_scores_window           0.0    0.0    0.0    0.0    0.0    0.1    0.2
+   grows k_dsa_indexer_scores_vec              0.0    0.0    0.0    0.0    0.0    0.0    0.2
+  kernels host us per token by place [(0, 16), (16, 32), (32, 64), (64, 96), (96, 128), (128, 160), (160, 196)]
+   attention                       4.1    6.2   10.5   47.3   54.9   69.7   90.0
+   experts                        26.8   55.3   26.2   26.1   26.3   26.2   26.1
+   matrices of the trunk          18.6   18.5   18.2   25.2   18.1   18.1   18.4
+   recurrent layers               10.7   25.3   10.5   12.0   10.5   10.5   10.5
+   residual and norms              5.1    5.2    5.1    5.2    5.2    5.2    5.2
+   other                           2.5    2.5    2.4    2.4    2.4    2.4    2.4
+   router                          0.5    0.5    0.5    0.5    0.5    0.5    0.5
+   copies                          0.0    0.0    0.0    0.3    0.3    0.3    0.4
+   drafter                         0.0    0.0    0.0    0.0    0.0    0.0    0.0
+   grows k_topk_det_fast                       0.5    1.4    4.1   10.6   13.8   25.3   35.7
+   grows k_dsa_scores_filter_hip_wmma          0.0    0.0    0.0   14.5   15.8   17.9   21.2
+   grows k_dsa_topk_from_cands                 0.0    0.0    0.0    8.9    9.0   10.2   12.3
+   grows k_dsa_indexer_scores_hip_wmma         0.0    0.0    0.0    0.0    0.0    8.7   11.7
+   grows k_dsa_coarse_bound                    0.0    0.0    0.0    2.5    2.7    3.3    4.3
+   grows k_dsa_coarse_scores_hip_wmma          0.0    0.0    0.0    0.6    0.7    1.3    1.5
+   grows __amd_rocclr_fillBufferUnAligned      0.0    0.0    0.0    0.1    0.1    0.2    0.2
+   grows __amd_rocclr_copyBuffer               0.0    0.0    0.0    0.1    0.1    0.1    0.2
+   grows k_gemm_i8_wmma_64                     0.0    0.0    0.0    0.0    0.0    0.0    0.2
+   grows k_dsa_indexer_scores_window           0.0    0.0    0.0    0.0    0.0    0.1    0.1
+== nv prefill s 32.95
+  0-16K pace 100.7 stage-0 100.0 stage-1 84.6
+  16-32K pace 103.2 stage-0 102.5 stage-1 87.3
+  32-64K pace 107.2 stage-0 106.4 stage-1 93.1
+  64-96K pace 145.9 stage-0 117.2 stage-1 158.4
+  96-128K pace 169.2 stage-0 123.6 stage-1 169.8
+  128-160K pace 189.8 stage-0 158.2 stage-1 194.0
+  160-196K pace 228.8 stage-0 189.8 stage-1 232.3
+  kernels stage-0 us per token by place [(0, 16), (16, 32), (32, 64), (64, 96), (96, 128), (128, 160), (160, 196)]
+   attention                       3.8    5.7    9.4   21.1   27.8   62.2   93.3
+   experts                        48.9   49.3   49.5   48.8   48.6   48.8   48.6
+   matrices of the trunk          19.3   19.4   19.4   19.2   19.2   19.2   19.2
+   recurrent layers               12.3   12.3   12.3   12.3   12.2   12.2   12.2
+   copies                          6.9    6.9    6.9    6.9    6.9    6.9    6.9
+   residual and norms              5.8    5.8    5.8    5.8    5.8    5.8    5.8
+   other                           2.4    2.4    2.4    2.4    2.4    2.4    2.4
+   router                          0.3    0.3    0.3    0.3    0.3    0.3    0.3
+   grows k_topk_det_fast                       0.3    1.0    3.2   10.4   14.4   29.0   45.1
+   grows k_dsa_indexer_scores_tc               0.0    0.0    0.0    0.0    0.0   29.7   44.4
+   grows k_mqa_prefill_tc_w4                   3.1    3.3    3.3    3.3    3.4    3.4    3.4
+   grows k_dsa_indexer_scores_window           0.0    0.0    0.0    0.0    0.0    0.1    0.2
+   grows k_dsa_indexer_scores_vec              0.0    0.0    0.0    0.0    0.0    0.0    0.2
+   grows ampere_bf16_s16816gemm_bf16_128x12    0.2    0.2    0.2    0.2    0.2    0.2    0.2
+   grows k_layernorm_bf16                      0.0    0.0    0.0    0.0    0.0    0.0    0.0
+   grows k_kv_cache_append                     0.0    0.0    0.0    0.0    0.0    0.0    0.0
+   grows splitKreduce_kernel                   0.0    0.0    0.0    0.0    0.0    0.0    0.0
+   grows ampere_s1688gemm_bf16_128x128_ldg8    0.0    0.0    0.0    0.0    0.0    0.0    0.0

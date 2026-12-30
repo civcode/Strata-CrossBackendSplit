@@ -1,0 +1,28 @@
+Note: in the prefill lines 'works 0%' of R2 (the host) means not recorded: its prompt chunks are not in the timeline.
+The fits 'W = a + b x busy share' of run tl mean little: the share hardly varies there.
+== tl decode seconds 144.6
+  decode replay 4070 W 89 (p10 81 p90 98) clock 2653 driver busy% 22 works 22% max temp 55 n 393
+      W = 32 + 261 x busy share (busy sd 0.015, r 0.55)
+  decode replay R1 W 102 (p10 93 p90 111) clock 2310 driver busy% 38 works 35% max temp 76 n 393
+      W = 61 + 119 x busy share (busy sd 0.007, r 0.05)
+  decode replay R2 W 105 (p10 98 p90 113) clock 1991 driver busy% 43 works 42% max temp 74 n 393
+      W = 127 + -52 x busy share (busy sd 0.019, r -0.07)
+  prefill 200K before 64K 4070 W 256 (p10 254 p90 261) clock 2755 driver busy% 99 works 99% max temp 69 n 22
+  prefill 200K before 64K R1 W 256 (p10 215 p90 279) clock 2654 driver busy% 93 works 84% max temp 95 n 22
+  prefill 200K before 64K R2 W 184 (p10 134 p90 225) clock 2251 driver busy% 80 works 0% max temp 92 n 22
+  prefill 200K after 64K 4070 W 191 (p10 182 p90 203) clock 2780 driver busy% 77 works 75% max temp 69 n 98
+  prefill 200K after 64K R1 W 234 (p10 185 p90 278) clock 3047 driver busy% 99 works 98% max temp 97 n 98
+  prefill 200K after 64K R2 W 172 (p10 108 p90 222) clock 2395 driver busy% 79 works 0% max temp 96 n 98
+== tlfast decode seconds 135.7
+  decode replay 4070 W 123 (p10 95 p90 159) clock 2740 driver busy% 37 works 38% max temp 64 n 374
+      W = -0 + 327 x busy share (busy sd 0.064, r 0.86)
+  decode replay R1 W 118 (p10 97 p90 153) clock 2452 driver busy% 46 works 43% max temp 82 n 374
+      W = 29 + 208 x busy share (busy sd 0.068, r 0.55)
+  decode replay R2 W 106 (p10 95 p90 121) clock 2162 driver busy% 41 works 38% max temp 80 n 374
+      W = 76 + 79 x busy share (busy sd 0.030, r 0.14)
+  prefill 200K before 64K 4070 W 256 (p10 255 p90 264) clock 2741 driver busy% 99 works 99% max temp 72 n 21
+  prefill 200K before 64K R1 W 239 (p10 206 p90 269) clock 2563 driver busy% 88 works 83% max temp 96 n 21
+  prefill 200K before 64K R2 W 164 (p10 105 p90 214) clock 1957 driver busy% 68 works 0% max temp 93 n 21
+  prefill 200K after 64K 4070 W 192 (p10 180 p90 205) clock 2780 driver busy% 85 works 75% max temp 70 n 98
+  prefill 200K after 64K R1 W 242 (p10 189 p90 304) clock 3042 driver busy% 99 works 98% max temp 98 n 98
+  prefill 200K after 64K R2 W 167 (p10 77 p90 217) clock 2333 driver busy% 76 works 0% max temp 96 n 98

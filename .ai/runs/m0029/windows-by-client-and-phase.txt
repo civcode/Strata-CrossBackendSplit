@@ -1,0 +1,107 @@
+===== tl 9449
+client phase | windows tok/win rows acc% ms/win tok/s | draft s0 s1 host | pos
+bench answer | 979 2.05 3.03 52 15.11 135.5 | 1.36 3.08 5.21 5.35 | 5019
+benchthink thinking | 881 2.49 3.51 59 16.01 155.5 | 1.36 3.35 5.5 5.71 | 4753
+replay answer | 27 2.33 3.37 56 18.94 123.2 | 1.67 4.02 6.5 6.56 | 188657
+     source copied 1 share 0.04 rows 8.0 accepted per window 7.0 ms 26.75 share of time 0.05
+     source drafter 26 share 0.96 rows 3.19 accepted per window 1.12 ms 18.64 share of time 0.95
+     accepted 0,1,2,3,>3: 0.259 0.481 0.074 0.148 0.037
+     rows 1,2,3,4,5+: 0.0 0.222 0.333 0.407 0.037
+replay thinking | 4285 1.86 2.76 49 17.5 106.5 | 1.36 3.65 6.13 6.2 | 185374
+     source none 350 share 0.08 rows 1.0 accepted per window 0.0 ms 13.53 share of time 0.06
+     source copied 260 share 0.06 rows 4.37 accepted per window 1.23 ms 20.03 share of time 0.07
+     source drafter 3675 share 0.86 rows 2.81 accepted per window 0.92 ms 17.7 share of time 0.87
+     accepted 0,1,2,3,>3: 0.49 0.275 0.133 0.094 0.008
+     rows 1,2,3,4,5+: 0.082 0.407 0.247 0.243 0.021
+replay tool | 3277 3.57 4.67 70 21.08 169.5 | 1.12 4.92 7.45 7.41 | 176712
+     source none 9 share 0.0 rows 1.0 accepted per window 0.0 ms 13.41 share of time 0.0
+     source copied 1337 share 0.41 rows 5.97 accepted per window 3.39 ms 23.23 share of time 0.45
+     source drafter 1931 share 0.59 rows 3.78 accepted per window 2.02 ms 19.63 share of time 0.55
+     accepted 0,1,2,3,>3: 0.175 0.175 0.164 0.32 0.166
+     rows 1,2,3,4,5+: 0.003 0.077 0.103 0.587 0.23
+replay None | 7589 2.6 3.59 62 19.05 136.7 | 1.26 4.2 6.7 6.72 | 181646
+bench None | 979 2.05 3.03 52 15.11 135.5 | 1.36 3.08 5.21 5.35 | 5019
+benchthink None | 881 2.49 3.51 59 16.01 155.5 | 1.36 3.35 5.5 5.71 | 4753
+  fit whole base 11.13  per row 1.89  per 100K tokens 1.59 rms 0.71
+  fit draft base 1.46  per row -0.05  per 100K tokens -0.03 rms 0.68
+  fit stage0 base 1.78  per row 0.63  per 100K tokens 0.42 rms 0.16
+  fit stage1 base 3.76  per row 0.67  per 100K tokens 0.62 rms 0.17
+  fit host base 4.05  per row 0.63  per 100K tokens 0.55 rms 0.24
+===== tlfast 9832
+client phase | windows tok/win rows acc% ms/win tok/s | draft s0 s1 host | pos
+bench answer | 953 2.03 2.98 52 14.32 142.0 | 0.97 3.08 5.13 5.41 | 4572
+benchthink thinking | 912 2.4 3.39 59 14.51 165.7 | 0.98 3.31 5.35 5.6 | 4827
+replay answer | 9 4.11 4.67 85 17.94 229.1 | 1.19 4.84 7.24 7.34 | 180160
+     source copied 2 share 0.22 rows 7.5 accepted per window 6.5 ms 13.43 share of time 0.17
+     source drafter 7 share 0.78 rows 3.86 accepted per window 2.14 ms 19.24 share of time 0.83
+     accepted 0,1,2,3,>3: 0.0 0.222 0.222 0.333 0.222
+     rows 1,2,3,4,5+: 0.0 0.0 0.111 0.667 0.222
+replay thinking | 4543 1.81 2.78 45 17.0 106.4 | 1.09 3.69 6.12 6.31 | 186401
+     source none 206 share 0.05 rows 1.0 accepted per window 0.0 ms 11.49 share of time 0.03
+     source copied 248 share 0.05 rows 4.92 accepted per window 1.52 ms 18.6 share of time 0.06
+     source drafter 4089 share 0.9 rows 2.74 accepted per window 0.81 ms 17.18 share of time 0.91
+     accepted 0,1,2,3,>3: 0.51 0.281 0.122 0.076 0.011
+     rows 1,2,3,4,5+: 0.045 0.441 0.272 0.217 0.025
+replay tool | 3415 3.19 4.26 67 17.07 187.0 | 0.78 4.66 6.97 7.02 | 176924
+     source none 129 share 0.04 rows 1.0 accepted per window 0.0 ms 7.82 share of time 0.02
+     source copied 1162 share 0.34 rows 5.83 accepted per window 3.14 ms 17.33 share of time 0.35
+     source drafter 2124 share 0.62 rows 3.6 accepted per window 1.81 ms 17.49 share of time 0.64
+     accepted 0,1,2,3,>3: 0.219 0.201 0.185 0.248 0.147
+     rows 1,2,3,4,5+: 0.038 0.092 0.179 0.463 0.228
+replay None | 7967 2.4 3.42 58 17.03 141.2 | 0.96 4.11 6.49 6.62 | 182332
+bench None | 953 2.03 2.98 52 14.32 142.0 | 0.97 3.08 5.13 5.41 | 4572
+benchthink None | 912 2.4 3.39 59 14.51 165.7 | 0.98 3.31 5.35 5.6 | 4827
+  fit whole base 10.95  per row 1.87  per 100K tokens 1.58 rms 0.57
+  fit draft base 0.80  per row 0.12  per 100K tokens 0.05 rms 0.37
+  fit stage0 base 1.96  per row 0.55  per 100K tokens 0.39 rms 0.15
+  fit stage1 base 3.87  per row 0.62  per 100K tokens 0.60 rms 0.17
+  fit host base 4.34  per row 0.51  per 100K tokens 0.52 rms 0.16
+===== amd 4568
+client phase | windows tok/win rows acc% ms/win tok/s | draft s0 s1 host | pos
+replay answer | 3 3.0 3.33 86 19.99 150.1 | 1.68 3.9 7.03 7.16 | 174891
+     source drafter 3 share 1.0 rows 3.33 accepted per window 2.0 ms 19.99 share of time 1.0
+     accepted 0,1,2,3,>3: 0.0 0.333 0.333 0.333 0.0
+     rows 1,2,3,4,5+: 0.0 0.0 0.667 0.333 0.0
+replay thinking | 2586 1.92 3.02 46 19.57 98.2 | 1.53 3.81 6.99 7.04 | 176124
+     source none 46 share 0.02 rows 1.0 accepted per window 0.0 ms 15.26 share of time 0.01
+     source copied 176 share 0.07 rows 5.1 accepted per window 1.69 ms 23.17 share of time 0.08
+     source drafter 2364 share 0.91 rows 2.9 accepted per window 0.88 ms 19.39 share of time 0.91
+     accepted 0,1,2,3,>3: 0.459 0.297 0.138 0.088 0.018
+     rows 1,2,3,4,5+: 0.018 0.387 0.26 0.297 0.038
+replay tool | 1979 3.46 4.73 66 22.9 151.2 | 1.24 4.94 8.07 8.41 | 169702
+     source none 11 share 0.01 rows 1.0 accepted per window 0.0 ms 14.83 share of time 0.0
+     source copied 769 share 0.39 rows 6.05 accepted per window 3.15 ms 25.26 share of time 0.43
+     source drafter 1199 share 0.61 rows 3.92 accepted per window 2.04 ms 21.45 share of time 0.57
+     accepted 0,1,2,3,>3: 0.179 0.175 0.194 0.267 0.184
+     rows 1,2,3,4,5+: 0.006 0.04 0.166 0.499 0.289
+replay None | 4568 2.59 3.76 58 21.01 123.2 | 1.41 4.3 7.46 7.64 | 173341
+  fit whole base 7.28  per row 1.94  per 100K tokens 4.65 rms 0.91
+  fit draft base -0.76  per row -0.10  per 100K tokens 1.41 rms 0.78
+  fit stage0 base 1.23  per row 0.68  per 100K tokens 0.68 rms 0.12
+  fit stage1 base 3.80  per row 0.70  per 100K tokens 0.93 rms 0.13
+  fit host base 2.63  per row 0.68  per 100K tokens 1.70 rms 0.23
+===== nv 2334
+client phase | windows tok/win rows acc% ms/win tok/s | draft s0 s1 host | pos
+replay answer | 4 3.0 4.75 53 21.21 141.5 | 1.42 4.86 7.28 7.41 | 170872
+     source copied 1 share 0.25 rows 7.0 accepted per window 1.0 ms 24.95 share of time 0.29
+     source drafter 3 share 0.75 rows 4.0 accepted per window 2.33 ms 19.96 share of time 0.71
+     accepted 0,1,2,3,>3: 0.0 0.5 0.0 0.5 0.0
+     rows 1,2,3,4,5+: 0.0 0.0 0.0 0.75 0.25
+replay thinking | 1825 1.94 2.9 49 17.89 108.4 | 1.43 3.81 6.17 6.29 | 175088
+     source none 111 share 0.06 rows 1.0 accepted per window 0.0 ms 13.57 share of time 0.05
+     source copied 141 share 0.08 rows 4.05 accepted per window 1.3 ms 20.07 share of time 0.09
+     source drafter 1573 share 0.86 rows 2.94 accepted per window 0.97 ms 17.99 share of time 0.87
+     accepted 0,1,2,3,>3: 0.478 0.267 0.14 0.099 0.015
+     rows 1,2,3,4,5+: 0.061 0.363 0.303 0.243 0.03
+replay tool | 505 3.42 4.59 67 21.11 161.9 | 1.16 4.96 7.37 7.41 | 172984
+     source none 6 share 0.01 rows 1.0 accepted per window 0.0 ms 13.57 share of time 0.01
+     source copied 188 share 0.37 rows 6.02 accepted per window 3.2 ms 23.5 share of time 0.41
+     source drafter 311 share 0.62 rows 3.8 accepted per window 1.99 ms 19.81 share of time 0.58
+     accepted 0,1,2,3,>3: 0.19 0.16 0.178 0.315 0.156
+     rows 1,2,3,4,5+: 0.012 0.073 0.131 0.531 0.253
+replay None | 2334 2.26 3.27 55 18.59 121.6 | 1.37 4.06 6.43 6.53 | 174626
+  fit whole base 11.64  per row 1.97  per 100K tokens 1.38 rms 0.62
+  fit draft base -0.31  per row -0.01  per 100K tokens 0.98 rms 0.63
+  fit stage0 base 2.35  per row 0.64  per 100K tokens 0.13 rms 0.13
+  fit stage1 base 4.30  per row 0.68  per 100K tokens 0.31 rms 0.12
+  fit host base 4.45  per row 0.64  per 100K tokens 0.34 rms 0.20

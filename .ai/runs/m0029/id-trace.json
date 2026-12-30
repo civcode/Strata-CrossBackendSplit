@@ -1,0 +1,61 @@
+{
+ "timeline": {
+  "decode": {
+   "thinking": {
+    "tokens": 2999,
+    "windows": 1104,
+    "tok_s": 165.21734584230302,
+    "tokens_per_window": 2.716485507246377,
+    "ms_per_window": 16.44189048914521,
+    "accepted": 0.5927431967469503,
+    "rows": 3.8958333333333335
+   },
+   "answer": {
+    "tokens": 391,
+    "windows": 63,
+    "tok_s": 289.3438650551379,
+    "tokens_per_window": 6.2063492063492065,
+    "ms_per_window": 21.449734920650602,
+    "accepted": 0.8817204301075269,
+    "rows": 6.904761904761905
+   },
+   "all": {
+    "tokens": 3390,
+    "windows": 1167,
+    "tok_s": 173.8178046077548,
+    "tokens_per_window": 2.904884318766067,
+    "ms_per_window": 16.712236846630077,
+    "accepted": 0.6228635472121042,
+    "rows": 4.058269065981149
+   }
+  },
+  "way": {
+   "drafting before the window": 1.3333623178848846,
+   "hand-off to stage 0": 0.00585098687185638,
+   "stage 0 works": 3.650266008877271,
+   "hand-off to stage 1": 0.010916995383747114,
+   "stage 1 works": 5.740951673905145,
+   "hand-off to the host": 0.0061547637481418295,
+   "host works, tokens known": 5.897309614221522,
+   "commit sent": 0.037106780808462955,
+   "drafter catches up": 0.02620909895144339,
+   "until the next window": 0.0016107293002731106
+  },
+  "works": {
+   "stage-0": 0.21848076636375616,
+   "stage-1": 0.34359119705943936,
+   "host": 0.4342388896321771
+  },
+  "at_once": {
+   "0": 0.003689146944627379,
+   "1": 0.9963108530553726
+  },
+  "requests": {
+   "n": 2,
+   "prefill_s": 0.8748057999910088,
+   "decode_s": 19.50397810000868,
+   "between_s": 0.048957499995594844,
+   "new_prompt_tokens": 64
+  }
+ }
+}
