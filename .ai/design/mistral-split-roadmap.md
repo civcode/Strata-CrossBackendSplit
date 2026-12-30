@@ -27,8 +27,8 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M4 Mixed cards | The same on NVIDIA and AMD | 4070 + R9700 | Done (m0005) |
 | M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
-| M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018, m0019); off by default |
-| M8 Drafter on any card | The drafter's work and memory where there is room | all | Works: same answers on every card (m0022), no clear gain in speed or noise; last checks in handoff m0023 |
+| M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018, m0019); done and merged; off by default, `--overlap-mtp on` |
+| M8 Drafter on any card | The drafter's work and memory where there is room | all | Works: same answers on every card (m0022), done and merged (m0023); stays on the last card by default. Together with M7 on the 4070 it is `--fast`: code 14%, German 8% faster |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 
@@ -227,7 +227,7 @@ The time records show where the cards wait. That decides which of M5, M6 and M7 
 - [ ] Total RAM use stays within the budget, and swap use does not grow.
 - [ ] Continuing a parked conversation is faster than reading it again.
 
-M6 has passed: `./nano` starts with 8 GiB (`--chats`).
+M6 has passed: `./nano` starts with 8 GiB (`--conversation-cache-gib`).
 
 ## 10. M7: pipelined windows
 
@@ -262,7 +262,7 @@ On Qwen with three cards this step raised decode from 113 to 138 tok/s. Nano’s
 - [x] Every answer is identical with the drafter on each card.
 - [x] As many drafts are accepted as on the last card.
 - [x] A drafter that ends in the middle of an answer costs no token and no restart.
-- [ ] Speed, power and fans of all cards, against the drafter on the last card.
+- [x] Speed, power and fans of all cards, against the drafter on the last card (m0022, m0023).
 
 ## 12. Gates and risks
 

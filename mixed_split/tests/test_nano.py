@@ -64,16 +64,16 @@ class Nano(unittest.TestCase):
         return p, seen
 
     def test_every_layout_gives_a_right_config(self):
-        for name in ("triple-256k", "triple-256k-blender", "triple-128k", "two-128k"):
+        for name in ("triple-256k", "triple-256k-blender", "triple-128k", "dual-128k"):
             r = self.nano(name, "--dry-run")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             cfg = json.loads((self.root / f"out/nano/{name}.json").read_text())
             self.assertEqual(cfg["ctx"], 262144 if "256k" in name else 131072)
             self.assertNotIn("args_written", cfg)
-            self.assertEqual(cfg["args"].count("--front-exe"), 1 if name.startswith("two") else 2)
+            self.assertEqual(cfg["args"].count("--front-exe"), 1 if name.startswith("dual") else 2)
             self.assertTrue(cfg["log"].endswith(f"out/nano/{name}.log"))
 
-    def test_chats2_way_back(self):
+    def test_conversation_cache2_way_back(self):
         for path, backend in (("build-ncx-cuda-chats2/ncx", "cuda"), ("build-ncx-hip-chats2/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, "")).chmod(0o755)
         r = self.nano("triple-256k", "--dry-run", "--build", "chats2")
@@ -98,9 +98,9 @@ class Nano(unittest.TestCase):
         self.assertIn("build-ncx-hip-draft", cfg["exe"])
         at = cfg["args"].index("--vision-exe")
         self.assertEqual(cfg["args"][at + 1:at + 6], [cfg["exe"], "--vision-gpu", "cpu", "--vision-idle", "60"])
-        self.assertIn("(cpu, loaded at the start)", config("--vision-idle", "-1")[1])
+        self.assertIn("(cpu, loaded at the start)", config("--vision-unload-after", "-1")[1])
         for place, build, card, layers in (("4070", "cuda", "0", ["12", "16"]), ("r9700-1", "hip", "0", ["14", "14"]), ("r9700-2", "hip", "1", ["14", "14"])):
-            args = config("--vision", place, "--vision-idle", "5")[0]["args"]
+            args = config("--vision", place, "--vision-unload-after", "5")[0]["args"]
             at = args.index("--vision-exe")
             self.assertIn(f"build-ncx-{build}-draft", args[at + 1])
             self.assertEqual(args[at + 2:at + 6], ["--vision-gpu", card, "--vision-idle", "5"])
@@ -111,10 +111,10 @@ class Nano(unittest.TestCase):
         self.assertIn("(cpu, loaded at the start)", words)
         self.assertIn("--vision-exe", config("--vision", "r9700-1")[0]["args"])
         self.write("build-ncx-hip-draft/strata-nemochonk", ENGINE.format("hip", ', "images": true'))
-        self.assertIn("no build with a picture helper", self.nano("two-128k", "--dry-run", "--vision", "r9700-1").stderr)
+        self.assertIn("no build with a picture helper", self.nano("dual-128k", "--dry-run", "--vision", "r9700-1").stderr)
 
-    def test_read_ahead(self):
-        for option, env, word in (([], None, "all cards at once"), (["--read-ahead", "on"], None, "all cards at once"), (["--read-ahead", "off"], "0", "card after card")):
+    def test_overlap_read(self):
+        for option, env, word in (([], None, "all cards at once"), (["--overlap-read", "on"], None, "all cards at once"), (["--overlap-read", "off"], "0", "card after card")):
             r = self.nano("triple-256k", "--dry-run", *option)
             self.assertIn(word, r.stdout)
             self.assertEqual(json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_AHEAD"), env)
@@ -122,32 +122,32 @@ class Nano(unittest.TestCase):
             self.write(path, ENGINE.format(backend, "").replace("10", "9")).chmod(0o755)
         self.assertIn("card after card", self.nano("triple-256k", "--dry-run", "--build", "pictures").stdout)
 
-    def test_chats(self):
+    def test_conversation_cache(self):
         def cache(*args):
             r = self.nano("triple-256k", "--dry-run", *args)
             self.assertEqual(r.returncode, 0, r.stderr)
             got = json.loads((self.root / "out/nano/triple-256k.json").read_text())["args"]
             return got[got.index("--conversation-cache-mib") + 1], r.stdout
         self.assertEqual(cache()[0], "0")  # the stand-in is a build without it
-        self.assertIn("leave out --chats", self.nano("triple-256k", "--dry-run", "--chats", "4").stderr)
+        self.assertIn("leave out --conversation-cache-gib", self.nano("triple-256k", "--dry-run", "--conversation-cache-gib", "4").stderr)
         for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "chat_cache": true')).chmod(0o755)
         self.assertEqual(cache()[0], "8192")
-        self.assertIn("up to 8 GiB of RAM for other chats", cache()[1])
-        self.assertEqual((cache("--chats", "2.5")[0], cache("--chats", "0")[0]), ("2560", "0"))
+        self.assertIn("up to 8 GiB of RAM for other conversations", cache()[1])
+        self.assertEqual((cache("--conversation-cache-gib", "2.5")[0], cache("--conversation-cache-gib", "0")[0]), ("2560", "0"))
 
-    def test_write_ahead(self):
+    def test_overlap_mtp(self):
         def env(*args):
             r = self.nano("triple-256k", "--dry-run", *args)
             self.assertEqual(r.returncode, 0, r.stderr)
             return json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_WRITE_AHEAD"), r.stdout
-        self.assertIn("leave out --write-ahead", self.nano("triple-256k", "--dry-run", "--write-ahead", "on").stderr)
+        self.assertIn("leave out --overlap-mtp", self.nano("triple-256k", "--dry-run", "--overlap-mtp", "on").stderr)
         for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "write_ahead": true')).chmod(0o755)
         self.assertIsNone(env()[0])
-        self.assertNotIn("written ahead", env()[1])
-        self.assertEqual(env("--write-ahead", "on")[0], "1")
-        self.assertIn("answers written ahead", env("--write-ahead", "on")[1])
+        self.assertNotIn("windows overlapped", env()[1])
+        self.assertEqual(env("--overlap-mtp", "on")[0], "1")
+        self.assertIn("MTP windows overlapped", env("--overlap-mtp", "on")[1])
 
     def test_drafter(self):
         def config(*args, ok=True):
@@ -158,7 +158,7 @@ class Nano(unittest.TestCase):
         for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "far_drafter": true')).chmod(0o755)
         for name, place, exe, card, r4 in (("triple-256k", "4070", "build-ncx-cuda-draft/ncx", "0", "0"), ("triple-256k", "r9700-1", "build-ncx-hip-draft/strata-nemochonk", "0", None),
-                                           ("two-128k", "4070", "build-ncx-cuda-draft/ncx", "0", None)):
+                                           ("dual-128k", "4070", "build-ncx-cuda-draft/ncx", "0", None)):
             cfg, words = config(name, "--drafter", place)
             at = cfg["args"].index("--draft-exe")
             self.assertEqual(cfg["args"][at:at + 4], ["--draft-exe", str(self.root / exe), "--draft-gpu", card])
@@ -169,6 +169,41 @@ class Nano(unittest.TestCase):
             self.assertNotIn("--draft-exe", cfg["args"])
             self.assertNotIn("drafter on", words)
 
+    def test_fast(self):
+        def config(*args):
+            r = self.nano("triple-256k", "--dry-run", *args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            cfg = json.loads((self.root / "out/nano/triple-256k.json").read_text())
+            at = cfg["args"].index("--draft-exe") if "--draft-exe" in cfg["args"] else None
+            return cfg["env"].get("NCX_SPLIT_WRITE_AHEAD"), None if at is None else ("cuda" if "cuda" in cfg["args"][at + 1] else "hip") + cfg["args"][at + 3]
+        self.assertIn("--fast", self.nano("triple-256k", "--dry-run", "--fast").stderr)  # the stand-in is a build without it
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "write_ahead": true, "far_drafter": true, "images": true, "picture_helper": true')).chmod(0o755)
+        self.assertEqual(config(), (None, None))
+        self.assertEqual(config("--fast"), ("1", "cuda0"))
+        self.assertEqual(config("--fast"), config("--overlap-mtp", "on", "--drafter", "4070"))
+        self.assertEqual(config("--fast", "--drafter", "r9700-1"), ("1", "hip0"))  # what is given wins, also when it is the default
+        self.assertEqual(config("--drafter", "r9700-2", "--fast"), ("1", None))
+        self.assertEqual(config("--fast", "--overlap-mtp", "off"), (None, "cuda0"))
+        self.assertIn("no room", self.nano("triple-256k", "--dry-run", "--fast", "--vision", "4070").stderr)
+        self.assertEqual(config("--fast", "--vision", "4070", "--layers", "9,16,15"), ("1", "cuda0"))
+        self.assertEqual(self.nano("dual-128k", "--dry-run", "--fast", "--vision", "4070").returncode, 0)
+
+    def test_former_names(self):
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "write_ahead": true, "chat_cache": true, "images": true, "picture_helper": true')).chmod(0o755)
+        self.write("x/NemoChonk-Nano-95B-A7B-Vision.strata", "")
+        made = []
+        for args in (("two-128k", "--read-ahead", "off", "--write-ahead=on", "--vision", "r9700-1", "--vision-idle", "-1", "--chats", "3"),
+                     ("dual-128k", "--overlap-read", "off", "--overlap-mtp=on", "--vision", "r9700-1", "--vision-unload-after", "-1", "--conversation-cache-gib", "3")):
+            r = self.nano(*args, "--dry-run")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            made.append((r.stdout, (self.root / "out/nano/dual-128k.json").read_text()))
+            self.assertEqual(r.stderr.count(" now"), 5 if args[0] == "two-128k" else 0)
+        self.assertEqual(*made)
+        for part in ('"3072"', '"-1"', '"NCX_SPLIT_AHEAD": "0"', '"NCX_SPLIT_WRITE_AHEAD": "1"'):
+            self.assertIn(part, made[0][1])
+
     def test_own_layers(self):
         def front(*args):
             r = self.nano(*args, "--dry-run")
@@ -178,7 +213,7 @@ class Nano(unittest.TestCase):
         self.assertEqual(front("triple-256k"), ["14", "14"])
         self.assertEqual(front("triple-256k", "--layers", "14,13,13"), ["14", "13"])
         self.assertEqual(front("triple-256k", "--layers", "12,14,14", "--vision", "4070"), ["12", "14"])
-        self.assertEqual(front("two-128k", "--layers", "20,20"), ["20"])
+        self.assertEqual(front("dual-128k", "--layers", "20,20"), ["20"])
         for bad in ("14,13", "14,13,12", "40,0,0", "x"):
             self.assertIn("3 numbers that add up to 40, for example 14,14,12", self.nano("triple-256k", "--dry-run", "--layers", bad).stderr)
 
@@ -186,7 +221,7 @@ class Nano(unittest.TestCase):
         self.assertIn("triple-256k", self.nano().stdout)
         self.assertIn("no 'x'", self.nano("x").stderr)
         (self.root / "m.gguf").unlink()
-        self.assertIn("model file is not there", self.nano("two-128k", "--dry-run").stderr)
+        self.assertIn("model file is not there", self.nano("dual-128k", "--dry-run").stderr)
         (self.root / "build-ncx-cuda-draft/ncx").unlink()
         self.assertIn("not built yet: build-ncx-cuda-draft/ncx", self.nano("triple-256k").stderr)
 
@@ -194,7 +229,7 @@ class Nano(unittest.TestCase):
         for sig, whole in ((signal.SIGINT, True), (signal.SIGTERM, False), (signal.SIGHUP, False)):
             p, seen = self.start("triple-256k")
             self.assertIn("sdma 0 0 ctx 262144 any True", seen)
-            second = self.nano("two-128k", "--port", self.port)
+            second = self.nano("dual-128k", "--port", self.port)
             self.assertIn("already running", second.stderr)
             os.killpg(p.pid, sig) if whole else p.send_signal(sig)  # Ctrl+C reaches the whole group
             self.assertIn("engine ended", p.stdout.read())
@@ -218,7 +253,7 @@ class Nano(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", int(self.port)))
             s.listen()
-            self.assertIn("is in use", self.nano("two-128k", "--port", self.port).stderr)
+            self.assertIn("is in use", self.nano("dual-128k", "--port", self.port).stderr)
 
 
 if __name__ == "__main__":
