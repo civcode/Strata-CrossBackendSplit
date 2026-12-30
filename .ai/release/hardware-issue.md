@@ -31,8 +31,6 @@ The first comment shows an example.
 
 The script reads system information, such as your model, cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers. User names, computer names and home folders are replaced. Everything stays on your device. Please review the output before posting it here.
 
-**Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
-
 ---
 
 **First comment:** the output of the command on the developer's workstation, with Status, Tests and Notes filled in, as the example.
