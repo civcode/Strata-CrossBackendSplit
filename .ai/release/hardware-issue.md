@@ -1,8 +1,8 @@
-# The pinned issue "Which hardware do you run?"
+# The pinned issue "Hardware compatibility"
 
 To be opened by the Human User on GitHub and pinned, once `main` has `mixed_info.py --hardware` (with preview 2). The README's hardware table links to the list of issues, where a pinned issue is at the top.
 
-**Title:** Which hardware do you run? (NVIDIA + AMD in one PC)
+**Title:** Hardware compatibility
 
 **Text:**
 
@@ -25,6 +25,14 @@ Strata-MixedGPU runs one AI model on NVIDIA and AMD cards at the same time. It i
 
 The script only reads information. It prints your cards, driver versions, CUDA, ROCm, operating system, processor and memory. The output contains no serial numbers, and user names, computer names and home folders are replaced. Please review it before posting.
 
+**Example: the developer's workstation**
+
+(paste the output of the command here, without its last three lines)
+
+**Status:** works
+**What I tested:** daily use with a coding agent, and `./bench.sh`
+**Notes:** The NVIDIA card is connected over OCuLink (PCIe 4.0 x4).
+
 **Not installed yet?** Your report is still useful, because it shows which combinations people are interested in. The script also works before installation.
 
 **Something did not work?** A short comment here is welcome. For a problem that you would like to have investigated, please open an issue with the **Mixed split report** form, which asks for the logs.
@@ -32,6 +40,8 @@ The script only reads information. It prints your cards, driver versions, CUDA, 
 **Speed results** are welcome as well: attach the report that `./bench.sh` saves in `bench/results/`.
 
 ---
+
+**Before it is opened:** run the command on the workstation and paste its output as the example.
 
 **After it is opened:** pin it ("Pin issue" in the right-hand column of the issue page).
 

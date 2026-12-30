@@ -88,7 +88,7 @@ The "Wanted" rows are examples. Any other combination of NVIDIA and AMD cards is
 1. Run `python3 mixed_split/tools/mixed_info.py --hardware`. It prints your cards and software versions, and also works
    before installation.
 2. Post the output in the pinned issue
-   **[Which hardware do you run?](https://github.com/civcode/Strata-MixedGPU/issues)** and tell us how it went.
+   **[Hardware compatibility](https://github.com/civcode/Strata-MixedGPU/issues)** and tell us how it went.
 
 The output contains no serial numbers, and user names, computer names and home folders are replaced. Results from
 systems where something did not work are equally valuable.
