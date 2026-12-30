@@ -252,6 +252,7 @@ In version 1 the cards take turns. Two extensions let them overlap, both taken f
   - **The host decides everything.** It sends commands through a ring in shared memory (`draft_link.hpp`): `Begin`, `Note`, `Cells`, `Step`, `Save`, `Load`. Each one names the position it works at, so the drafter cannot fall out of step. The rows of the last layer travel in the same memory.
   - **Why not a thread in the first worker, as for Qwen:** the draft steps switch settings of `ncx` that hold for the whole process, and share its work buffers with the layers. A process of its own needs neither locks nor a second set of buffers in the worker, and works on any card, also on one without layers.
   - **On the first card with windows started ahead,** a draft step waits until that card has done its part of the window. The card is idle after that.
+  - **Beside a stage on the 4070** that stage runs without its cache of repacked experts (`NCX_R4_EXPERTS=0`), so that there is room. The cache holds the same weights but adds them up in another order, so a word can change with it. Compare answers only with the same setting.
   - **A drafter that is lost costs speed, never a token:** the host goes on without drafts and says so in the log.
 
 ## 8. State and sessions
