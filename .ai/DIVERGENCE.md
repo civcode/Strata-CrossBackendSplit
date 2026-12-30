@@ -27,6 +27,7 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_main.cu`, `Engine::reset` | Resets every stage |
 | `ncx_spec2.inc`, `ncx_dmtp.inc`, `ncx_fastmtp_ident2.inc` | The commit of a draft window goes to every stage. `ident2` also runs without a drafter |
 | `ncx_ident_wide.inc` (new), `ncx_main.cu` | `ncx ident_wide`: windows of 1 to 32 rows against single steps, bit for bit, on every stage; only in the split build |
+| `ncx_dsa_prefill.cuh` | One row uses the key-score kernel of the windows, so that drafting does not change an answer. Upstream 0.2.47 has two that round differently |
 | `ncx_serve.inc`, checkpoints | A checkpoint counts only when every worker saved its part; the host's list of checkpoints goes with it. Before a restore every worker goes back first; if one cannot, all stages read the prompt again |
 | `ncx_serve.inc`, requests | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
 | `ncx_pictures.inc` (new) | `--vision-exe EXE --vision-gpu CARD|cpu --vision-idle S`: the encoder in a process of its own (`ncx vision-worker`) on any card or the processor, there only while it is needed; on the processor a STOP or the end of the host ends it at once; if it fails, the host encodes on the processor. Works with and without a split. `NCX_PICTURE_GIB` (free memory it asks for, 4.0), `NCX_PICTURE_LIMIT_S` (120, on the processor 900) |

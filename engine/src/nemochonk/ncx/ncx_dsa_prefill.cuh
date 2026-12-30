@@ -2039,7 +2039,13 @@ static bool launch_dsa_indexer_scores_fast_impl(const __nv_bfloat16* q_idx, cons
                                                 int pos_start, int T, int idx_heads, int idx_dim, int sm_ver, cudaStream_t st) {
     // Shared-key window scorer for T = 2..8 verify windows (CUDA + HIP, #11642): reads idx_k_cache ONCE!
     static const bool win_on = !std::getenv("NCX_IDX_WIN") || std::atoi(std::getenv("NCX_IDX_WIN")) != 0;
+#if defined(STRATA_MIXED_SPLIT)
+    // One row as well: this kernel adds the products in another order than k_dsa_indexer_scores_vec, which upstream keeps for one row. The last
+    // bits of a score then depend on the window's size, now and then another key becomes the 2,048th, and drafting changes the answer.
+    if (win_on && T >= 1 && T <= 8 && idx_dim == 128 && idx_heads == 4) {
+#else
     if (win_on && T >= 2 && T <= 8 && idx_dim == 128 && idx_heads == 4) {
+#endif
         const int max_kv = pos_start + T;
         const float w_scale = 1.0f / sqrtf((float)(idx_dim * idx_heads));
         const int grid = (max_kv + 7) / 8;
