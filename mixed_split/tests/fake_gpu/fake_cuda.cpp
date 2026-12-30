@@ -32,6 +32,21 @@ struct Graph { std::vector<std::function<void()>> ops; };
 static thread_local Graph* g_capture = nullptr;
 void enqueue(std::function<void()> f) { if (g_capture) g_capture->ops.push_back(std::move(f)); else f(); }
 
+void need(const char* what, const void* p, size_t bytes) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    auto it = blocks().upper_bound(const_cast<void*>(p));
+    size_t room = 0;
+    if (it != blocks().begin()) {
+        --it;
+        const size_t at = (size_t)((const char*)p - (const char*)it->first);
+        room = at < it->second ? it->second - at : 0;
+    }
+    if (room >= bytes) return;
+    std::fprintf(stderr, "[fake card] %s: %zu bytes from %p, and only %zu are allocated there\n", what, bytes, p, room);
+    std::fflush(stderr);
+    std::_Exit(66);
+}
+
 // zero pages stay untouched, so the sparse toy model costs no memory
 static void copy(void* d, const void* s, size_t n) {
     static const char zero[4096] = {};

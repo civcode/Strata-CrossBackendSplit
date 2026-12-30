@@ -84,8 +84,11 @@ def leftovers() -> list:
 
 
 def kernel_errors(since: str) -> list:
-    lines = run(["journalctl", "-k", "-p", "err", "--since", since, "--no-pager", "-o", "short-iso"]).splitlines()
-    return [ln for ln in lines if KERNEL_SCOPE.search(ln) and not NOT_ABNORMAL.search(ln)]
+    def lines(*level: str) -> list:
+        return run(["journalctl", "-k", *level, "--since", since, "--no-pager", "-o", "short-iso"]).splitlines()
+    found = [ln for ln in lines("-p", "err") if KERNEL_SCOPE.search(ln) and not NOT_ABNORMAL.search(ln)]
+    # NVIDIA reports a fault of its card below the level "error" (report m0020: 200 lines, and this check said normal)
+    return found + [ln for ln in lines() if re.search(r"NVRM: .*Xid", ln) and ln not in found]
 
 
 def begin() -> dict:

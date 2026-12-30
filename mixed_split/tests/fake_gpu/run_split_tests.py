@@ -540,7 +540,9 @@ def test_drafter() -> None:
     for place in ((), far):
         s = Serve("--dmtp5", str(W / "toy.strata"), "--spec", "1", *place, *front(2, 3), "--conversation-cache-mib", "8000", env={"NCX_SPLIT_TEST_SLOW_WINDOW": "3", "NCX_SPLIT_TIME": "1"})
         got = [s.ask(ids, 300)[0], s.ask(corpus[:4500], 20)[0], s.ask(ids + want + ids[:50], 30)[0]]
-        check(s.end() == 0 and got[0] == want and got[2] == after and "512/512 experts" in s.err and (not place or "[split] drafter: " in s.err), f"the real loader and draft steps, {'by itself' if place else 'on the host'}", s.err[-300:])
+        for n in (17, 18, 26, 33, 34, 135, 147, 160, 300):  # the cells of a prompt come in batches: other kernels for up to 8 rows, 9 to 31, and more (report m0020)
+            s.ask(corpus[100 + n:100 + 2 * n], 5)
+        check(s.end() == 0 and "[fake card]" not in s.err and "written without it" not in s.err and got[0] == want and got[2] == after and "512/512 experts" in s.err and (not place or "[split] drafter: " in s.err), f"the real loader and draft steps, {'by itself' if place else 'on the host'}", s.err[-300:])
     # it cannot start: said, and nothing runs
     for words, args, more in (("it could not be loaded", ("--dmtp5", "/nowhere"), {}), ("GiB free on its card", ("--dmtp5", "toy"), {"NCX_DRAFT_GIB": "900"})):
         r = ncx("serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", *args, *far, *front(2, 3), env=more)

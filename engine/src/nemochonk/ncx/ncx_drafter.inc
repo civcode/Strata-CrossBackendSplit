@@ -230,6 +230,9 @@ static int draft_worker(const std::string& model, const std::string& path) {
     Engine& e = *new Engine();  // (the process ends with _exit)
     e.mx = &mx;
     e.tmax_explicit = true;
+    // Batches of 9 rows and more unpack a whole matrix into d_wscratch.  load() makes it as large as the largest matrix of the
+    // model's layers, and there are none here (report m0020: an illegal access on the card).
+    e.wscratch_elems = (size_t)IDIM * H;
     if (!e.load(model, 2048, 128) || !e.load_dmtp(path)) { std::fprintf(stderr, "[ncx] drafter: it could not be loaded\n"); return 1; }
 
     std::string err, why;

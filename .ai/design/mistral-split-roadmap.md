@@ -28,7 +28,7 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M5 Overlap | Faster prompts, three cards | all | Done (m0012) |
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
 | M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018, m0019); off by default |
-| M8 Drafter on any card | The drafter's work and memory where there is room | all | Written, handoff m0020 |
+| M8 Drafter on any card | The drafter's work and memory where there is room | all | Written; first fault fixed (m0020), handoff m0021 |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 

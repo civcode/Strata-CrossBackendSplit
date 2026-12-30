@@ -16,6 +16,9 @@ python3 mixed_split/tests/fake_gpu/run_split_tests.py /tmp/ncx-fake
 - `make_toy_dmtp.py`: a drafter's file without weights, for the real loader and the real draft steps.
 - `make_toy_gguf.py`: a sparse model with the real tensor shapes and 8 blocks.
 
+The drafter's launches are not imitated, but each one checks that the memory it touches is allocated (`fake::need`). A launch that
+reaches beyond ends the program with `[fake card] ...`.
+
 **It finds** wrong layers or weights, lost or doubled state steps, wrong positions, incomplete copies, and errors in the
 protocol and in process handling. **It cannot find** wrong arithmetic, wrong stream order on a real card, driver problems,
 or anything in the HIP build. Speeds mean nothing here.

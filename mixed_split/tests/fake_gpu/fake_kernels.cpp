@@ -40,6 +40,8 @@ constexpr int kPart[6] = {0, 3072, 12288, 16896, 18432, 18456};                /
 u64 rd_fused(const bf16* f) { u64 h = 5; for (int p : kPart) h = mix(h, rd(f + p)); return h; }
 u64 step(u64 state, u64 in, const void* A, const void* dt, const void* conv) { return mix(mix(mix(state, in), id(A)), mix(id(dt), id(conv))); }
 void state_kept(const State& s, u64 h, u64& local) { wr_state(s, h); local = rd_state(s); }
+/// `n` rows of `width` elements must lie in the card's memory.
+void fits(const char* what, const void* p, long n, long width, size_t bytes) { if (n > 0) fake::need(what, p, (size_t)n * (size_t)width * bytes); }
 }  // namespace
 
 namespace strata::nemochonk {
@@ -55,12 +57,13 @@ void nc_wide_write(float* s, const bf16* u, const bf16* u2, const float* wp, con
         for (int r = 0; r < R; ++r) { float* p = s + ((size_t)t * R + r) * H; const u64 h = mix(mix(rd(p), rd(p + H - 2)), mix(add, r)); wr(p, h); wr(p + H - 2, mix(h, 9)); }
     });
 }
-void nc_rmsnorm_bf16(const bf16* x, const bf16* w, bf16* y, int T, int H, float, cudaStream_t) { each(T, [=](int t) { wr(y + (size_t)t * H, mix(rd(x + (size_t)t * H), id(w))); }); }
+void nc_rmsnorm_bf16(const bf16* x, const bf16* w, bf16* y, int T, int H, float, cudaStream_t) { fits("rmsnorm", x, T, H, 2); fits("rmsnorm", y, T, H, 2); each(T, [=](int t) { wr(y + (size_t)t * H, mix(rd(x + (size_t)t * H), id(w))); }); }
+void nc_add_bf16(const bf16* a, const bf16* b, bf16* o, int64_t n, cudaStream_t) { fits("sum", a, n, 1, 2); fits("sum", b, n, 1, 2); fits("sum", o, n, 1, 2); }
 void nc_layernorm_bf16(const bf16* x, const bf16* w, const bf16* b, bf16* y, int T, int H, float, cudaStream_t, uint8_t*) {
     each(T, [=](int t) { wr(y + (size_t)t * H, mix(rd(x + (size_t)t * H), mix(id(w), id(b)))); });
 }
-void nc_bf16_linear(cublasHandle_t, const bf16* x, const bf16* w, bf16* y, int M, int N, int K, cudaStream_t, bf16*) { each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), id(w))); }); }
-void nc_bf16_linear_f32(cublasHandle_t, const bf16* x, const bf16* w, float* y, int M, int N, int K, cudaStream_t, bf16*) { each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), id(w))); }); }
+void nc_bf16_linear(cublasHandle_t, const bf16* x, const bf16* w, bf16* y, int M, int N, int K, cudaStream_t, bf16*) { fits("linear, x", x, M, K, 2); fits("linear, matrix", w, N, K, 2); fits("linear, y", y, M, N, 2); each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), id(w))); }); }
+void nc_bf16_linear_f32(cublasHandle_t, const bf16* x, const bf16* w, float* y, int M, int N, int K, cudaStream_t, bf16*) { fits("linear, x", x, M, K, 2); fits("linear, matrix", w, N, K, 2); fits("linear, y", y, M, N, 4); each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), id(w))); }); }
 void nc_clamped_relu2_inplace(bf16*, int64_t, float, cudaStream_t, uint8_t*, int) {}
 void nc_gdp_t1_fused(const bf16* q, bf16* qs, const bf16* qw, const bf16* k, bf16* ks, const bf16*, const bf16* v, bf16* vs, const bf16*, const bf16* d, const bf16* b, const float* A, const float* dt,
                      float* ssm, const bf16* g, const bf16* on, bf16* out, int, float, float, cudaStream_t) {
@@ -104,7 +107,7 @@ void nc_argmax_f32(const float* l, int V, int32_t* out, float* val, cudaStream_t
 
 namespace ncx {
 using namespace strata::nemochonk;
-void launch_decode_bf16(int code, const uint8_t* s, int rows, int cols, bool, const uint8_t*, bf16* o, cudaStream_t) {
+void launch_decode_bf16(int code, const uint8_t* s, int rows, int cols, bool, const uint8_t*, bf16* o, cudaStream_t) { fits("decode", o, rows, cols, 2);
     const size_t rb = (size_t)matrix_bytes(code, 1, (uint64_t)cols);
     each(rows, [=](int t) { const uint8_t* p = s + (size_t)t * rb; const u64 h = rb >= 16 ? id16(p) : rd(p); if (h != id16("\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0")) wr(o + (size_t)t * cols, h); });
 }
@@ -171,11 +174,61 @@ bool launch_dsa_indexer_scores_fast(const bf16* q, const bf16* w, const bf16* c,
 static void topk(const float* sc, int32_t* o, int T, int k) { each(T, [=](int t) { wr(o + (size_t)t * k, rd(sc + (size_t)t * 2)); }); }
 bool launch_topk_par(const float* s, int, int32_t* o, int, int T, int k, uint32_t*, size_t, cudaStream_t) { topk(s, o, T, k); return true; }
 void launch_topk_det_fast(const float* s, int, int32_t* o, int, int T, int k, cudaStream_t) { topk(s, o, T, k); }
-void launch_routed_experts(const ExpDesc* tab, const int* ids, const float* w, const bf16* z, int T, int K, float, const uint8_t*, ExpertScratch&, bf16* o, cudaStream_t) {
+void launch_routed_experts(const ExpDesc* tab, const int* ids, const float* w, const bf16* z, int T, int K, float, const uint8_t*, ExpertScratch& sc, bf16* o, cudaStream_t) {
+    fits("experts, zp", sc.zp, T, 768, 4);
+    fits("experts, zh", sc.zh, T, 768, 4);
+    fits("experts, y", sc.y, (long)T * K, 768, 4);
+    if (sc.h) fits("experts, h", sc.h, (long)T * K, 4096, 4);
+    if (sc.aq) fits("experts, aq", sc.aq, (long)T * K, 8192, 1);
+    if (sc.as) fits("experts, as", sc.as, (long)T * K, 32, 4);
     each(T, [=](int t) {
         u64 h = rd(z + (size_t)t * 768);
         for (int i = 0; i < K; ++i) { const ExpDesc& e = tab[ids[(size_t)t * K + i]]; h = mix(mix(h, mix(id16(e.base), id16(e.base + e.w2off))), (u64)w[(size_t)t * K + i]); }
         wr(o + (size_t)t * 768, h);
     });
+}
+
+// ---- the drafter's: no imitation, only the memory every one of them touches.  What it drafts means nothing here.
+static void s8(const int8_t* q, const float* sc, int N, int K) { fits("S8 matrix", q, N, K, 1); fits("S8 scales", sc, N, K / 64, 4); }
+void launch_dequant_q8(const int8_t* q, const float* sc, int N, int K, bool, bf16* out, cudaStream_t) { s8(q, sc, N, K); fits("a matrix unpacked for a batch of rows", out, N, K, 2); }
+void launch_pp_dp4a_gemm_bf16(const int8_t* q, const float* sc, const bf16* x, int M, int N, int K, bool, bool, float, bf16* y, bool x16, void* scratch, cudaStream_t) {
+    s8(q, sc, N, K); fits("batch, x", x, M, K, 2); fits("batch, y", y, M, N, 2); fake::need("batch, scratch", scratch, pp_dp4a_bytes(M, K, x16));
+}
+void launch_gemv_dm_bf16(const int8_t* q, const float* sc, const bf16* x, int M, int N, int K, bool, bool, float, bf16* y, cudaStream_t) { s8(q, sc, N, K); fits("window, x", x, M, K, 2); fits("window, y", y, M, N, 2); }
+void launch_gemv_q8f_bf16(const int8_t* q, const float* sc, const bf16* x, int N, int K, bool, bool, float, bf16* y, cudaStream_t) { s8(q, sc, N, K); fits("one row, x", x, 1, K, 2); fits("one row, y", y, 1, N, 2); }
+void launch_xprep(const bf16* x, int M, int K, bool, float* xh, cudaStream_t) { fits("xprep, x", x, M, K, 2); fits("xprep, xh", xh, M, K, 4); }
+void launch_xprep_act(const bf16* x, int M, int K, bool, float, float* xh, cudaStream_t) { fits("xprep, x", x, M, K, 2); fits("xprep, xh", xh, M, K, 4); }
+void launch_gemv_q8_bf16(const int8_t* q, const float* sc, const float* xh, int M, int N, int K, bf16* y, cudaStream_t) { s8(q, sc, N, K); fits("gemv, xh", xh, M, K, 4); fits("gemv, y", y, M, N, 2); }
+void launch_split_q8_cols(const int8_t* q, const float* sc, int8_t* ql, float* scl, int8_t* qr, float* scr, int N, int H, cudaStream_t) { s8(q, sc, N, 2 * H); s8(ql, scl, N, H); s8(qr, scr, N, H); }
+void launch_mtp_router_topk(const float* l, const float* b, const uint8_t* mask, int32_t* ids, float* w, int T, int E, int K, float, int, cudaStream_t) {
+    fits("draft router", l, T, E, 4); fits("draft router, bias", b, 1, E, 4); fits("draft router, ids", ids, T, K, 4); fits("draft router, weights", w, T, K, 4);
+    if (mask) fits("draft router, mask", mask, 1, E, 1);
+}
+static void ring(const int8_t* kc, const int8_t* vc, const float* ks, const float* vs, int W) { fits("cells, keys", kc, W, 256, 1); fits("cells, values", vc, W, 256, 1); fits("cells, key scales", ks, W, 1, 4); fits("cells, value scales", vs, W, 1, 4); }
+void launch_mtp_kv_ring_append(const bf16* k, const bf16* v, int8_t* kc, int8_t* vc, float* ks, float* vs, const MtpRingMeta* m, int, int N, int W, cudaStream_t) {
+    ring(kc, vc, ks, vs, W); fits("new cells, keys", k, N, 256, 2); fits("new cells, values", v, N, 256, 2);
+    if (m) fits("cells, position", m, 1, 1, sizeof *m);
+}
+void launch_mtp_mqa_ring(const bf16* q, const int8_t* kc, const int8_t* vc, const float* ks, const float* vs, const MtpRingMeta* m, int, int, int N, int W, int splits, float* so, float* sm, bf16* out, cudaStream_t) {
+    ring(kc, vc, ks, vs, W); fits("draft attention, q", q, N, 4096, 2); fits("draft attention, out", out, N, 4096, 2);
+    if (splits > 1) { fits("draft attention, parts", so, (long)N * splits, 4096, 4); fits("draft attention, maxima", sm, (long)N * splits, 32, 4); }
+    if (m) fits("cells, position", m, 1, 1, sizeof *m);
+}
+void launch_mtp_res3_rmsnorm(const bf16* a, const bf16* b, const bf16* c, const bf16* w, bf16* out, int N, int H, float, cudaStream_t) {
+    for (const bf16* p : {a, b, c, (const bf16*)out}) fits("draft output", p, N, H, 2);
+    fits("draft output, norm", w, 1, H, 2);
+}
+static void head(const MtpLmHeadView& lm) {
+    if (code_is_gguf_iq(lm.code)) fake::need("output head", lm.raw, matrix_bytes(lm.code, 262144, 3072));
+    else if (lm.code == C_S8_K) s8(lm.q, lm.sc, 262144, 3072);
+}
+void launch_mtp_proxy_pack_rows(const MtpLmHeadView& lm, const int32_t* r, const int32_t* t, int n, int32_t* voc, uint4* codes, __half2* scales, cudaStream_t) {
+    head(lm); fits("draft head, tokens", t, n, 1, 4); fits("draft head, words", voc, 33280, 1, 4); fits("draft head, codes", codes, 1040, 48 * 32, 16); fits("draft head, scales", scales, 1040, 48 * 32, 4);
+    if (r) fits("draft head, rows", r, n, 1, 4);
+}
+void launch_mtp_proxy_head(const bf16* x, bool, const MtpLmHeadView& lm, const int32_t* voc, const uint4* codes, const __half2* scales, int tiles, float* xr, MtpActBlk32* act, float* tm, float* tz, float* cv, int32_t* cr, MtpProxyResult* out, cudaStream_t) {
+    head(lm); fits("draft head, x", x, 1, 3072, 2); fits("draft head, words", voc, tiles, 32, 4); fits("draft head, codes", codes, tiles, 48 * 32, 16); fits("draft head, scales", scales, tiles, 48 * 32, 4);
+    fits("draft head, x turned", xr, 1, 3072, 4); fits("draft head, x in blocks", act, 96, 1, sizeof *act); fits("draft head, maxima", tm, tiles, 1, 4); fits("draft head, sums", tz, tiles, 1, 4);
+    fits("draft head, candidates", cv, tiles, 4, 4); fits("draft head, candidate rows", cr, tiles, 4, 4); fits("draft head, result", out, 1, 1, sizeof *out);
 }
 }  // namespace ncx

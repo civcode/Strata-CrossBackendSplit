@@ -63,6 +63,14 @@ class Check(unittest.TestCase):
         with mock.patch.object(ar, "run", return_value=out):
             self.assertEqual(len(ar.kernel_errors("2026-12-17 18:00:00")), 1)
 
+    def test_an_nvidia_fault_counts_at_any_level(self):
+        xid = "2026-12-30T11:47:47+0100 host kernel: NVRM: Xid (PCI:0000:01:00): 13, pid=1, name=ncx, Graphics SM Warp Exception: Out Of Range Address"
+        quiet = "2026-12-30T11:47:40+0100 host kernel: workqueue: svm_range_restore_work [amdgpu] hogged CPU for >10000us 259 times"
+        def run(cmd, *_a, **_k):
+            return "" if "err" in cmd else "\n".join([quiet, xid, xid])
+        with mock.patch.object(ar, "run", side_effect=run):
+            self.assertEqual(ar.kernel_errors("2026-12-30 11:47:00"), [xid, xid])
+
     def test_its_own_shell_is_not_a_leftover(self):
         self.assertIn(os.getpid(), ar.own_tree())
         self.assertIn(os.getppid(), ar.own_tree())
