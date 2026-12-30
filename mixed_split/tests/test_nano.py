@@ -214,6 +214,12 @@ class Nano(unittest.TestCase):
         self.assertEqual(front("triple-256k", "--layers", "14,13,13"), ["14", "13"])
         self.assertEqual(front("triple-256k", "--layers", "12,14,14", "--vision", "4070"), ["12", "14"])
         self.assertEqual(front("dual-128k", "--layers", "20,20"), ["20"])
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "far_drafter": true')).chmod(0o755)
+        for name, want in (("triple-256k", ["13", "15"]), ("triple-256k-blender", ["12", "16"]), ("triple-128k", ["13", "17"]), ("dual-128k", ["21"])):  # room for the drafter and a long conversation
+            self.assertEqual(front(name, "--drafter", "4070"), want)
+        self.assertEqual(front("triple-256k", "--drafter", "4070", "--layers", "14,14,12"), ["14", "14"])
+        self.assertEqual(front("triple-256k", "--drafter", "r9700-1"), ["14", "14"])
         for bad in ("14,13", "14,13,12", "40,0,0", "x"):
             self.assertIn("3 numbers that add up to 40, for example 14,14,12", self.nano("triple-256k", "--dry-run", "--layers", bad).stderr)
 

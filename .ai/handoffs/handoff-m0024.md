@@ -13,6 +13,7 @@ The Human User sees Nano write much slower in the C++ agent task than in our tes
 ## Context
 - Branch `mistral/m8-drafter-place`, `git pull --ff-only`. **No build, no engine change:** the daily `draft` builds. Every `./nano` below gets `--port 8090`.
 - **Option names have changed:** `--overlap-mtp` (was `--write-ahead`), `--fast` = `--overlap-mtp on --drafter 4070`. `./nano --help` lists them.
+- **`--fast` has other layers since this afternoon: 13+15+12** instead of 14+14+12. The attention cache on the 4070 is not allocated at the start; it grows with the conversation, by about 3.8 KiB a token (three attention layers, calculated), to 0.94 GiB at 256K. With 14 layers and the drafter only 818 MiB were free (report m0021), and a stage without room ends the server. **Check it:** the 4070's used memory at readiness and after the longest request of task 2, and the `[kv]` lines in its log. Its answers differ from those of 14+14+12; that is expected.
 - **New tool:** `mixed_split/tools/ncx_writing_speed.py`. tok/s = tokens per window / ms per window; its table shows both, and the time on each card when the server runs with `NCX_SPLIT_TIME=1` (put it in front of `./nano`; the engines inherit it).
 - **Replays:** the Qwen project's recording `session-0156b` is this C++ task (`git show origin/release/mixed-split-preview:.ai/DATA.md` has path and checksum; read only). `replay_session.py` has not run with Nano yet. Known: the server ignores its `strata_prefix`, so Nano may read up to 4,096 tokens again per request. **Compare writing, not reading, with Qwen.**
 
