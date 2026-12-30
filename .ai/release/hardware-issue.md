@@ -24,7 +24,7 @@ Please create a separate issue for everything else. If something did not work, t
 
 2. Post the output as a comment and complete the three lines at the end:
    - **Status:** works, works with issues, does not work, or not tried yet
-   - **What I tested:** for example "chat", "a coding agent for an hour" or `./bench.sh`
+   - **Tests:** for example "chat", "a coding agent for an hour" or `./bench.sh`
    - **Notes:** anything that may help others with the same cards
 
 The first comment shows an example.
@@ -35,7 +35,7 @@ The script reads system information, such as your model, cards, driver versions,
 
 ---
 
-**First comment:** the output of the command on the developer's workstation, with Status, What I tested and Notes filled in, as the example.
+**First comment:** the output of the command on the developer's workstation, with Status, Tests and Notes filled in, as the example.
 
 **After it is opened:** pin it ("Pin issue" in the right-hand column of the issue page).
 
