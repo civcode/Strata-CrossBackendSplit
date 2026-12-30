@@ -21,6 +21,8 @@ static void pipe_ahead(Spec2& S, const std::vector<int>& window, int src, int bi
     const int K = (int)window.size() - 1;
     const bool have_mtp = m.loaded && S.cfg.use_mtp;
     double p = 1;  // how likely the guess is right
+    const double start_at = mx.pipe_min.now();
+    const int drafts = mx.drafts_now();
     if (P.ready && window.size() != P.cur.size()) {  // cut short by the budget after it was started: begin again
         P.tx.undo(P.before);
         ms::pipe_taken(mx.pipe_hop(mx.stage - 1), P.w_cur);
@@ -54,7 +56,7 @@ static void pipe_ahead(Spec2& S, const std::vector<int>& window, int src, int bi
     };
 
     const int room = std::min({ms::kPipeRows, S.cfg.max_t, budget - (K + 1) - 1, e.max_ctx - (e.pos + K + 1) - 1});
-    bool go = !measuring && room > 0 && p >= mx.pipe_min;
+    bool go = !measuring && room > 0 && p >= start_at;
     for (int i = 1; i <= K; ++i) go = go && window[(size_t)i] != EOS;
     std::vector<int> next;
     double p_next = 1;  // how likely all drafts of the next window are right, once its first token is
@@ -76,7 +78,7 @@ static void pipe_ahead(Spec2& S, const std::vector<int>& window, int src, int bi
             bin_next = Spec2::look_bin(L);
             q = Spec2::bin_q(S.lb[bin_next], Spec2::look_prior(bin_next), 4.0);
         }
-        if (n > 0 && p * q >= mx.pipe_min) {
+        if (n > 0 && p * q >= start_at) {
             p *= q;
             for (int i = 0; i < n; ++i) {
                 if (i > 0 && p_next * q < 0.35) break;
@@ -87,12 +89,12 @@ static void pipe_ahead(Spec2& S, const std::vector<int>& window, int src, int bi
             first_step();
             for (int i = 0; i < K; ++i) r = e.mtp_draft_step(&window[(size_t)i + 1], m.mpos + i, i + 2);
             const double q1 = S.mp_q(K == 0 ? 0 : 1, Spec2::prob_bin(r.prob));
-            if (p * q1 >= mx.pipe_min) {
+            if (p * q1 >= start_at) {
                 p *= q1;
                 next.push_back(r.tok);
                 src_next = 2;
                 bin_next = 0;
-                while ((int)next.size() < room && K + (int)next.size() <= 6 && next.back() != EOS && r.prob >= m.dcut) {
+                while ((int)next.size() < room && (int)next.size() <= drafts && K + (int)next.size() <= 6 && next.back() != EOS && r.prob >= m.dcut) {
                     const int i = K + (int)next.size() - 1;
                     r = e.mtp_draft_step(&next.back(), m.mpos + i, i + 2);
                     const double q2 = S.mp_q(1, Spec2::prob_bin(r.prob));

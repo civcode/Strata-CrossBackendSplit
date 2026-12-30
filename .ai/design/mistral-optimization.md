@@ -48,7 +48,7 @@ The Human User sees Nano write much slower in the C++ task of the Qwen project (
 
 ### Answer (report m0024)
 
-The recorded C++ session, replayed on Nano: **thinking 103 tok/s, tool calls 161** (`--fast`: 106 and 179). Qwen on the same part: 110 and 155, with settings that flatter its thinking. So Nano is about as fast as Qwen there. It is slower than our tests, which were short code at 170.
+The recorded C++ session, replayed on Nano: **thinking 103 tok/s, tool calls 161** (`--fast`: 106 and 179). Qwen on the same part with the same method: 95 and 154 (mean of five untraced starts, Qwen report 0189). So Nano is about 8% faster while thinking and 3% in tool calls, with `--fast` 11 and 16%. An earlier comparison with 110 and 155 used greedy replays with a shortened thinking. It is slower than our tests, which were short code at 170.
 
 - **Thinking is the main part:** 28% of the tokens, 37% of the writing time. At the measured time per window that is about 1.75 tokens per window, against 2.7 for tool calls (calculated).
 - **Long conversations:** 15.2 ms per window at 1,000 tokens, 17.5 at 208,000, on all three cards.

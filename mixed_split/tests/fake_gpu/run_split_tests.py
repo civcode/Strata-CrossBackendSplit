@@ -370,7 +370,8 @@ def test_write_ahead() -> None:
     for name, words, right in (("truth", want, want), ("hot", hot, hot)):
         (W / f"{name}.txt").write_text(" ".join(map(str, text + right)))
     for cut in [(3,), (2, 3), (1, 1, 4)]:
-        for more in ({}, {"NCX_SPLIT_TEST_GUESS": "3"}, {"NCX_SPLIT_TEST_GUESS": "1"}, {"NCX_WRITE_AHEAD_MIN": "0"}, {"NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}, {"NCX_MTP_DEPTH": "1"}):
+        for more in ({}, {"NCX_SPLIT_TEST_GUESS": "3"}, {"NCX_SPLIT_TEST_GUESS": "1"}, {"NCX_WRITE_AHEAD_MIN": "0"}, {"NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}, {"NCX_MTP_DEPTH": "1"}, {"NCX_OVERLAP_DRAFTS": "1"},
+                     {"NCX_OVERLAP_DRAFTS": "1,3", "NCX_WRITE_AHEAD_MIN": "0.15,0.05"}):
             s = Serve(*toy, *front(*cut), env={**on, **more, "FAKE_TRUTH": str(W / "truth.txt")})
             got = [s.ask(text, 300)[0] for _ in range(2)] + [s.ask(text, 7)[0], s.ask(text, 1)[0], s.ask(text, 2)[0]]
             after_ = s.ask(text + want + text[:50], 30)[0] if not more else after
@@ -383,6 +384,17 @@ def test_write_ahead() -> None:
         s = Serve(*toy, *front(*cut), env={**on, "FAKE_TRUTH": str(W / "hot.txt")})
         got = s.ask(text, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
         check(s.end() == 0 and got == hot and "[toy drafter]" not in s.err, f"sampled, workers {cut}", s.err[-300:])
+    rows = {}
+    for most in "1", "2", "7":  # how many guesses of the drafter a window holds, whether it was started ahead or not
+        d = W / f"drafts{most}"
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir()
+        s = Serve(*toy, *front(2, 3), env={**on, "NCX_OVERLAP_DRAFTS": most, "NCX_SPLIT_TRACE": str(d), "FAKE_TRUTH": str(W / "truth.txt")})
+        got = s.ask(text, 300)[0]
+        check(s.end() == 0 and got == want, f"at most {most} guesses: the same answer", s.err[-300:])
+        lines = [ln.split(",") for ln in next(d.glob("host-*.csv")).read_text().splitlines() if ln.startswith("cycle,")]
+        rows[most] = {early: max((int(x[2]) for x in lines if x[4] == "2" and int(x[5]) & 1 == early), default=0) for early in (0, 1)}
+    check(rows["1"] == {0: 2, 1: 2} and rows["2"][1] == 3 and max(rows["7"].values()) > 3, "and no window of the drafter is longer", str(rows))  # (copied text may follow two guesses)
     took = {}
     for ahead in "1", "0":
         s = Serve("--spec", "1", *front(2, 3), env={"NCX_SPLIT_WRITE_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "15", "NCX_SPLIT_TIME": "1", "NCX_SPEC_WIDE_T": "8"})
