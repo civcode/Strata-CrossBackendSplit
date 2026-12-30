@@ -17,7 +17,7 @@ SERVER = """import json, os, signal, sys, time
 cfg = json.load(open(sys.argv[sys.argv.index("--config") + 1]))
 print("sdma", os.environ.get("HSA_ENABLE_SDMA"), cfg["env"]["HSA_ENABLE_SDMA"], "ctx", cfg["ctx"], "any", "--any-model" in sys.argv, flush=True)
 def end(*_):
-    print("engine ended", flush=True); sys.exit(0)
+    print("signal", flush=True); time.sleep(1); print("engine ended", flush=True); sys.exit(0)
 signal.signal(signal.SIGINT, end); signal.signal(signal.SIGTERM, end)
 print("ready:", flush=True)
 time.sleep(60)
@@ -167,12 +167,23 @@ class Nano(unittest.TestCase):
             self.assertIn("sdma 0 0 ctx 262144 any True", seen)
             second = self.nano("two-128k", "--port", self.port)
             self.assertIn("already running", second.stderr)
-            os.killpg(p.pid, sig) if whole else p.send_signal(sig)  # Ctrl+C reaches both processes
+            os.killpg(p.pid, sig) if whole else p.send_signal(sig)  # Ctrl+C reaches the whole group
             self.assertIn("engine ended", p.stdout.read())
             self.assertEqual(p.wait(20), 0)
         log = self.root / "out/nano/triple-256k-console.log"
         self.assertIn("engine ended", log.read_text())
         self.assertTrue(log.with_name(log.name + ".previous").exists())
+
+    def test_a_second_ctrl_c_does_not_reach_the_server(self):
+        """The server ends the engine with SIGKILL on a second one (report m0016)."""
+        for first in (signal.SIGINT, signal.SIGTERM):
+            p, _ = self.start("triple-256k")
+            for sig in (first, signal.SIGINT, signal.SIGINT, signal.SIGHUP):
+                os.killpg(p.pid, sig)
+                time.sleep(0.15)
+            said = p.stdout.read()
+            self.assertEqual((said.count("signal\n"), said.count("engine ended"), p.wait(20)), (1, 1, 0), said)
+            self.assertIn("already stopping", said)
 
     def test_a_used_port(self):
         with socket.socket() as s:

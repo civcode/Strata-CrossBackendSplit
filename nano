@@ -125,12 +125,24 @@ def port_free(port: int) -> bool:
 
 
 def serve(cmd: list[str], console: Path) -> int:
-    """The server as a child, its output on the terminal and in the file. Ctrl+C reaches it directly (same terminal); a closed
-    terminal or SIGTERM is passed on. It is never killed: it ends its engines by itself."""
-    p = subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "HSA_ENABLE_SDMA": "0", "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    signal.signal(signal.SIGINT, lambda *_: None)
-    for s in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, lambda *_: p.poll() is None and p.send_signal(signal.SIGTERM))
+    """The server as a child, its output on the terminal and in the file. Ctrl+C, SIGTERM or a closed terminal is passed on once.
+    A second one never reaches the server: it would end the engine with SIGKILL, in the middle of a step on the cards."""
+    child, told = [], []
+
+    def stop_once(sig: int, _frame: object) -> None:
+        if told:
+            os.write(2, b"\nnano: already stopping; the cards finish their step first\n") if sig == signal.SIGINT else None
+        told.append(sig)
+        if len(told) == 1 and child and child[0].poll() is None:
+            child[0].send_signal(signal.SIGINT if sig == signal.SIGINT else signal.SIGTERM)
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, stop_once)
+    # a session of its own: the terminal's Ctrl+C reaches only this script
+    p = subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "HSA_ENABLE_SDMA": "0", "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    child.append(p)
+    if told:  # it came while the server was being started
+        p.send_signal(signal.SIGTERM)
     with open(console, "wb", buffering=0) as f:
         while chunk := os.read(p.stdout.fileno(), 65536):
             f.write(chunk)
