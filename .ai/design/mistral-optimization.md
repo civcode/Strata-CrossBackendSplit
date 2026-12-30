@@ -1,0 +1,98 @@
+# Making Nano faster in the split: what to measure, analyze and change
+
+30 December 2026. Concept by Claude Opus 5.6 (Chat AI), on the Human User's word: the same route as for Qwen3.8-Flash-Next. Sources: the Qwen project's reports and rules
+(`git show origin/release/mixed-split-preview:.ai/...`) and reports m0001 to m0023. Order: first the baseline (step 1), then the update to Strata 0.2.47 (M9), then the rest.
+
+## 1. Goal
+
+- **Agent sessions first:** thinking and tool calls in long conversations. That is the Human User's daily work, and it is what no speed test here has covered yet.
+- **Quiet stays the default.** A change that costs noise becomes a part of `--fast`. A change that makes the same work cheaper goes into both.
+- **Every answer stays the same** for the same layers, cards and `NCX_R4_EXPERTS`. A change of the numbers, as with a new Strata version, gets a check of its own.
+
+## 2. What the Qwen project teaches
+
+| Step there | Result | Lesson for Nano |
+| --- | --- | --- |
+| Record a real session of 30 minutes, replay parts of it (0156, 0157, 0180, 0185) | Replays within 1 to 3% of the live session | Short single requests are not enough. Thinking and tool calls are measured apart |
+| Profile one replay on every card and the processor (0094) | Five hot spots with an upper limit each; the processor was none of them | Measure first, then choose. No step without an estimated limit |
+| Overlap the windows (0170) | 113 to 138 tok/s, 288 to 425 W | Nano has this now (`--overlap-mtp`), but it gains 6 to 8% instead of 22% |
+| Drafter on the 4070 (0158) | Quieter fans, not faster | Nano has this now (`--drafter`) |
+| Even out the layers (0158) | Second fan 69 instead of 78 to 80%, same speed | Repeat it for `--fast`, where the cards are loaded differently |
+| Read ahead past checkpoints (0170, 0173) | Long prompts 16 to 37% faster; calculated 16, 28 and 35% before | Nano has it (M5). A calculation from stage times is reliable enough to choose by |
+| Cheaper checkpoints (0189) | 19 to 10 ms per call | Many short requests: their fixed cost counts, too |
+| Send fewer rows (0189), move the draft chain (0145) | No gain, removed again | Try cheap things quickly, drop them without regret |
+
+## 3. What is known about Nano
+
+- **A window takes 16.7 ms** (code, three cards, no overlap, m0013): 3.4 on the 4070, 6.2 on the first R9700, 7.1 on the second with head and drafting. The cards take turns, so each is idle more than half of the time (31 to 40% busy, m0005).
+- **Tokens per window:** 2.8 for code, 2.1 for German text (m0018, off).
+- **Overlap (m0018, code):** 16.6 to 14.8 ms per window. A bit more than half of the windows started ahead were right.
+- **Against Qwen,** both without overlap: about the same tokens per window (2.8 and 2.9), 16.6 against 25.7 ms. Other texts, so only a rough comparison.
+- **Never measured:** writing speed beyond 22,000 tokens of real text; temperature 1.0, which the server uses when the client names none; a session's thinking and tool calls; the processor's part; what happens inside a stage.
+
+## 4. The open question: the C++ agent task
+
+The Human User sees Nano write much slower in the C++ task of the Qwen project (`.ai/runs/pi-sysgpu`) than in our tests. tok/s is tokens per window divided by the time per window, so the cause is in one of them, or in something else than writing.
+
+| Possible cause | What speaks for it | How it shows |
+| --- | --- | --- |
+| **Fewer accepted drafts at temperature 1.0:** a draft counts only if the sampled word is the same | All speed tests but one ran at temperature 0; that one, 0.7 with short code, was not slower (m0016) | Tokens per window fall, ms per window stay |
+| **Thinking drafts worse than code** | German text gets 2.1 tokens per window, code 2.8; on Qwen thinking wrote a third slower than tool calls | The same, for thinking only |
+| **Long conversations make windows slower:** 8 of the 40 layers search the whole conversation | Sessions of this task reach 150,000 to 240,000 tokens; upstream has made this part faster since 0.2.44 (#11444, #12312) | ms per window rise with the length |
+| **No drafting at all** | The fault report of 30 December says "drafting off". Against it: on the stand-in 16 agent chats kept the drafter in step in all 256 answers | No `MTP_STATS` line in the engine's log; about half the speed |
+| **Not writing, but reading or thinking longer** | Many short requests, each with a fixed cost; Nano may write more thinking for the same step | tok/s are fine, the session is still slow |
+
+`mixed_split/tools/ncx_writing_speed.py` separates the first four with one table, by length and temperature. The replay shows the last one.
+
+## 5. What is measured
+
+Rules as in the Qwen project: one job at a time, a fresh start per run, the reference first and last, differences below 3% are undecided, traced runs are never compared with untraced ones, and the runs are fixed before the handoff starts.
+
+| Measure | Tool | Used for |
+| --- | --- | --- |
+| Writing speed by length and temperature, tokens and ms per window, time on each card | `ncx_writing_speed.py` with `NCX_SPLIT_TIME=1` | Every change. About 5 minutes |
+| Thinking / tool calls in tok/s, reading time, session time | `replay_session.py --as-live --length own --sampling recorded` on a fixed part of a recording | Every candidate for daily use |
+| Power, hotspot, fan in RPM and percent per card, J/token | `system_probe.py` | The same replay |
+| Identical answers | `ident2`, `ncx_session.py`, the requests of m0018 | Before every speed test |
+| A new recording of the C++ task on Nano | `record_proxy.py`, 30 minutes with pi | Once, after M9, on the Human User's word |
+
+**Reading in a replay:** Nano's engine does not know the pinned state that `--as-live` uses. It may read up to 4,096 tokens again per request. Writing can be compared with live sessions, reading only between replays.
+
+## 6. What is analyzed
+
+One profile of the same replay part, on the updated build (as report 0094, about 60 minutes, traced runs only for shares, not for speeds):
+
+1. **Per window:** how many are fresh, started ahead and right, started ahead and wrong; what a wrong one costs.
+2. **AMD cards (`rocprofv3`):** real work, waiting and the gaps between kernels. On Qwen the gaps were 11 to 14%.
+3. **4070 (`nsys`):** the same, and the copies over its narrow PCIe link.
+4. **Processor (`perf`):** which threads only wait. The splits draw about 18 W more there than one card (m0005).
+5. **Between requests:** saving and restoring checkpoints, short prompts, changing the conversation.
+
+**Result:** a table of the five largest costs, each with the gain if it were gone. The Human User chooses from it.
+
+## 7. Candidates, before the profile
+
+The limits are calculated from the stage times above. They are ceilings, not forecasts.
+
+| | Change | Ceiling | Noise | Effort |
+| --- | --- | --- | --- | --- |
+| A | **Strata 0.2.47 (M9):** new reading kernels for the R9700, faster expert sums while writing, faster search in long conversations | Unknown; measured against step 1 | Same or less | Merge, builds, new reference answers |
+| B | **More right guesses for the overlap:** a second-best guess, another threshold for sampled text, no guess after an uncertain draft | If every window overlapped, the slowest card would set the pace: 7.1 instead of 16.7 ms | More | Medium |
+| C | **Drafting at temperature 1.0:** thresholds learned apart for thinking and tool calls; drafts from the conversation itself, which code edits repeat | Up to the difference between temperature 0 and 1 in step 1 | Less per token | Small to medium |
+| D | **Head and drafting:** about 2 ms of the host's 7.1 | 12% | Less | Medium; first the profile |
+| E | **Gaps between kernels on the R9700s:** fewer, larger steps; `GPU_MAX_HW_QUEUES` | About 10%, if Nano is like Qwen | Same | The queue setting is only a variable; the rest belongs upstream |
+| F | **Layers for `--fast`:** the 4070 is the fastest card per layer (0.26 against about 0.4 ms), but its memory is full | A few percent; mainly even fans | Better | Only measuring |
+| G | **Fixed cost of short requests** | Known after the replay | Less | Small |
+
+## 8. Order
+
+| Step | Content | Who | Decision afterwards |
+| --- | --- | --- | --- |
+| 1 | **Baseline and the C++ question,** with today's `draft` builds: handoff m0024 | Coding Agent | Which cause is it? |
+| 2 | **M9:** merge 0.2.47, build beside the old ones, correctness, then the measurements of step 1 again | Chat AI merges, Coding Agent builds and tests | Do the new builds become the daily ones? |
+| 3 | **Recording** of the C++ task on Nano, 30 minutes | Coding Agent, on the Human User's word | |
+| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list |
+| 5 | **One change at a time,** each with a switch, an estimate before and a measurement after | Both | Keep, `--fast` only, or drop |
+| 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates |
+
+If step 1 finds a plain fault, it is fixed before step 2.

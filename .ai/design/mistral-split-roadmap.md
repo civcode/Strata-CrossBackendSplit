@@ -2,7 +2,7 @@
 
 28 December 2026
 
-The split is built in eight milestones: first correct on two R9700s, then mixed, then fast. The first usable version comes after M3, the first mixed version after M4.
+The split is built in milestones: first correct on two R9700s, then mixed, then fast. The first usable version comes after M3, the first mixed version after M4.
 
 ## 1. Overview
 
@@ -29,6 +29,8 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
 | M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018, m0019); done and merged; off by default, `--overlap-mtp on` |
 | M8 Drafter on any card | The drafter's work and memory where there is room | all | Works: same answers on every card (m0022), done and merged (m0023); stays on the last card by default. Together with M7 on the 4070 it is `--fast`: code 14%, German 8% faster |
+| M9 Strata 0.2.47 | The current Strata version under the split | all | Agreed on 2026-12-30; under way |
+| M10 Optimization | Faster agent sessions | all | Concept: [`mistral-optimization.md`](mistral-optimization.md); step 1 is handoff m0024 |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
 
@@ -264,7 +266,21 @@ On Qwen with three cards this step raised decode from 113 to 138 tok/s. Nano’s
 - [x] A drafter that ends in the middle of an answer costs no token and no restart.
 - [x] Speed, power and fans of all cards, against the drafter on the last card (m0022, m0023).
 
-## 12. Gates and risks
+## 12. M9: Strata 0.2.47
+
+**Goal:** the split on the current upstream version, with the same behavior.
+
+**Needs:** the baseline of handoff m0024, measured before.
+
+### Check
+
+- [ ] A build without the split option equals upstream 0.2.47 plus the carried fixes.
+- [ ] All stand-in checks pass, and both compilers accept every file.
+- [ ] On the cards: the split gives the answers of one process with the same build and settings.
+- [ ] Writing and reading are not slower than in m0024, beyond the scatter.
+- [ ] The old `draft` builds stay as the way back.
+
+## 13. Gates and risks
 
 The Human User decides at every gate, based on the reports of the milestones before it.
 
@@ -286,7 +302,7 @@ The Human User decides at every gate, based on the reports of the milestones bef
 
 This roadmap contains no dates. The work depends on when the cards are free, and no part of it has been built yet.
 
-## 12. Sources
+## 14. Sources
 
 - [Mistral mixed split: architecture specification](mistral-split-specification.md), mainly section 12
 - Engine tests in upstream 0.2.44: [`golden`](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/nemochonk/ncx/ncx_main.cu), [`ident2`](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/nemochonk/ncx/ncx_fastmtp_ident2.inc), [`spec2`](https://github.com/Niko1221/Strata/blob/v0.2.44/engine/src/nemochonk/ncx/ncx_spec2_cmd.inc)

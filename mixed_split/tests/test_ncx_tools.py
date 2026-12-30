@@ -1,10 +1,13 @@
 """The Mistral split's launch tools, without a GPU:  python3 -m pytest mixed_split/tests/test_ncx_tools.py   (or run it directly)"""
 import contextlib
 import copy
+import http.server
 import io
+import json
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +17,7 @@ import ncx_check_launch as chk  # noqa: E402
 import ncx_golden_diff as gd  # noqa: E402
 import ncx_layers as nl  # noqa: E402
 import ncx_mixed_setup as mk  # noqa: E402
+import ncx_writing_speed as ws  # noqa: E402
 
 INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
 GOOD = {"exe": "/hip", "gpu": 0, "env": {"HSA_ENABLE_SDMA": "0"},
@@ -199,6 +203,47 @@ class GoldenDiff(unittest.TestCase):
             self.assertAlmostEqual(r["same"], 0.99)
             self.assertAlmostEqual(r["max"], 0.75, places=5)
             self.assertEqual(r["median"], 0.0)
+
+
+class WritingSpeed(unittest.TestCase):
+    def test_a_run_against_a_stand_in(self):
+        """100 tokens in 40 windows of 15 ms at temperature 0, in 50 at temperature 1; the lines are the engine's."""
+        with tempfile.TemporaryDirectory() as d:
+            log, seen = Path(d) / "e.log", []
+            log.write_text("[ncx] serve: speculative decode on (experts in VRAM 100%, expected hit mass 100%)\n")
+
+            class Server(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *_):
+                    pass
+
+                def do_POST(self):
+                    q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                    n, w = len(q["messages"][0]["content"]) // 4, 50 if q["temperature"] else 40
+                    seen.append((n, q["temperature"], q["seed"]))
+                    with open(log, "a") as f:
+                        f.write(f"[ncx] MTP_STATS used=30 accepted=60 drafted=90 cycles={w} emitted=100\n"
+                                f"[split] stage 2: {w} windows of 3.2 rows, each: stage 0 3.430 ms, stage 1 6.210 ms, host with drafting 5.360 ms\n[split] commits: 0.020 ms per window, inside the host's share\n")
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": n},
+                                      "timings": {"predicted_n": 100, "predicted_ms": 15 * w, "draft_n": 90, "draft_n_accepted": 60, "prompt_n": n, "prompt_ms": 10}}) + "\n\ndata: [DONE]\n").encode())
+
+            srv = http.server.HTTPServer(("127.0.0.1", 0), Server)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            said = io.StringIO()
+            with mock.patch.object(sys, "argv", ["x", "run", str(Path(d) / "o.json"), "--url", f"http://127.0.0.1:{srv.server_port}", "--log", str(log), "--sizes", "1000,20000"]), contextlib.redirect_stdout(said):
+                ws.main()
+            srv.shutdown()
+            srv.server_close()
+            self.assertEqual([s[1:] for s in seen[1:]], [(0, 1), (1, 1), (0, 2), (1, 2)] * 2)
+            self.assertAlmostEqual(seen[-1][0], 20000, delta=200)  # the length is right after the first answer
+            rows = [ln for ln in said.getvalue().splitlines() if ln.startswith("| ") and ln[2].isdigit()]
+            self.assertEqual(len(rows), 4)
+            self.assertIn("| 0 | 166.7 (166.7, 166.7) | 2.50 | 15.00 | 67% | 3.2 | 3.43 / 6.21 / 5.36 |", rows[2])
+            self.assertIn("| 1 | 133.3 (133.3, 133.3) | 2.00 | 15.00 |", rows[3])
+            old = ws.old_log(str(log))
+            self.assertIn("speculative decode on", old)
+            self.assertIn("9 requests with drafts: 900 tokens in 400 windows, 2.25 per window; 67% of the drafts accepted", old)
 
 
 if __name__ == "__main__":
