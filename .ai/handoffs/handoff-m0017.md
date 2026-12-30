@@ -19,7 +19,10 @@ Replace the daily builds with ones that no longer end a request with "the two se
 - **Branch `mistral/fix-chat-resume`,** from `mistral/m6-chat-cache`: `git fetch origin`, a clean `git status`, `git switch mistral/fix-chat-resume`, `git pull --ff-only`. No new worktree.
 - **New build folders `build-ncx-hip-chats2` and `build-ncx-cuda-chats2`.** All older builds stay.
 
+- **The kernel line of report m0016,** `svm_range_restore_work [amdgpu] hogged CPU for >10000us 259 times`: a warning about CPU time, no fault of a card. The kernel counts per function since the boot and prints at 4, 5, 7, 11, 19, 35, 67, 131, 259, 515 ... times. So most of the 259 came before that run, and task 0 shows when.
+
 ## Tasks
+0. **Read only:** every `hogged CPU` line of this boot and the boot before, with its time (`journalctl -k -b` and `-b -1`). Which program ran at each of them: the daily server, the benchmark, or m0016?
 1. **Without a GPU:** `check_off_is_upstream.py`, `test_ncx_tools.py`, `test_nano.py` (no other engine running), `ctest` of `mixed_split/`, and the stand-in tests into `out/handoff-m0017/fake` (233 `ok` lines).
 2. **Builds** as in handoff m0015, into the two new folders. The same `build` in both, protocol 11.
 3. **Same answers and speed:** the coding request of m0006 with `--build chats` and `--build chats2`, `--port 8090`, three times each.
@@ -29,7 +32,7 @@ Replace the daily builds with ones that no longer end a request with "the two se
 
 ## Constraints
 - One GPU job at a time; do not stop the Human User's server. Never SIGKILL a GPU process.
-- Temperature limit of `.ai/PROJECT.md`, with a script that acts by itself. Kernel log after tasks 3 to 5.
+- Temperature limit of `.ai/PROJECT.md`, with a script that acts by itself. Kernel log after tasks 3 to 5. Stop at the first amdgpu or NVRM message. The `hogged CPU` line is an exception only if the Human User's message allows it; then report its count and time.
 - Do not change the engine. If a check fails, stop and report.
 
 ## Hardware Test Budget
