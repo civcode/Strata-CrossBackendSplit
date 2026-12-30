@@ -9512,7 +9512,7 @@ SPLIT_KEYS = ("split_fallback", "split_engine_note")
 
 
 def mixed_split_arena(cfg: dict) -> dict:
-    """MIXED_SPLIT (this fork): a MixedGPU config (`--front-exe`) runs two engines, the host and the front stage, and each
+    """MIXED_SPLIT (this fork): a cross-backend split config (`--front-exe`) runs two engines, the host and the front stage, and each
     would load the experts' arena into RAM. As vanilla's replicas do (serve/replicas.py, shared_arena_plan), the server
     makes ONE memory object (os.memfd_create) and both engines map it (`--shared-expert-arena /proc/<pid>/fd/<n>`; the
     front stage inherits the host's options): the experts are in RAM once, and the engines stream from a pinned arena
@@ -9532,12 +9532,12 @@ def mixed_split_arena(cfg: dict) -> dict:
         except OSError:
             fd = -1
     if fd < 0:
-        print("[strata] MixedGPU: no shared expert arena (memfd or RAM missing): the experts are read through the file "
+        print("[strata] Cross-backend split: no shared expert arena (memfd or RAM missing): the experts are read through the file "
               "cache (--mmap-experts)", flush=True)
         return {**cfg, "args": args + ["--mmap-experts"]}
     path = f"/proc/{os.getpid()}/fd/{fd}"
     rp._MEMFDS[path] = fd                               # kept open for the server's lifetime (engine restarts reuse it)
-    print("[strata] MixedGPU: one shared expert arena for the host and the front stage (a memory object of the server): "
+    print("[strata] Cross-backend split: one shared expert arena for the host and the front stage (a memory object of the server): "
           "the experts are in RAM once", flush=True)
     return {**cfg, "args": args + ["--shared-expert-arena", path]}
 

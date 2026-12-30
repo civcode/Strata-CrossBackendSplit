@@ -64,7 +64,7 @@ body:
   - type: textarea
     id: info
     attributes:
-      label: MixedGPU info
+      label: Mixed split info
       description: The output of `python3 mixed_split/tools/mixed_info.py` (works without a running server; paths, names and keys are replaced)
       render: markdown
     validations:

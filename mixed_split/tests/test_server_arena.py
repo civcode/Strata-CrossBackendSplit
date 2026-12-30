@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""serve/server.py's MIXED_SPLIT hook mixed_split_arena: one shared memfd arena for a MixedGPU config. No GPU.
+"""serve/server.py's MIXED_SPLIT hook mixed_split_arena: one shared memfd arena for a cross-backend split config. No GPU.
 
     python3 mixed_split/tests/test_server_arena.py
 """

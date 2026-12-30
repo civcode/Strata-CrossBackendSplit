@@ -5336,7 +5336,7 @@ def mixed_split_installed() -> bool:
 
 
 def mixed_cards(cards: list) -> str:
-    """Cards for a MixedGPU line: identical ones grouped ("2x AMD Radeon ... (32 GB)"), different ones joined with " + "."""
+    """Cards for a cross-backend split line: identical ones grouped ("2x AMD Radeon ... (32 GB)"), different ones joined with " + "."""
     keys = [(g["name"], round(float(g.get("vram_gb") or 0))) for g in cards]
     return " + ".join((f"{keys.count(k)}x " if keys.count(k) > 1 else "") + f"{k[0]} ({k[1]} GB)" for k in dict.fromkeys(keys))
 
@@ -5348,22 +5348,22 @@ def mixed_front_card(found: list) -> dict | None:
 
 
 def mixed_offer_line(found: list, amd_ok: list) -> str:
-    """Answer 3 of the first question: MixedGPU, the cards by name, and how many share the model."""
+    """Answer 3 of the first question: the cross-backend split, the cards by name, and how many share the model."""
     front = mixed_front_card(found)
     cards = ([front] if front else []) + list(amd_ok)
     n = len(cards)
     words = {2: "both", 3: "all three", 4: "all four", 5: "all five", 6: "all six"}
-    line = (f"  3) MixedGPU: {mixed_cards(cards)}, one model on {words.get(n, f'all {n}')}"
+    line = (f"  3) Cross-backend split: {mixed_cards(cards)}, one model on {words.get(n, f'all {n}')}"
             "   (preview - docs/MIXED_SPLIT.md)")
     if len(amd_ok) > 1:                                # one AMD card of several: answer 4 (another one: --gpu N)
         one = ([front] if front else []) + [amd_ok[0]]
-        line += (f"\n  4) MixedGPU: {mixed_cards(one)}, one model on both"
+        line += (f"\n  4) Cross-backend split: {mixed_cards(one)}, one model on both"
                  "   (preview; another AMD card: --gpu N)")
     return line
 
 
 def mixed_answers(amd_ok: list) -> list:
-    """The answers of the first question when MixedGPU is offered: 4 only with two or more AMD cards."""
+    """The answers of the first question when the cross-backend split is offered: 4 only with two or more AMD cards."""
     return ["1", "2", "3", "4"] if len(amd_ok) > 1 else ["1", "2", "3"]
 
 
@@ -5411,12 +5411,12 @@ def mixed_split_pick(a, found, amd_ok) -> None:
             fail("--front-layers takes a number of layers from 2 to 40", f"e.g. --front-layers {default}")
         MIXED_LAYERS = a.front_layers
     else:
-        say(f"  MixedGPU: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
+        say(f"  Cross-backend split: the first layers of the model run on {gpu_name(MIXED_FRONT)}, the rest on the AMD cards.")
         say(f"  Tested on a 16 GB card without a display, with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS: 14 layers beside AMD cards of 16 GB")
         say(f"  or more. It should hold every expert of its layers, and the draft layer. Fewer layers leave more of its VRAM")
         say(f"  for experts. You can change it later: --front-layers in the model's strata-<model>.json.")
         MIXED_LAYERS = int(ask("Layers on the NVIDIA card?", [str(i) for i in range(2, 41)], str(default), a.yes or a.check))
-    ok(f"MixedGPU: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
+    ok(f"Cross-backend split: layers 0-{MIXED_LAYERS - 1} on {MIXED_FRONT['name']} (CUDA), the rest on {mixed_cards(host)} (HIP); "
        "one request at a time; preview (docs/MIXED_SPLIT.md)")
 
 
@@ -5623,30 +5623,30 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     had = any(str(x) in MIXED_FLAGS for x in cfg.get("args") or []) or (
         MIXED_CHOICE is False and bool(front_options((old or {}).get("args"))))
     if front is not None and n_amd == 0:
-        warn("MixedGPU: no AMD card is selected; it runs without MixedGPU")
+        warn("Cross-backend split: no AMD card is selected; it runs without the split")
         front = None
     if front is None:
         if had:
             cfg["args"] = mixed_strip(cfg.get("args") or [])
             if isinstance(cfg.get("env"), dict) and cfg["env"].get("HSA_ENABLE_SDMA") == "0":
                 cfg["env"].pop("HSA_ENABLE_SDMA")
-                for k, v in MIXED_ENV.items():         # MixedGPU's drafter placement and expert swaps (below): not vanilla's
+                for k, v in MIXED_ENV.items():         # the cross-backend split's drafter placement and expert swaps (below): not vanilla's
                     if cfg["env"].get(k) == v:
                         cfg["env"].pop(k)
                 if not cfg["env"]:
                     cfg.pop("env")
-            ok("MixedGPU: off for this model")
+            ok("Cross-backend split: off for this model")
         return
     args, out, i = mixed_strip([str(x) for x in cfg.get("args") or []]), [], 0
     while i < len(args):
         n = MIXED_REFUSED.get(args[i])
         if n is not None:
-            warn(f"MixedGPU: {args[i]} is not supported with it, left out (docs/MIXED_SPLIT.md)")
+            warn(f"Cross-backend split: {args[i]} is not supported with it, left out (docs/MIXED_SPLIT.md)")
             i += 1 + n
             continue
         out.append(args[i])
         i += 1
-    # the experts once in RAM for both engines: the server makes a shared arena for a MixedGPU config (serve/server.py,
+    # the experts once in RAM for both engines: the server makes a shared arena for a cross-backend split config (serve/server.py,
     # mixed_split_arena; report 0118: +17 to +45% prompt at a simulated 16 GB against the file cache).  Setup wrote a
     # bare --mmap-experts until 2026-12-18; it is left out now, so the shared arena can be made.  The RAM modes
     # (--resident-experts, --resident-budget-gib) and a shared arena the person named stay.
@@ -5663,16 +5663,16 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         # room for the whole context's K/V: streaming it from RAM made every prompt about 0.2 s slower (reports 0175 to 0177)
         i = out.index("--kv-resident")
         del out[i:i + 2]
-        ok("MixedGPU: the cards hold the whole KV cache, so it is not streamed from RAM")      # (a run that did not ask: main() said "on")
+        ok("Cross-backend split: the cards hold the whole KV cache, so it is not streamed from RAM")      # (a run that did not ask: main() said "on")
     if not whole and "--mmap-experts" in out and not any(x in out for x in ("--resident-experts", "--resident-budget-gib")):
         out.remove("--mmap-experts")
-        ok("MixedGPU: --mmap-experts left out: the server shares one expert arena in RAM between both engines")
+        ok("Cross-backend split: --mmap-experts left out: the server shares one expert arena in RAM between both engines")
     old_gpu = (old or {}).get("gpu")
     old_n = len(old_gpu) if isinstance(old_gpu, list) else 1 if isinstance(old_gpu, int) else None
     if "--pipeline-windows" in out and old_n is not None and old_n != n_amd and (old_n > 1) != (n_amd > 1):
         j = out.index("--pipeline-windows")            # the cards changed across the rule: the earlier value no longer fits
         del out[j:j + 2]
-        ok(f"MixedGPU: {n_amd} AMD card{'s' if n_amd > 1 else ''} now: --pipeline-windows set again for them")
+        ok(f"Cross-backend split: {n_amd} AMD card{'s' if n_amd > 1 else ''} now: --pipeline-windows set again for them")
     if "--pipeline-windows" not in out:
         out += ["--pipeline-windows", "2" if n_amd > 1 else "0"]
     if n_amd == 1 and "--prefill" in out and out[out.index("--prefill") + 1] in ("auto", "auto:8192"):
@@ -5683,7 +5683,7 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         # 2026-12-18.  Another value the person set stays
         out[out.index("--prefill") + 1] = "auto:16384"
     elif n_amd == 1 and out[out.index("--pipeline-windows") + 1] != "0":
-        warn("MixedGPU: --pipeline-windows " + out[out.index("--pipeline-windows") + 1] + " with one AMD card splits that "
+        warn("Cross-backend split: --pipeline-windows " + out[out.index("--pipeline-windows") + 1] + " with one AMD card splits that "
              "card in two and makes reading prompts much slower; --pipeline-windows 0 is the default for one AMD card "
              "(docs/MIXED_SPLIT.md, Tuning)")
     cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
@@ -5725,16 +5725,16 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
         out += ["--front-arg", str(x)]
     cfg["args"] = out
     if (cfg.get("parallel") or 1) > 1:
-        warn("MixedGPU: one request at a time (parallel requests are not supported with it yet)")
+        warn("Cross-backend split: one request at a time (parallel requests are not supported with it yet)")
     cfg["parallel"] = 1
     # the drafter: the MTP draft layer, which every mixed-split run so far used (reports 0102-0107).  Vanilla's Auto picks
     # DFlash2 on a layer split; with the mixed split DFlash2 is untested.  A drafter the person named stays
     if str(cfg.get("drafting") or "auto").lower() == "auto":
         cfg["drafting"] = "mtp"
     elif str(cfg.get("drafting")).lower() == "dflash2":
-        warn("MixedGPU: DFlash2 is untested with it; the MTP draft layer is its default (\"drafting\": \"mtp\")")
+        warn("Cross-backend split: DFlash2 is untested with it; the MTP draft layer is its default (\"drafting\": \"mtp\")")
     if "qwen3.8" not in str(cfg.get("model_name") or "").lower():
-        warn("MixedGPU: tested with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS only; this model is untested")
+        warn("Cross-backend split: tested with Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS only; this model is untested")
 
 
 def mixed_split_files(cfg: dict) -> list:
@@ -8175,7 +8175,7 @@ def _start(cfg_path: Path, port: int | None, gpu: int | list | None = None, open
         fail(f"{cfg_path.name} refers to missing files: {missing[0]}", "run it again with --setup to repair")
     front = front_options(cfg.get("args"))             # MIXED_SPLIT (this branch)
     if front:
-        ok(f"MixedGPU: layers 0-{int(front['layers']) - 1} on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)")
+        ok(f"Cross-backend split: layers 0-{int(front['layers']) - 1} on the NVIDIA card (CUDA), the rest on the AMD cards (HIP)")
     keep = {k: v for k, v in (keep or {}).items() if v is not None}
     reserve = keep.pop("vram_reserve_mib", None)       # #493: an engine argument, kept in the config's args
     if reserve is not None:

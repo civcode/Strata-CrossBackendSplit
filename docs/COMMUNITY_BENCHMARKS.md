@@ -112,7 +112,7 @@ sends a fixed suite through the HTTP API, three runs each, and reports medians w
 | agent session | a system prompt and four tools, then five turns that each add about 1,500 words of a project file and continue from the model's own earlier answers | tokens the conversation cache reused, tokens read again, time to first token per turn |
 | `--clients N` | N requests at the same moment (the server needs `--batch` to run them together) | total tok/s, p50 and p95 first-token time and latency |
 | `--long` | the prompt test at about 32,768 tokens | prompt tok/s, time to first token |
-| `--long 64k,128k,192k,256k` | Strata-MixedGPU: these sizes after the 32K prompt; the size of the whole context, or `max`, is the longest prompt that fits, a longer one is skipped | prompt tok/s, time to first token |
+| `--long 64k,128k,192k,256k` | Strata-CrossBackendSplit: these sizes after the 32K prompt; the size of the whole context, or `max`, is the longest prompt that fits, a longer one is skipped | prompt tok/s, time to first token |
 
 Speeds are the engine's own timings (`prompt_per_second`, `predicted_per_second` in the answer); first-token time and
 latency are measured by the client. Thinking is off for the suite so the answers are short and the runs comparable

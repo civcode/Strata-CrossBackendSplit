@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MixedGPU facts for a report: the machine, both engines' builds, the run config and what the last server log says.
+"""The mixed split's facts for a report: the machine, both engines' builds, the run config and what the last server log says.
 
     python3 mixed_split/tools/mixed_info.py --hardware         # only the cards, drivers and versions, for the hardware table
     python3 mixed_split/tools/mixed_info.py                    # the newest strata-*.json here, its log
@@ -8,7 +8,7 @@
 Works without a running server, so it also describes an install that does not start. Nothing is changed and no GPU
 work is started: it reads files and asks nvidia-smi, amd-smi and journalctl. Home folders, user and host names, the
 Strata folder, IP addresses and keys are replaced as in tools/strata_bench.py's reports, so the output can go into an
-issue as it is. tools/strata_bench.py adds the same facts to its report for a MixedGPU config.
+issue as it is. tools/strata_bench.py adds the same facts to its report for a cross-backend split config.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ BUILD_KEYS = re.compile(r"^(?P<key>CMAKE_BUILD_TYPE|CMAKE_(HIP|CUDA)_ARCHITECTUR
                         r"STRATA_(ENABLE_HIP|ENABLE_CUDA|MIXED_SPLIT|MMQ|PREFILL_MMQ|MMQ_KQUANTS|Q6K_EXPERTS|PORTABLE|"
                         r"ISA_FLOOR|WINDOW_MAX_T|BUILD_TESTS)):[A-Z]+=(?P<value>.*)$")
 # server log lines that describe the layout, the pipeline, the caches and failures
-LOG_KEEP = re.compile(r"(?i)mixed split|mixedgpu|front stage|layer split|pipeline-windows|two verifiers per stage|"
+LOG_KEEP = re.compile(r"(?i)mixed split|cross-backend split|mixedgpu|front stage|layer split|pipeline-windows|two verifiers per stage|"
                       r"decodes serially|expert cache|non-finite|front pipeline host core|shared hand-off|"
                       r"\bERR\b|error|failed|refus|cannot|not supported")
 KERNEL_KEEP = re.compile(r"(?i)NVRM|Xid|gfxhub|GCVM|page fault|Bad page|Oops|BUG:|ring .* timeout|"
@@ -243,7 +243,7 @@ def kv(d: dict | None) -> list[str]:
 
 
 def render(info: dict) -> str:
-    L = ["# MixedGPU info", "",
+    L = ["# Mixed split info", "",
          f"`{info['tool']}`, commit {info['git'].get('commit')} ({info['git'].get('describe')}, "
          f"changed files: {info['git'].get('changed_files')}). Paths, names and keys are replaced.", ""]
     s = info["system"]
@@ -285,10 +285,10 @@ def render(info: dict) -> str:
 
 
 def bench_section(cfg: dict) -> list[str]:
-    """tools/strata_bench.py's report, for a MixedGPU config: both engines' builds, the toolkits and what the server log
+    """tools/strata_bench.py's report, for a cross-backend split config: both engines' builds, the toolkits and what the server log
     says about the layout, the pipeline, the caches and serial decoding (the report's own redaction applies)."""
     info = collect(cfg=cfg, kernel=False)
-    L = ["## MixedGPU", ""]
+    L = ["## Cross-backend split", ""]
     for name, key in (("host engine (HIP)", "host_engine"), ("front-stage engine (CUDA)", "front_engine")):
         e = info.get(key) or {}
         opts = ", ".join(f"{k}={v}" for k, v in (e.get("cmake") or {}).items()) or \
@@ -499,7 +499,7 @@ def render_hardware(h: dict) -> str:
             ("CUDA toolkit", dash(h["cuda_toolkit"])), ("ROCm", dash(h["rocm"])), ("AMD driver", dash(h["amd_driver"])),
             ("System", f"{dash(h['distribution'])}, Linux {h['kernel']}"),
             ("Processor and memory", f"{dash(h['cpu'])}, {h['threads']} threads; {h['ram_gib']} GiB RAM, {h['swap_gib']} GiB swap"),
-            ("Strata-MixedGPU", h["version"])]
+            ("Strata-CrossBackendSplit", h["version"])]
     if c:
         o = c["options"]
         rows.append(("Run config", ", ".join(x for x in (c.get("model_name"), f"{o.get('--front-layers')} layers on the NVIDIA card",

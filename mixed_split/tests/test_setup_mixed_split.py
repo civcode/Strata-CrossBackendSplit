@@ -397,7 +397,7 @@ class Config(Base):
         self.assertFalse(setup.mixed_holds_all("qwen3.8-flash-next-Q4_K_XL", 2))
         setup.MIXED_HOST_GB = 32.0                                     # one 32 GB card does not hold them all
         self.assertFalse(setup.mixed_holds_all(name, 1))
-        setup.MIXED_CHOICE = False                                     # vanilla's warning stays without MixedGPU
+        setup.MIXED_CHOICE = False                                     # vanilla's warning stays without the cross-backend split
         self.assertFalse(setup.mixed_holds_all(name, 2))
 
     def test_two_smaller_amd_cards_share_the_experts_in_ram(self):
@@ -730,13 +730,13 @@ class AskModelFolder(Base):
         self.assertIn("own = mixed_split_ask_gguf_dir(a, fam, model, models_dir)", src)
 
 
-class MixedGPUNames(unittest.TestCase):
+class CrossBackendNames(unittest.TestCase):
     def test_offer_line_names_the_cards_and_groups_identical_ones(self):
         with mock.patch.object(setup, "gpu_problem", return_value=None):
             line = setup.mixed_offer_line([NV], AMD)
-        self.assertEqual(line, "  3) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + 2x AMD Radeon AI PRO R9700 (32 GB), "
+        self.assertEqual(line, "  3) Cross-backend split: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + 2x AMD Radeon AI PRO R9700 (32 GB), "
                                "one model on all three   (preview - docs/MIXED_SPLIT.md)\n"
-                               "  4) MixedGPU: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + AMD Radeon AI PRO R9700 (32 GB), "
+                               "  4) Cross-backend split: NVIDIA GeForce RTX 4070 Ti SUPER (16 GB) + AMD Radeon AI PRO R9700 (32 GB), "
                                "one model on both   (preview; another AMD card: --gpu N)")
         self.assertEqual(setup.mixed_answers(AMD), ["1", "2", "3", "4"])
 

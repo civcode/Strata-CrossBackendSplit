@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mixed_split/tools/mixed_info.py: the facts of a MixedGPU install, without a GPU or a server.
+"""mixed_split/tools/mixed_info.py: the facts of a cross-backend split install, without a GPU or a server.
 
     python3 mixed_split/tests/test_mixed_info.py
 """
@@ -110,7 +110,7 @@ class Report(unittest.TestCase):
     def test_bench_section(self):
         with mock.patch.object(mi, "collect", return_value=self.collect()):
             lines = mi.bench_section(CFG)
-        self.assertEqual(lines[0], "## MixedGPU")
+        self.assertEqual(lines[0], "## Cross-backend split")
         self.assertTrue(any("front stage: --vram-reserve-mib 450" in ln for ln in lines))
         self.assertTrue(any("serial-decode notices" in ln for ln in lines))
 
