@@ -6,9 +6,6 @@ layers run on one or more AMD cards in the HIP engine. With more than one AMD ca
 shares those layers between them. The two engines run as separate processes on the same PC and pass each token's
 state through shared memory.
 
-Vanilla Strata drives the cards of one make only. If your PC has an NVIDIA card next to AMD cards, the mixed split puts
-the NVIDIA card's VRAM and compute to work on the same model instead of leaving it idle.
-
 - Base: vanilla Strata **0.2.15**. Later vanilla releases were slower on the AMD cards of the test machine, and the
   cause is not known yet, so this preview stays on 0.2.15. Moving to a current vanilla release is the next milestone.
 - Linux only, built from source.

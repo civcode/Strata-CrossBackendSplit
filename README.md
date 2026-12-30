@@ -2,12 +2,8 @@
 
 **Run one AI model on NVIDIA and AMD graphics cards at the same time.**
 
-Most local AI software uses graphics cards of one make only. If your PC has an NVIDIA card next to AMD cards, one of
-them sits idle. Strata-CrossBackendSplit puts all of them to work on the same model, each card running the software it
-was made for: CUDA on the NVIDIA card, HIP on the AMD cards.
-
-It is a fork of [Strata](https://github.com/Niko1221/Strata), a fast local inference engine for Qwen models, and adds
-only what is needed to connect the two kinds of card. Everything else is Strata as it is.
+Strata-CrossBackendSplit is a fork of [Strata](https://github.com/Niko1221/Strata), a local inference engine. It adds a
+split across CUDA and HIP; everything else is Strata as it is.
 
 > [!NOTE]
 > **Not a competing fork.** Strata-CrossBackendSplit is where this feature is developed and tested with the community.
@@ -20,10 +16,9 @@ only what is needed to connect the two kinds of card. Everything else is Strata 
 
 ## How it works
 
-A language model is a stack of layers, and every word passes through all of them. Strata can already spread those layers
-over several cards of one make. The cross-backend split, called *mixed split* in the code and the documents, lets the
-stack cross from an NVIDIA card to AMD cards: the NVIDIA card computes the first layers, then hands its intermediate
-result to the AMD cards, which compute the rest.
+Strata can already split a model's layers over several cards of one make. The cross-backend split, called *mixed split*
+in the code and the documents, extends this across makes: the NVIDIA card computes the first layers and hands its
+intermediate results to the AMD cards, which compute the rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-overview-dark.svg">
