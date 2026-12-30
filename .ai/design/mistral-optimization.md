@@ -44,6 +44,17 @@ The Human User sees Nano write much slower in the C++ task of the Qwen project (
 
 `mixed_split/tools/ncx_writing_speed.py` separates the first four with one table, by length and temperature. The replay shows the last one.
 
+### Answer (report m0024)
+
+The recorded C++ session, replayed on Nano: **thinking 103 tok/s, tool calls 161** (`--fast`: 106 and 179). Qwen on the same part: 110 and 155, with settings that flatter its thinking. So Nano is about as fast as Qwen there. It is slower than our tests, which were short code at 170.
+
+- **Thinking is the main part:** 28% of the tokens, 37% of the writing time. At the measured time per window that is about 1.75 tokens per window, against 2.7 for tool calls (calculated).
+- **Long conversations:** 15.2 ms per window at 1,000 tokens, 17.5 at 208,000, on all three cards.
+- **Temperature 1.0:** about 6% slower than 0 from 20,000 tokens on (two requests each, wide spread).
+- **Drafting was on** in every log.
+
+**What follows:** drafts for thinking (candidate C) move up. `--fast` hardly helps thinking (+3%), because its guesses are wrong too often there; it helps tool calls (+12%).
+
 ## 5. What is measured
 
 Rules as in the Qwen project: one job at a time, a fresh start per run, the reference first and last, differences below 3% are undecided, traced runs are never compared with untraced ones, and the runs are fixed before the handoff starts.
