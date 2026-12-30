@@ -512,7 +512,7 @@ def render_hardware(h: dict) -> str:
                                                          f"layer split {c['layer_split']}" if c.get("layer_split") else "", f"context {o.get('--max-context', 'default')}") if x)))
     L = ["### Hardware report", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
          "Row for the hardware table:", "", "```text", table_row(h), "```", "",
-         "**Status:** works / works with issues / does not work / not tried yet", "**What I tested:** ", "**Notes:** "]
+         "**Status:** works / works with issues / does not work / not tried yet", "**Tests:** ", "**Notes:** "]
     return "\n".join(L) + "\n"
 
 
