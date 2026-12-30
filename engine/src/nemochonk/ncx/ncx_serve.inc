@@ -1078,7 +1078,11 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             }
             if (cancelled_img) {
                 (void)cudaGetLastError();
+#if defined(STRATA_MIXED_SPLIT)
+                std::printf("DONE 0 %zu 0.0 0.0 stopped 0 0 0 0 0\n", ids.size());  // (upstream's line has the reason in the wrong place)
+#else
                 std::printf("DONE 0 0 0 0 0 0 stopped\n");
+#endif
                 std::fflush(stdout);
                 continue;
             }
