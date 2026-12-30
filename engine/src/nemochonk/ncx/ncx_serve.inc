@@ -825,6 +825,7 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         // The live conversation is parked here, as it would be below, because the workers leave it now.
         if (e.mx) {
             const bool deeper = best_parked_ckpt && (!best || best_parked_ckpt->toks.size() > best->toks.size());
+            if (!deeper) { best_parked = nullptr; best_parked_ckpt = nullptr; }  // not used, and park_live() may free it
             chat_settled = false;
             if (deeper) { best_parked->used = ++park_clock; park_live(best_parked); }
             else if (!best || (conv_on && live.size() > best->toks.size() && (int)(live.size() - ncx_lcp(live, ids, live.size())) >= conv_min_tokens)) park_live();
