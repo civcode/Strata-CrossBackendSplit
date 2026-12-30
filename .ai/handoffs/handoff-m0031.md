@@ -32,7 +32,8 @@ Find the best setting for overlapping windows in agent work, thinking and tool c
    | `mixed` | 1,3 | 0.15,0.05 |
    | `default` (without `--fast`) | - | - |
    | `ref-2` | - | - |
-4. **The best one again,** and `ref-3`, if the best is more than 3% ahead in thinking or tool calls.
+4. **One R9700 alone, the yardstick:** the same replay on the first R9700 with the HIP engine of the same build, the one-card config `out/handoff-m0001/nano-hip.json` as a copy (the file itself stays as it is), no split, 256K context, the engine's own defaults. If it does not start with 256K, the largest context that holds the replay's conversations; if none does, say so and leave it out. The goal of the Human User: every setup with more cards is at least as fast as one, as the overlapped ones were with Flash Next.
+5. **The best one again,** and `ref-3`, if the best is more than 3% ahead in thinking or tool calls.
 
 ## Constraints
 - One GPU job at a time; never SIGKILL a GPU process. **The handoff text from the Human User releases the GPUs: do not ask before a run** (`.ai/PROJECT.md`, GPU use). If his server is running all the same, do not stop it, tell him.
@@ -41,14 +42,15 @@ Find the best setting for overlapping windows in agent work, thinking and tool c
 - `draft`, `v47`, `prof` and the older builds are not changed, rebuilt or deleted; `nano`'s defaults stay.
 
 ## Hardware Test Budget
-75 minutes. If time runs short, leave out task 4, then `two`.
+85 minutes. If time runs short, leave out task 5, then `two`. Task 4 stays.
 
 ## Completion Criteria
-Tasks 1 to 4, or a stop named above, or a kernel message.
+Tasks 1 to 5, or a stop named above, or a kernel message.
 
 ## Reporting
 1. **First sentence:** which setting should `--fast` use, and what does it bring for thinking and for tool calls.
-2. One table over the runs of tasks 3 and 4, thinking and tool calls apart: tok/s, tokens and ms per window, windows started early, how many of them right. Then J/tok over all, and per card: working share, power, hotspot, fan in RPM and percent.
-3. The spread of the references. A difference within it is no finding.
-4. How far is each run from Flash Next's use of the cards (44 / 69 / 48% working, 138 / 169 / 118 W, report 0170)?
-5. Task 2 as a table. The abnormal-state check with the kernel log.
+2. One table over the runs of tasks 3 to 5, thinking and tool calls apart: tok/s, tokens and ms per window, windows started early, how many of them right. Then J/tok over all, and per card: working share, power, hotspot, fan in RPM and percent.
+3. **Against one R9700 (task 4):** default and the best setting, in percent, thinking, tool calls and prefill apart; how many experts the one card holds in its own memory.
+4. The spread of the references. A difference within it is no finding.
+5. How far is each run from Flash Next's use of the cards (44 / 69 / 48% working, 138 / 169 / 118 W, report 0170)?
+6. Task 2 as a table. The abnormal-state check with the kernel log.
