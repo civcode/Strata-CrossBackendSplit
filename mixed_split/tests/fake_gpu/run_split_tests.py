@@ -7,6 +7,7 @@ import json
 import os
 import random
 import signal
+import shutil
 import subprocess
 import sys
 import threading
@@ -778,6 +779,47 @@ def test_tools() -> None:
     check(r.returncode == 0, "changing the chat gives the answers of chats that were never left", r.stdout)
     r = subprocess.run([*chk, str(W / "kept.json"), "--log", str(W / "kept-chats.log")], capture_output=True, text=True)
     check(r.returncode == 0, "the launch check accepts the conversation cache", r.stdout + r.stderr)
+
+
+def test_profile() -> None:
+    """NCX_SPLIT_TRACE: every process writes its times, the answers stay, and ncx_profile.py makes tables of them."""
+    tool = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_profile.py")]
+    text = prompts()[3][:900]
+    one = Serve("--spec", "0")
+    want = one.ask(text, 300)[0]
+    one.end()
+    (W / "traced.txt").write_text(" ".join(map(str, text + want)))
+    far = ("--draft-exe", str(NCX), "--draft-gpu", "0")
+    for name, args, env in (("in turn", (), {}), ("overlapped", (), {"NCX_SPLIT_WRITE_AHEAD": "1"}), ("overlapped, drafter apart", far, {"NCX_SPLIT_WRITE_AHEAD": "1"})):
+        d = W / "trace"
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir()
+        s = Serve("--dmtp5", "toy", "--spec", "1", *args, *front(2, 3), env={**env, "FAKE_TRUTH": str(W / "traced.txt"), "NCX_SPLIT_TEST_SLOW_WINDOW": "4", "NCX_SPLIT_TRACE": str(d), "NCX_SOFT_EXIT": "1"})
+        got = [s.ask(text, 300)[0] for _ in range(2)]
+        check(s.end() == 0 and got == [want, want], f"{name}: the same answers and a soft end", s.err[-300:])
+        roles = {"host", "stage-0", "stage-1", *(("drafter",) if args else ())}
+        check({p.name.rsplit("-", 1)[0] for p in d.glob("*.csv")} == roles, "a file of every process", str(sorted(d.glob("*"))))
+        r = subprocess.run([*tool, "timeline", str(d), "--json", str(W / "trace.json")], capture_output=True, text=True)
+        x = json.loads((W / "trace.json").read_text()) if r.returncode == 0 else {}
+        check(r.returncode == 0 and abs(x["decode"]["all"]["tokens"] - 598) <= 2 and x["requests"]["n"] == 2, "every token is counted", r.stdout[-900:] + r.stderr[-300:])
+        if not x:
+            continue
+        w = x["works"]
+        check(3.9 < x["way"]["stage 0 works"] < 9 and 3.9 < x["way"]["stage 1 works"] < 9, "a stage's work is what it takes", str(x["way"]))
+        check(("ahead" in x) == bool(env) and (w["stage-0"] + w["stage-1"] < 1.02 if not env else x["at_once"].get("2", 0) > 0.1), "stages work at the same time only with overlap", str(w) + str(x["at_once"]))
+        with open(W / "k_kernel_trace.csv", "w", encoding="utf-8") as f:  # kernels as rocprofv3 writes them, two in every window of stage 0
+            f.write('"Kernel_Name","Start_Timestamp","End_Timestamp"\n')
+            head, *lines = next(d.glob("stage-0-*.csv")).read_text().splitlines()
+            off = float(head.split("boottime_us=")[1].split()[0]) - float(head.split("monotonic_us=")[1].split()[0])
+            for ln in lines[1:]:
+                c = ln.split(",")
+                if c[0] == "window":
+                    a, b = (1e3 * (float(v) + off) for v in c[6:8])
+                    for n, u, v in ("void ncx::k_gdp_verify_ro(int)", a + 1e5, a + 1.1e6), ("void ncx::k_expert_combine<4>(int) [clone .kd]", a + 1.12e6, b - 1e5):
+                        f.write(f'"{n}",{u:.0f},{v:.0f}\n')
+        r = subprocess.run([*tool, "kernels", str(d), "stage-0", str(W / "k_kernel_trace.csv"), "--json", str(W / "k.json")], capture_output=True, text=True)
+        k = json.loads((W / "k.json").read_text())["windows"] if r.returncode == 0 else {}
+        check(r.returncode == 0 and k["kernels"] == 2 and 0.98 < k["groups_ms"]["recurrent layers"] < 1.02 and k["work"] > 0.8 and 0 < k["small_gaps"] < 0.02, "kernels are put into their windows", r.stdout[-900:] + r.stderr[-300:])
 
 
 def test_placement() -> None:

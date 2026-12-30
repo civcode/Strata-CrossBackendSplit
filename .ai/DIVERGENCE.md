@@ -27,6 +27,7 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_main.cu`, `Engine::reset` | Resets every stage |
 | `ncx_spec2.inc`, `ncx_dmtp.inc`, `ncx_fastmtp_ident2.inc` | The commit of a draft window goes to every stage. `ident2` also runs without a drafter |
 | `ncx_ident_wide.inc` (new), `ncx_main.cu` | `ncx ident_wide`: windows of 1 to 32 rows against single steps, bit for bit, on every stage; only in the split build |
+| `ncx_trace.inc` (new), hooks in `ncx_main.cu`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, `ncx_drafter.inc`, `ncx_spec2.inc`, `ncx_serve.inc` | `NCX_SPLIT_TRACE=DIR`: every process writes when it works and waits (times and sizes, no tokens), for `ncx_profile.py`. `NCX_SOFT_EXIT=1`: the engine ends with `exit` instead of `_exit`, so that profilers can write their files. `split-info` says `trace`. Without the variables nothing changes |
 | `ncx_dsa_prefill.cuh` | One row uses the key-score kernel of the windows, so that drafting does not change an answer. Upstream 0.2.47 has two that round differently |
 | `ncx_serve.inc`, checkpoints | A checkpoint counts only when every worker saved its part; the host's list of checkpoints goes with it. Before a restore every worker goes back first; if one cannot, all stages read the prompt again |
 | `ncx_serve.inc`, requests | A failed stage ends the request with `ERR` and resets all stages; a broken link ends the program. The `INFO` line names stages and layers |
@@ -47,7 +48,7 @@ name), environment variables for a worker, `stage_chain.hpp`, `cmake/`, `tests/f
 headers. `cache_drop_test` is gone: it tests a hook in the Qwen engine.
 
 Tools for `ncx` in `mixed_split/tools/`: `ncx_mixed_setup.py` (cuts and run config), `ncx_check_launch.py`, `ncx_session.py`,
-`ncx_golden_diff.py`, `ncx_prompts.py`, `check_off_is_upstream.py`. The other tools there belong to the Qwen engine.
+`ncx_golden_diff.py`, `ncx_prompts.py`, `ncx_profile_run.py` and `ncx_profile.py` (where the time goes, on every card), `check_off_is_upstream.py`. The other tools there belong to the Qwen engine.
 
 Switches: `NCX_SPLIT_TIME=1` prints the time per stage after every request, `NCX_FRONT_TIMEOUT_MS` bounds one reply
 (default 120,000), loading may take 30 minutes.

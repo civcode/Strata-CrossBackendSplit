@@ -4,7 +4,11 @@ import copy
 import http.server
 import io
 import json
+import os
+import random
+import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -17,6 +21,8 @@ import ncx_check_launch as chk  # noqa: E402
 import ncx_golden_diff as gd  # noqa: E402
 import ncx_layers as nl  # noqa: E402
 import ncx_mixed_setup as mk  # noqa: E402
+import ncx_profile as prof  # noqa: E402
+import ncx_profile_run as prun  # noqa: E402
 import ncx_decode_speed as ws  # noqa: E402
 
 INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
@@ -203,6 +209,97 @@ class GoldenDiff(unittest.TestCase):
             self.assertAlmostEqual(r["same"], 0.99)
             self.assertAlmostEqual(r["max"], 0.75, places=5)
             self.assertEqual(r["median"], 0.0)
+
+
+class Profile(unittest.TestCase):
+    ROCPROF = """#!/bin/sh
+[ "$1" = --help ] && { echo "--disable-signal-handlers"; exit 0; }
+echo "$@" >> "$(dirname "$0")/calls"
+while [ "$1" != -- ]; do shift; done; shift
+ROCP_TOOL_LIBRARIES=/x/librocprofiler-sdk-tool.so ROCPROF_KERNEL_TRACE=1 exec "$@"
+"""
+
+    def test_the_profilers_start_the_right_programs(self):
+        """AMD's settings reach the host and its AMD worker, never the 4070's process; nsys runs around that one alone, and a worker keeps descriptor 3."""
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            real = prun.script(t / "ncx", 'echo "ncx $* lib=$ROCP_TOOL_LIBRARIES home=$HOME"; [ "$1" = front-stage ] && echo hello >&3; exit 0\n')
+            nsys = prun.script(t / "nsys", 'echo "nsys $*" > "$(dirname "$0")/nsys-calls"; while [ "${1#--}" != "$1" ]; do shift; done; [ "$1" = profile ] && shift; while :; do case "$1" in --*) shift;; -o) shift 2;; *) break;; esac; done; exec "$@"\n')
+            (t / "rocprofv3").write_text(self.ROCPROF)
+            (t / "rocprofv3").chmod(0o755)
+            amd = prun.profiler_env(str(t / "rocprofv3"), t / "run")
+            self.assertEqual(amd["ROCPROF_KERNEL_TRACE"], "1")
+            self.assertIn("%pid%", (t / "calls").read_text())
+            cfg = {"exe": "/h/strata-nemochonk", "env": {"HSA_ENABLE_SDMA": "0"}, "args": ["--front-exe", real, "--front-gpu", "0", "--front-exe", "/h/strata-nemochonk", "--draft-exe", real, "--vision-exe", "/h/strata-nemochonk:cpu"]}
+            info = lambda exe: {"backend": "cuda" if exe == real else "hip"}  # noqa: E731
+            for lib, tool in ((amd, ""), (None, nsys), (amd, nsys)):
+                (t / "nsys-calls").unlink(missing_ok=True)
+                got = prun.make(cfg, t / "run", lib, tool, info)
+                self.assertEqual(cfg["args"][1], real, "the original is not changed")
+                self.assertEqual((got["env"]["NCX_SOFT_EXIT"], got["env"]["HSA_ENABLE_SDMA"]), ("1", "0"))
+                self.assertEqual(got["env"].get("ROCPROF_KERNEL_TRACE"), "1" if lib else None)
+                self.assertEqual([got["args"][5], got["args"][9]], [cfg["args"][5], cfg["args"][9]], "AMD programs stay")
+                r, w = os.pipe()
+                script = f'exec {got["args"][1]} "$@" 3>&{w}'
+                p = subprocess.run(["sh", "-c", script, "sh", "front-stage", "--model", "a b"], env={**os.environ, **got["env"]}, pass_fds=(w,), capture_output=True, text=True)
+                os.close(w)
+                self.assertEqual(os.read(r, 100), b"hello\n", p.stderr)
+                os.close(r)
+                self.assertEqual(p.stdout, f"ncx front-stage --model a b lib= home={os.environ.get('HOME', '')}\n")
+                self.assertEqual((t / "nsys-calls").exists(), bool(tool))
+                (t / "nsys-calls").unlink(missing_ok=True)
+                p = subprocess.run([got["args"][1], "split-info"], env={**os.environ, **got["env"]}, capture_output=True, text=True)
+                self.assertIn("ncx split-info lib= ", p.stdout)
+                self.assertFalse((t / "nsys-calls").exists(), "only the stage is profiled")
+
+    def test_tables(self):
+        """Three cards of 4, 3 and 5 ms per window, every part known; kernels of nsys with a clock that is 7 ms off."""
+        rnd = random.Random(1)
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "trace"
+            d.mkdir()
+            files = {r: [f"# role={r} monotonic_us=0 boottime_us=5000000 realtime_us=9000000000\n", "kind,pos,rows,a,b,c,t0,t1,t2,t3,t4,t5\n"] for r in ("host", "stage-0", "stage-1")}
+            at, spans = 1e6, []
+            for k in range(400):
+                pos, rows, a = 100 + 3 * k, 4, 2
+                phase = 1 if k < 200 else 2
+                w0, w1 = at + 1000 + 100, at + 1000 + 100 + 4000 + 50
+                files["stage-0"].append(f"window,{pos},{rows},0,-1,0,{w0},{w0 + 4000},0,0,0,0\n")
+                files["stage-1"].append(f"window,{pos},{rows},0,-1,0,{w1},{w1 + 3000},0,0,0,0\n")
+                t2 = w1 + 3000 + 150
+                files["host"].append(f"cycle,{pos},{rows},{a},2,{16 * phase},{at},{at + 1000},{t2},{t2 + 5000},{t2 + 5020},{t2 + 5220}\n")
+                spans += [(w0 + 200, w0 + 2000, "k_gdp"), (w0 + 2010, w0 + 3800, "k_expert")]
+                at = t2 + 5220 + rnd.uniform(300, 900)
+            for k in range(70):  # prefill: stage 1 needs longer the further it is
+                files["stage-0"].append(f"chunk,{2000 * k},2000,0,0,0,{k * 1e4},{k * 1e4 + 6000},0,0,0,0\n")
+                files["stage-1"].append(f"chunk,{2000 * k},2000,0,0,0,{k * 1e4},{k * 1e4 + 100 * k + 1000},0,0,0,0\n")
+            files["host"].append(f"request,1300,1200,10,100,0,{0.9e6},{1e6},{at},0,0,0\n")
+            for r, lines in files.items():
+                (d / f"{r}-1.csv").write_text("".join(lines))
+            text, x = prof.timeline(str(d))
+            self.assertEqual({k: v["tokens"] for k, v in x["decode"].items()}, {"thinking": 600, "tool calls": 600, "all": 1200})
+            for k, v in (("drafting before the window", 1.0), ("hand-off to stage 0", 0.1), ("stage 0 works", 4.0), ("hand-off to stage 1", 0.05), ("stage 1 works", 3.0), ("hand-off to the host", 0.15), ("host works, tokens known", 5.0), ("drafter catches up", 0.2)):
+                self.assertAlmostEqual(x["way"][k], v, 3, k)
+            self.assertAlmostEqual(x["decode"]["all"]["accepted"], 2 / 3, 5)
+            self.assertAlmostEqual(x["works"]["stage-0"] / x["works"]["stage-1"], 4 / 3, 3)
+            self.assertNotIn("ahead", x)
+            p = x["prefill"]
+            self.assertAlmostEqual(p["64K to 96K"]["pace"], 5.0, 3)
+            self.assertAlmostEqual(p["64K to 96K"]["stage-0"], 3.0, 3)
+            self.assertGreater(p["96K to 128K"]["stage-1"], 2 * p["16K to 32K"]["stage-1"])
+            db = sqlite3.connect(Path(t) / "nvidia-stage-0.sqlite")
+            db.executescript("create table TARGET_INFO_SESSION_START_TIME(utcEpochNs int); create table StringIds(id int, value text); create table CUPTI_ACTIVITY_KIND_KERNEL(start int, end int, shortName int);")
+            db.execute("insert into TARGET_INFO_SESSION_START_TIME values(?)", (9000 * 10**9 + 7 * 10**6,))
+            db.executemany("insert into StringIds values(?,?)", ((1, "k_gdp"), (2, "k_expert")))
+            db.executemany("insert into CUPTI_ACTIVITY_KIND_KERNEL values(?,?,?)", ((int(a * 1e3), int(b * 1e3), 1 if n == "k_gdp" else 2) for a, b, n in spans))
+            db.commit()
+            db.close()
+            text, x = prof.report(t, 5)
+            k = x["stage-0"]["windows"]
+            self.assertAlmostEqual(k["groups_ms"]["recurrent layers"], 1.8, 2)
+            self.assertAlmostEqual(k["groups_ms"]["experts"], 1.79, 2)
+            self.assertAlmostEqual(k["edges"], 0.1, 2)
+            self.assertIn("# Kernels of stage-0", text)
 
 
 class WritingSpeed(unittest.TestCase):

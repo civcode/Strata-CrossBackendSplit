@@ -1599,6 +1599,10 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
         std::fflush(stdout);
 #if defined(STRATA_MIXED_SPLIT)
         if (e.mx) e.mx->print_times();
+        if (g_trace.on) {
+            g_trace.add({"request", e.pos, gen_cnt, reused, n, 0, {tg0 - pp_ms * 1e-3, tg0, tg0 + tg_ms * 1e-3}});
+            g_trace.flush();
+        }
         } catch (const MixedError& x) {
             // a stage failed: no stage's state can be trusted, so all of them start again.  A broken link ends the program.
             std::fprintf(stderr, "[ncx] %s\n", x.what());

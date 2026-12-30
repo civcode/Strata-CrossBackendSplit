@@ -81,6 +81,8 @@ One profile of the same replay part, on the updated build (as report 0094, about
 4. **Processor (`perf`):** which threads only wait. The splits draw about 18 W more there than one card (m0005).
 5. **Between requests:** saving and restoring checkpoints, short prompts, changing the conversation.
 
+6. **Prefill by the place in the prompt** (added on 30 December): the Human User's benchmark peaks at 64K (9,730 tok/s) and gives 5,420 at 256K. The time fits 0.65 s + 67 us x N + 0.43 ns x N^2 within 3% (N tokens). The likely cause: 8 of the 40 layers compare every new token with the key of every earlier one. Open: which card, which kernel, and whether that work is near the card's limit.
+
 **Result:** a table of the five largest costs, each with the gain if it were gone. The Human User chooses from it.
 
 ## 7. Candidates, before the profile
@@ -106,7 +108,7 @@ The limits are calculated from the stage times above. They are ceilings, not for
 | 1 | **Baseline and the C++ question,** with today's `draft` builds: handoff m0024 | Coding Agent | Which cause is it? | **Done** (m0024): thinking drafts worse, long conversations cost 15% per window |
 | 2 | **M9:** merge 0.2.47, build beside the old ones, correctness, then the measurements of step 1 again | Chat AI merges, Coding Agent builds and tests | Do the new builds become the daily ones? | **Measured** (m0025 to m0028); trial by the Human User |
 | 3 | **Recording** of the C++ task on Nano, 30 minutes | Coding Agent, on the Human User's word | | Open; the Qwen recording serves until then |
-| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list | Open |
+| 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list | Handoff m0029 |
 | 5 | **One change at a time,** each with a switch, an estimate before and a measurement after | Both | Keep, `--fast` only, or drop | Next: short MTP windows with overlap ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)) |
 | 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates | Open; one R9700 is to be measured again with the same version |
 

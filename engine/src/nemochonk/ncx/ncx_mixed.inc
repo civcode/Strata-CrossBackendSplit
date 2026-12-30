@@ -504,6 +504,7 @@ void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
     }
     const int hop = stage - 1;
     if (!reader.take(mark(hop), e.pos, T, window, err)) fail(err);
+    if (g_trace.on && host()) g_trace.t_rows = now_s();
     CK(cudaMemcpyAsync(e.d_streams, region->slot(window ? ms::window_slot(hop) : ms::prompt_slot(hop)), (size_t)T * kRowBytes, cudaMemcpyHostToDevice, e.st));
     CK(cudaEventRecord(ev_in, e.st));
     in_flight = true;
@@ -551,6 +552,7 @@ void NcxMixed::pipe_take(Engine& e, int T) {
             return why != nullptr;
         });
         pipe.wait_ms += 1e3 * (now_s() - t0);
+        g_trace.t_rows = g_trace.on ? now_s() : 0;
         const ms::PipeHop::Buffer& b = pipe_hop(hop)->b[w % 2];
         if (!there || b.pos0 != e.pos || b.rows != T) {
             pipe.on = pipe.ready = false;

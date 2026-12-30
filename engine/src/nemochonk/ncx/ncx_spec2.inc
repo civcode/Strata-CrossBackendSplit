@@ -593,6 +593,10 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     ++S.st.cycles;
     ++S.tick;
     const double td0 = now_s();
+#if defined(STRATA_MIXED_SPLIT)
+    if (g_trace.on && S.st.cycles == 1) g_trace.begin_answer(S.H, y_cur);
+    int trace_flags = 0;
+#endif
     Spec2::Cand c_pred, c_look;
     const bool calibrating = S.cn[1] < 4 && S.st.cycles <= 8;  // the first cycles run plain: they measure the cost of a step
     const bool can_draft = !calibrating && budget > 1 && S.cfg.max_t > 1;
@@ -768,6 +772,10 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
         }
     }
     if (n_acc > budget - 1) n_acc = std::max(0, budget - 1);
+#if defined(STRATA_MIXED_SPLIT)
+    const double t_known = g_trace.on ? now_s() : 0;
+    if (piped) trace_flags = (e.mx->pipe.ready ? 1 : 0) + (e.mx->pipe.w_next ? 2 : 0);
+#endif
     if (K > 0) ncx::launch_gdp_commit(m.d_gdp_commit, m.n_gdp_commit, n_acc + 1, GDP_HEADS, -1e30f, e.st);
 #if defined(STRATA_MIXED_SPLIT)
     if (piped) e.mx->pipe_settle(n_acc + 1, am[n_acc], am[n_acc] != EOS && n_acc + 1 < budget);
@@ -777,6 +785,7 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     const double ms = 1e3 * (now_s() - tv0);
     S.st.t_verify += now_s() - tv0;
 #if defined(STRATA_MIXED_SPLIT)
+    const double t_sent = g_trace.on ? now_s() : 0;
     if (!piped || !e.mx->pipe.was_ahead)  // a window started ahead takes less: not the cost of one
 #endif
     S.measured(K + 1, ms);
@@ -833,5 +842,11 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
             m.anchor_ready = false;
         }
     }
+#if defined(STRATA_MIXED_SPLIT)
+    if (g_trace.on) {
+        g_trace.add({"cycle", pos0, K + 1, n_acc, K ? src : -1, trace_flags + 16 * g_trace.phase, {td0, tv0, g_trace.t_rows, t_known, t_sent, now_s()}});
+        for (int t : emitted) g_trace.note(t);
+    }
+#endif
     return (int)emitted.size();
 }

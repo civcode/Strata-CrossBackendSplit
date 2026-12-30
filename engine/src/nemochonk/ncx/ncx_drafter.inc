@@ -222,6 +222,7 @@ static int draft_worker(const std::string& model, const std::string& path) {
         std::fprintf(stderr, "[ncx] drafter: only %.1f GiB free on its card, %.1f needed. Take another card, or move layers away from this one\n", free_b / 1073741824.0, want);
         return 1;
     }
+    g_trace.role = "drafter";
     NcxMixed mx;
     mx.model = model;
     mx.stage = 0;
@@ -283,7 +284,9 @@ static int draft_worker(const std::string& model, const std::string& path) {
                 if (die > 0 && steps == die) ::_exit(1);
                 if (hang > 0 && steps == hang) ::sleep(3);
                 if (c.flag) CK(cudaMemcpyAsync(m.h_prev, rows, (size_t)H * 2, cudaMemcpyHostToDevice, e.st));
+                const double t0 = g_trace.on ? now_s() : 0;
                 const ncx::MtpProxyResult r = e.mtp_draft_step(c.kind == 1 ? nullptr : tok, (int)c.cell, c.kind);
+                if (g_trace.on) g_trace.add({"step", (int)c.cell, 1, 0, 0, 0, {t0, now_s()}});
                 c.r_tok = r.tok;
                 c.r_prob = r.prob;
                 break;
@@ -302,5 +305,6 @@ static int draft_worker(const std::string& model, const std::string& path) {
         }
     });
     CK(cudaDeviceSynchronize());
+    g_trace.flush();
     return 0;
 }

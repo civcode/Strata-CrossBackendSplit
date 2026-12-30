@@ -2328,6 +2328,7 @@ struct Engine {
 };
 
 #if defined(STRATA_MIXED_SPLIT)
+#include "ncx_trace.inc"
 #include "ncx_mixed.inc"
 #include "ncx_drafter.inc"
 
@@ -8251,9 +8252,9 @@ int main(int argc, char** argv) {
 #if defined(STRATA_MIXED_SPLIT)
     if (cmd == "split-info") {  // what ncx_check_launch.py compares
 #if defined(STRATA_USE_HIP)
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true,\"far_drafter\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"hip\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true,\"far_drafter\":true,\"trace\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #else
-        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true,\"far_drafter\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
+        std::printf("{\"protocol\":%u,\"build\":\"%s\",\"backend\":\"cuda\",\"images\":true,\"picture_helper\":true,\"picture_helper_cpu\":true,\"chat_cache\":true,\"write_ahead\":true,\"far_drafter\":true,\"trace\":true}\n", ms::kLinkProtocol, NCX_VERSION "-" NCX_MIXED_BUILD_ID);
 #endif
         return 0;
     }
@@ -9412,8 +9413,10 @@ int main(int argc, char** argv) {
     g_pictures.drop();
     g_drafter.drop();
     if (g_mixed) {
+        g_trace.flush();
         g_mixed->finish();
         std::fflush(stderr);
+        if (std::getenv("NCX_SOFT_EXIT")) std::exit(rc);  // the profilers of the cards write their files at a normal end only
         ::_exit(rc);  // after a lost worker the serve loop's reader still waits for stdin, and a normal exit would wait for it
     }
     return rc;

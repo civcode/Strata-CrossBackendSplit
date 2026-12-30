@@ -6,6 +6,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
     NcxMixed& mx;
     ms::FrontSessionBook<NcxCkpt, int> book;  // the tokens this stage's state stands for, and its parts of the host's checkpoints
     int win_pos = 0;                          // where the open window started
+    int guessed = 0;                          // (for the trace: the step under way was started on a guess)
     std::mutex book_mu;                       // while a prompt is read ahead, its thread and the link's both use the book
     std::vector<int64_t> ahead_saves;         // where the last plan keeps checkpoints
     std::map<int64_t, NcxParkedConv> chats;   // this stage's parts of the conversations the host keeps
@@ -38,9 +39,11 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
             err = x.what();
             ok = false;
         }
+        const double t1 = now_s();
         ++k.steps;
         k.rows += T;
-        k.own_ms += 1e3 * (now_s() - t0);
+        k.own_ms += 1e3 * (t1 - t0);
+        g_trace.add({NcxMixed::window_of(e, T) ? "window" : "chunk", e.pos - T, T, guessed, 0, 0, {t0, t1}});
         return ok;
     }
     /// One token changes the state at once.  More are a check window: the state waits for the commit (ncx_spec2.inc).
@@ -163,7 +166,9 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
         cur = {(int)pos0, T, parity, T > 1};
         mx.pipe_w = w;
         e.record_hist = T > 1;
+        guessed = on_guess;
         const bool ok = forward(tok, T, err);
+        guessed = 0;
         e.record_hist = false;
         mx.pipe_w = 0;
         return ok && (T > 1 || book.on_pl_commit(parity, 1, err));
@@ -176,6 +181,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
         return book.on_pl_commit(cur.parity, n, err);
     }
     bool pipe_undo(int n, std::string& err) override {
+        if (g_trace.on) { const double t = now_s(); g_trace.add({"undo", cur.pos0, cur.rows, 1, 0, 0, {t, t}}); }
         ncx::launch_block_copy(d_back, n_copy, e.st);
         if (!book.on_pl_undo(cur.parity, err)) return false;
         cur = before;
@@ -305,6 +311,7 @@ static void ncx_worker_streams() {
 }
 
 static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
+    g_trace.role = "stage-" + std::to_string(mx.stage);
     std::string err;
     ms::LinkIdentity theirs;
     ms::SharedRegion region;
