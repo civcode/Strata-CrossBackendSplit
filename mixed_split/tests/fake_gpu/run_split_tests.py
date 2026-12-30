@@ -437,6 +437,34 @@ def test_chats() -> None:
           "a prompt stopped half way is not kept, the conversation before it is", f"{last} {s.resumed}")
 
 
+def test_agent() -> None:
+    """An agent's long chat: earlier thinking is left out, or an earlier message changes.  Kept conversations are replaced all the time;
+    the host once went on from one that was gone ("the two sessions are out of step", overnight run of 2026-12-30)."""
+    corpus = prompts()[3] * 4
+    for seed, room in ((1, "6"), (2, "16"), (3, "3")):
+        r = random.Random(seed)
+        fresh = Serve("--spec", "0", "--ctx", "32768", "--prefix-cache", "0")
+        s = Serve("--spec", "0", "--ctx", "32768", "--conversation-cache-mib", "8000", "--max-ckpts", room, *front(2, 3))
+        ids, bad, resumed = corpus[:4500], [], 0
+        for turn in range(30):
+            n = r.choice([25, 60, 1100])
+            a, done = s.ask(ids, n)
+            resumed += s.resumed > 0
+            if a != fresh.ask(ids, n)[0]:
+                bad.append(f"turn {turn}: {done[:160]}")
+            k, m = r.random(), r.randrange(2000)
+            if k < .4:
+                ids = ids + a + corpus[m:m + 200]
+            elif k < .8:
+                ids = ids + corpus[m:m + r.choice([100, 1200])]  # without the answer
+            else:
+                ids = ids[:r.randrange(4200, max(4300, len(ids)))] + corpus[m:m + 1100]
+            if len(ids) > 26000:
+                ids = corpus[:4500]
+        fresh.end()
+        check(s.end() == 0 and not bad and resumed > 20 and "is lost" not in s.err, f"an agent's chat of 30 turns, {room} checkpoints", f"{bad} {resumed}")
+
+
 def picture(name: str, w: int, h: int, seed: int) -> tuple[Path, list[int]]:
     """A file with noise, and its tokens in the prompt: per row of cells one [IMG] each and an [IMG_BREAK], at the end [IMG_END]."""
     p = W / f"{name}.ppm"

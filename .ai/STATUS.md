@@ -1,6 +1,6 @@
 # Status: Mistral split
 
-Turn holder: **Coding Agent, handoff m0016** on the new branch `mistral/m7-write-ahead`: windows started ahead (M7, begun on 2026-12-29 on the Human User's word). M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
+Turn holder: **Coding Agent, handoff m0017** on `mistral/fix-chat-resume`: the fix for "the two sessions are out of step". **Handoff m0016 (M7) stopped at a kernel message** (report m0016); the Human User decides how it goes on, after m0017. M5 and M6 are done and merged (reports m0012, m0015). **the Human User** works with `triple` (his choice so far, 2026-12-28; also at 256K context) and finishes his own tasks on Nano
 (gate 1).
 **Daily use:** `./nano NAME` starts a layout (`./nano` lists them) with configs and logs in `out/nano/`. It reads `out/handoff-m0001/nano-hip.json`
 and the builds `build-ncx-hip-chats` and `build-ncx-cuda-chats`, both from `3ffce9ad3`. Way back: `--build overlap` (without the conversation cache), then `pictures`, `vision` and `split`. **Do not delete or rebuild any of these while he works with them.**
@@ -13,6 +13,9 @@ and the builds `build-ncx-hip-chats` and `build-ncx-cuda-chats`, both from `3ffc
 
 **Report m0015 (2026-12-29): M6 passed.** Going back to a conversation takes 0.8 to 1.5 s to the first token instead of 3.7 (22,000 tokens) to 34.6 (200,000), with identical answers. RAM at rest is the same (9.3 GiB); 8 GiB
 are the limit for all processes, on by default in `./nano` (`--chats 0`: off). About 1.3 GiB for 100,000 tokens. **Not proven in long use:** some 50 conversations stored and 30 restored, no kernel message.
+
+**Fault found on 2026-12-30:** 2 of 48 agent sessions of the overnight benchmark ended with "the two sessions are out of step". The host used a kept conversation after it was dropped (since M6). No wrong
+answers: the workers refuse. Fixed on `mistral/fix-chat-resume` with the stand-in test `agent`. Until the builds of m0017 are in use: `--chats 0` avoids it.
 
 **Report m0012 (2026-12-29): M5 passed.** All cards read a long prompt at once; every answer is identical to reading card after card. `triple-256k`: 102,850 tokens in 15.8 s instead of 35.8,
 21,249 in 3.4 instead of 7.4, 4,533 in 1.1 instead of 1.8; no change below 2,048. `two-128k`: 1.55 times. Five long reads in a row: 51 instead of 42 dB(A), hotspot 93 instead of 86 C, 15% less energy.
@@ -97,8 +100,9 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 | `mistral/m4-mixed-cards` | planner, setup and comparison tools | m0005 |
 | `mistral/vision` | pictures: encoded on the host, embedded by the first stage | m0006, m0009 to m0011 passed; merged on 2026-12-29 |
 | `mistral/m5-overlap` | prompts read ahead on every stage | m0012 to m0014 passed; merged on 2026-12-29 |
-| `mistral/m6-chat-cache` | conversations kept in RAM on every stage | m0015 passed; merged |
-| `mistral/m7-write-ahead` | windows started ahead | m0016, open |
+| `mistral/m6-chat-cache` | conversations kept in RAM on every stage | m0015 passed; merged. |
+| `mistral/m7-write-ahead` | windows started ahead | m0016 stopped at a kernel message, not validated |
+| `mistral/fix-chat-resume` | the host no longer uses a dropped conversation | m0017, open |
 
 - **From m0006 on, work and handoffs are on `mistral/vision`;** from m0002 to m0005 they were on `mistral/m4-mixed-cards`, which contains the other branches and is already built. The milestones are still checked one after another. If a result is wrong, the branch of that milestone can be built alone to narrow it down.
 - `mistral/m0-pinned-checkpoints` is in `feat/mistral-split`. `mistral/m4-mixed-cards` followed as a whole after report m0005, because that is the build that was tested.
