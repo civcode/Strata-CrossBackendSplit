@@ -18,6 +18,7 @@ Show whether the new key search of 0.2.47 makes the answers of `v47` depend on d
 - **An answer to a question of m0026:** single steps do repeat. After each difference `ident_wide` went back and took tokens 208 and 251 in single steps, and the windows after them were clean. So it is one row against several, not the first pass against the second.
 - **The R4 cache may be a coincidence:** without it the text changes, and the two tokens may never come up.
 - **Off switch, no build needed:** `NCX_IDX_WIN=0` uses the old kernel for all window sizes. Single steps stay the same, so the text of m0026 comes up again, with the same tokens 208, 251 and 162.
+- **Your message after m0026:** its proposed runs a) and b) are answered by the point on single steps, c) and d) are replaced by task 1. If task 1 is not clean, they come back (see there). Your point 7 is right: task 3 has real text now.
 - **The correction** (split build only): one row uses the new kernel, too.
 
 ## Tasks
@@ -25,11 +26,12 @@ Show whether the new key search of 0.2.47 makes the answers of `v47` depend on d
    - a) `ident` on `triple-256k`, as 2a of m0026
    - b) `ident` on one R9700 with IQ2_XS, as 2d of m0026
    - c) the 14-turn session, drafting on against off
-   - All clean: the cause is shown, go on. **Any difference: stop here and report,** with the `IDENT_WIDE` lines.
+   - All clean: the cause is shown, go on. **Any difference:** run the one that differs once more with `NCX_R4_EXPERTS=0` added (only a and c), and once with `NCX_IDENT_SIZES=1`. Then stop and report, with the `IDENT_WIDE` lines.
 2. **Without a card:** build `v47` again (HIP and CUDA, no other build), the same `build` in both, `check_off_is_upstream.py`, `test_nano.py`, `test_ncx_tools.py`, the stand-in suite.
 3. **The corrected `v47`, without the switch:**
    - a) `ident` on `triple-256k` and on one R9700, `--gen 1500`, all sizes
    - b) the 14-turn session, drafting on against off. **Both sides new:** single steps use the other kernel now, so stored runs of `v47` no longer compare.
+   - c) **real text:** the coding request of m0018 and its German text, temperature 0, drafting on against off (`--spec 0` in the config's `args`)
    - Any difference: stop and report.
 4. **The open parts of m0025:** its task 3 from the third point (with the comparison of `NCX_SPEC_WIDE_T=8` against the default, which is back in), then tasks 4 and 5. Windows at their default size.
 5. **In the replay also J/tok:** energy of the three cards divided by the written tokens, and thinking and tool calls apart if the time stamps allow it. Say how it was calculated.
