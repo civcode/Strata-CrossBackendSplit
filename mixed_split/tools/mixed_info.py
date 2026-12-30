@@ -502,7 +502,7 @@ def render_hardware(h: dict) -> str:
         rows.append(("Run config", ", ".join(x for x in (f"{o.get('--front-layers')} layers on the NVIDIA card",
                                                          f"layer split {c['layer_split']}" if c.get("layer_split") else "", f"context {o.get('--max-context', 'default')}") if x)))
     L = ["### Hardware report", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
-         "**Status:** works / works with issues / does not work / not tried yet", "**Tests:** ", "**Notes:** "]
+         "**Status:** ", "**Tests:** ", "**Notes:** "]
     return "\n".join(L) + "\n"
 
 
