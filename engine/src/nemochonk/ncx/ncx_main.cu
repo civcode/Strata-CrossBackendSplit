@@ -20,6 +20,7 @@
 #include "ncx_kvarena.hpp"
 #include "ncx_kv_stream.hpp"
 #include "ncx_pack.hpp"
+#include "ncx_state_copy.hpp"
 #include "ncx_elastic_hip.hpp"
 #include "ncx_peer.hpp"
 #include "ncx_sm120.hpp"
@@ -5722,10 +5723,10 @@ bool Engine::prefill_super_chunks(const int* ids, const std::vector<SuperChunk>&
         const int ci = ckpt_slot[(size_t)c];
         if (ci < 0) return;
         uint8_t* b = (*ckpt_blobs)[(size_t)ci].data() + (size_t)gdp_idx * gdp_lb;
-        CK(cudaMemcpyAsync(b, l.gdp.q_conv, (size_t)DQ * 6, cudaMemcpyDeviceToHost, st));
-        CK(cudaMemcpyAsync(b + (size_t)DQ * 6, l.gdp.k_conv, (size_t)DK * 6, cudaMemcpyDeviceToHost, st));
-        CK(cudaMemcpyAsync(b + (size_t)(DQ + DK) * 6, l.gdp.v_conv, (size_t)DV * 6, cudaMemcpyDeviceToHost, st));
-        CK(cudaMemcpyAsync(b + (size_t)(DQ + DK + DV) * 6, l.gdp.ssm, (size_t)GDP_HEADS * GDP_V * GDP_QK * 4, cudaMemcpyDeviceToHost, st));
+        CK(ncx::state_to_host(b, l.gdp.q_conv, (size_t)DQ * 6, st));
+        CK(ncx::state_to_host(b + (size_t)DQ * 6, l.gdp.k_conv, (size_t)DK * 6, st));
+        CK(ncx::state_to_host(b + (size_t)(DQ + DK) * 6, l.gdp.v_conv, (size_t)DV * 6, st));
+        CK(ncx::state_to_host(b + (size_t)(DQ + DK + DV) * 6, l.gdp.ssm, (size_t)GDP_HEADS * GDP_V * GDP_QK * 4, st));
     };
     auto begin_dsa_mirror = [&](Layer& ly) -> bool {
         dsa_mir_kc = nullptr;
