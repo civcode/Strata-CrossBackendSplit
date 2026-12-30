@@ -31,7 +31,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 
 | What | Where |
 | --- | --- |
-| Base | upstream `v0.2.44`, commit `464a7bde8c67caf98a65a971fa8bc9856720941c` |
+| Base | upstream `v0.2.47`, commit `03bfd7fa6b43cb5cde8f060b01ffb526eda0d7b3` (since M9, 2026-12-30; before: `v0.2.44`, `464a7bde8`) |
 | Working branch | `feat/mistral-split` |
 | Branches per handoff | `mistral/<topic>` |
 | **The one working directory** | `~/workspace/Strata-MixedGPU-mistral` |
@@ -55,7 +55,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 ## Implementation contract (applies once split code starts)
 
 1. Use upstream code wherever possible. Add only what the split needs, inside `#if defined(STRATA_MIXED_SPLIT)`.
-2. A build without the option behaves exactly as upstream 0.2.44. Any carried fix is labelled and listed in
+2. A build without the option behaves exactly as upstream (the base above). Any carried fix is labelled and listed in
    `.ai/DIVERGENCE.md`.
 3. **One process per card.** `ncx` always opens device 0, so the launcher shows each process only its own card. The last
    process is the host: output head, drafter, sampling and serve loop.

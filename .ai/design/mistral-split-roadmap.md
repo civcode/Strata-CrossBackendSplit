@@ -29,7 +29,7 @@ M1 to M4 build on each other and cannot be swapped. After gate 3, M5, M6 and M7 
 | M6 RAM cache | Fast switching between conversations | all | Done (m0015) |
 | M7 Pipelining | Faster writing | all | Works: 6 to 8% faster, identical (m0018, m0019); done and merged; off by default, `--overlap-mtp on` |
 | M8 Drafter on any card | The drafter's work and memory where there is room | all | Works: same answers on every card (m0022), done and merged (m0023); stays on the last card by default. Together with M7 on the 4070 it is `--fast`: code 14%, German 8% faster |
-| M9 Strata 0.2.47 | The current Strata version under the split | all | Agreed on 2026-12-30; under way |
+| M9 Strata 0.2.47 | The current Strata version under the split | all | Merged and checked without a card; handoff m0025 follows report m0024 |
 | M10 Optimization | Faster agent sessions | all | Concept: [`mistral-optimization.md`](mistral-optimization.md); step 1 is handoff m0024 |
 
 Outside the milestones: pictures, on the processor or any card, loaded only when needed. Done (m0006 to m0011).
@@ -274,7 +274,7 @@ On Qwen with three cards this step raised decode from 113 to 138 tok/s. Nano’s
 
 ### Check
 
-- [ ] A build without the split option equals upstream 0.2.47 plus the carried fixes.
+- [x] A build without the split option equals upstream 0.2.47 plus the carried fixes.
 - [ ] All stand-in checks pass, and both compilers accept every file.
 - [ ] On the cards: the split gives the answers of one process with the same build and settings.
 - [ ] Writing and reading are not slower than in m0024, beyond the scatter.
@@ -297,7 +297,7 @@ The Human User decides at every gate, based on the reports of the milestones bef
 | --- | --- | --- |
 | One card is not repeatable | M0 repeat test differs | Agree on a tolerance before M1 |
 | Little gain from full VRAM | M0 ceiling test shows a small difference | Reconsider at gate 1. The split then depends on M5 and M7 for speed |
-| Upstream changes `ncx` | A new Strata release | Stay on 0.2.44 until gate 2, then decide on an update |
+| Upstream changes `ncx` | A new Strata release | Decide on an update after each milestone; 0.2.47 is M9 |
 | AMD host crash | Reset or freeze during long sessions | Stop GPU runs and report. No new session tests until the cause is understood |
 
 This roadmap contains no dates. The work depends on when the cards are free, and no part of it has been built yet.

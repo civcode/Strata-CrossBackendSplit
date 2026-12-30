@@ -267,6 +267,9 @@ struct Spec2 {
         int w = std::max(cfg.max_t, cfg.wide_max_t);
         if ((!e.tier.full && !e.tier.direct_pin) || e.peer != nullptr) w = cfg.max_t;
         if (e.arch.cls == ncx::ArchClass::GB10 && !std::getenv("NCX_SPEC_WIDE_T")) w = cfg.max_t;
+#if defined(STRATA_MIXED_SPLIT)
+        if (e.mx && e.mx->pipe.on) w = std::min(w, std::min(cfg.max_t, strata::mixed_split::kPipeRows));  // windows started ahead have room for 8 rows
+#endif
         w = std::min({w, MAX_T, HIST_SLOTS, e.Tmax, std::max(1, e.max_ctx - e.pos - 1)});
         return std::max(1, w);
     }

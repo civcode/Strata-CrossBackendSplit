@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Is ncx without STRATA_MIXED_SPLIT still the base?  check_off_is_upstream.py [BASE]
 
-BASE (default: the commit that added the carried pinned copies) is upstream 0.2.44 plus that one fix. Every file of the
+BASE (default: a branch with one commit on upstream's release) is upstream 0.2.47 plus the carried pinned copies. Every file of the
 base under engine/ must read exactly the same once the STRATA_MIXED_SPLIT blocks are taken out. No compiler needed."""
 import re
 import subprocess
 import sys
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "origin/mistral/m0-pinned-checkpoints"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "origin/mistral/m9-pinned-0.2.47"
 MARK = "\n# ---- the mixed split ("
 
 

@@ -217,7 +217,7 @@ static int draft_worker(const std::string& model, const std::string& path) {
     (void)::setenv("NCX_ELASTIC_KV", "0", 1);
     size_t free_b = 0, total_b = 0;
     if (cudaSetDevice(0) != cudaSuccess || cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) { std::fprintf(stderr, "[ncx] drafter: the card is not available\n"); return 1; }
-    const double want = std::getenv("NCX_DRAFT_GIB") ? std::atof(std::getenv("NCX_DRAFT_GIB")) : default_mtp_hot_experts(0) >= NEXP ? 2.2 : 1.5;
+    const double want = std::getenv("NCX_DRAFT_GIB") ? std::atof(std::getenv("NCX_DRAFT_GIB")) : default_mtp_hot_experts(0, file_is_gguf(path)) < NEXP ? 1.5 : file_is_gguf(path) ? 2.9 : 2.2;
     if (free_b / 1073741824.0 < want) {  // asked first: an AMD card would push out other programs' memory instead of refusing
         std::fprintf(stderr, "[ncx] drafter: only %.1f GiB free on its card, %.1f needed. Take another card, or move layers away from this one\n", free_b / 1073741824.0, want);
         return 1;

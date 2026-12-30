@@ -20,7 +20,7 @@ bool NcxVision::load(const std::string& pack, bool use_gpu, std::string& err) {
     impl->gpu = use_gpu;
     return !pack.empty();
 }
-bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string& err) {
+bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string& err, const std::function<bool()>&) {
     const char* f = std::getenv("NCX_FAKE_VISION");
     if (!impl) { err = "not loaded"; return false; }
     if (impl->helper && f && !std::strcmp(f, "die-cpu") && ++impl->done == 2) std::_Exit(8);
@@ -50,3 +50,16 @@ bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& ou
 size_t NcxVision::vram_bytes() const { return 0; }
 size_t NcxVision::ram_bytes() const { return 0; }
 bool NcxVision::on_gpu() const { return impl && impl->gpu; }
+// upstream's encoder on demand (0.2.47): here it is simply loaded
+bool NcxVision::prepare_ondemand(const std::string& pack, bool use_gpu, std::string& err) { return load(pack, use_gpu, err); }
+bool NcxVision::ensure_gpu_loaded(std::string&) { return impl != nullptr; }
+void NcxVision::unload_gpu() {}
+void NcxVision::set_borrow_arena(void*, size_t) {}
+bool NcxVision::encode_cpu_fallback(const float* chw, int h, int w, std::vector<uint16_t>& out, int& gh, int& gw, std::string& err, const std::function<bool()>& stop) { return encode(chw, h, w, out, gh, gw, err, stop); }
+bool NcxVision::is_ondemand_gpu() const { return false; }
+bool NcxVision::is_warm_keep() const { return false; }
+void NcxVision::set_warm_keep(bool) {}
+size_t NcxVision::estimated_weight_bytes() const { return 0; }
+void NcxVision::release_scratch() {}
+size_t NcxVision::scratch_bytes_for(int, int) const { return 0; }
+size_t NcxVision::scratch_bytes_held() const { return 0; }

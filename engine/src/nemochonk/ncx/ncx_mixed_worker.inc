@@ -353,8 +353,8 @@ static int cmd_plan_stages(const std::string& model, int ctx, int tmax, NcKvType
     constexpr double GIB = 1073741824.0;
     const double base = std::min((double)tb, (double)fb + 0.78 * GIB) / GIB;  // as Engine::load
     const double budget = cap_gib > 0 ? std::min(base, cap_gib) : base;
-    const int hot = default_mtp_hot_experts(budget);
-    const double mtp = !drafter ? 0 : (hot > 0 && hot < NEXP) ? 0.36 : 1.07;   // as main() before Engine::load
+    const double mtp = !drafter ? 0 : mtp_plan_gib(budget, "");   // as main() before Engine::load
+    pe.kv_resident_arg = pe.kv_grow_arg = 0;                      // as a stage has it
     const auto tensors = pe.pack.tensors;
     const auto layers = pe.pack.layer_ids, moe = pe.pack.moe_ids;
     const auto experts = pe.pack.experts;

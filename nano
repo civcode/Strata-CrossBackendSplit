@@ -105,6 +105,8 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
     cfg["log"] = str(folder / f"{name}.log")
     if not ahead:
         cfg["env"]["NCX_SPLIT_AHEAD"] = "0"
+    if name.endswith("blender") or (len(stages) == 2 and any(PLACES.get(p, NVIDIA)[0] == AMD_1[0] for p in (vision_on, drafter))):
+        cfg["env"].setdefault("NCX_W2_COLSKIP", "0")  # since Strata 0.2.47 an AMD card uses spare memory to write faster (0.8 GiB a layer); here others need it
     if write:
         if not can.get("write_ahead"):
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")

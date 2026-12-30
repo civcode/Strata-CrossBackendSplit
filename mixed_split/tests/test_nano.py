@@ -204,6 +204,14 @@ class Nano(unittest.TestCase):
         for part in ('"3072"', '"-1"', '"NCX_SPLIT_AHEAD": "0"', '"NCX_SPLIT_WRITE_AHEAD": "1"'):
             self.assertIn(part, made[0][1])
 
+    def test_spare_memory_stays_free_where_others_need_it(self):
+        for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
+            self.write(path, ENGINE.format(backend, ', "far_drafter": true, "images": true, "picture_helper": true')).chmod(0o755)
+        for args, want in ((("triple-256k",), None), (("triple-256k", "--vision", "r9700-1"), None), (("triple-256k-blender",), "0"), (("dual-128k",), None),
+                           (("dual-128k", "--vision", "r9700-2"), "0"), (("dual-128k", "--drafter", "r9700-1"), "0"), (("dual-128k", "--drafter", "4070"), None)):
+            self.assertEqual(self.nano(*args, "--dry-run").returncode, 0)
+            self.assertEqual(json.loads((self.root / f"out/nano/{args[0]}.json").read_text())["env"].get("NCX_W2_COLSKIP"), want, args)
+
     def test_own_layers(self):
         def front(*args):
             r = self.nano(*args, "--dry-run")

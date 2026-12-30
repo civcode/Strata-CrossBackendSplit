@@ -131,6 +131,33 @@ def test_windows() -> None:
         check("identical for 4 of 4" in r.stdout, f"spec2 with {cut or 'one process'}", r.stdout[-300:] + r.stderr[-200:])
 
 
+def test_wide() -> None:
+    """Copied text is checked in windows of up to 32 rows (upstream 0.2.47): greedy, sampled, partly wrong, and in the middle of a session."""
+    ids = prompts()[1]
+    one = Serve("--spec", "0", "--ctx", "8192")
+    want = one.ask(ids, 400)[0]
+    hot = one.ask(ids, 300, "temperature=0.8 top_p=0.95 seed=7")[0]
+    after = one.ask(ids + want + ids[:40], 60)[0]
+    one.end()
+    wrong = [t if i % 37 else 1500 for i, t in enumerate(want)]
+    for cut in [(), (3,), (2, 3), (1, 1, 4)]:
+        for more in ({}, {"NCX_SPLIT_WRITE_AHEAD": "1"}):
+            if not cut and more:
+                continue
+            s = Serve("--spec", "1", *front(*cut), env={**more, "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})  # (long windows must be worth their time)
+            got = [s.ask(ids, 400, "predict=" + ",".join(map(str, g)))[0] for g in (want, want, wrong)]
+            got += [s.ask(ids, 300, "temperature=0.8 top_p=0.95 seed=7")[0], s.ask(ids + want + ids[:40], 60)[0]]
+            rc = s.end()
+            widest = max([int(ln.split("max_t=")[1]) for ln in s.err.splitlines() if "E9_WIDE_VERIFY" in ln] or [0])
+            check(rc == 0 and got == [want, want, want, hot, after], f"workers {cut}, {more or 'as it is'}: the same answers", f"rc {rc} {[g == w for g, w in zip(got, [want, want, want, hot, after])]} {s.err[-300:]}")
+            check(widest == 0 if more else widest > 16, "windows started ahead stay at 8 rows" if more else "windows of more than 16 rows", str(widest))
+    (W / "wide.txt").write_text(" ".join(map(str, ids + want)))
+    for place in ((), ("--draft-exe", str(NCX), "--draft-gpu", "0")):  # the toy drafter checks its cells after every long window
+        s = Serve("--dmtp5", "toy", "--spec", "1", *place, *front(2, 3), env={"FAKE_TRUTH": str(W / "wide.txt"), "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})
+        got = [s.ask(ids, 400, "predict=" + ",".join(map(str, g)))[0] for g in (want, wrong)] + [s.ask(ids, 400)[0], s.ask(ids + want + ids[:40], 60)[0]]
+        check(s.end() == 0 and got == [want] * 3 + [after] and "E9_WIDE_VERIFY" in s.err and "[toy drafter]" not in s.err, f"with the drafter {'by itself' if place else 'on the host'}", s.err[-400:])
+
+
 def test_server() -> None:
     """M2: the serve loop."""
     one = Serve("--spec", "0", "--prefix-cache", "0")

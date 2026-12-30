@@ -1,6 +1,6 @@
 # How the Mistral branches differ from upstream
 
-Reference: upstream Strata 0.2.44 (`464a7bde8`). Kept current by Chat AI.
+Reference: upstream Strata 0.2.47 (tag `v0.2.47`); before M9 (2026-12-30) it was 0.2.44 (`464a7bde8`). `mistral/m9-pinned-0.2.47` is the release plus the carried fix alone. Kept current by Chat AI.
 
 ## Carried fix (always on)
 
@@ -35,6 +35,7 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_serve.inc`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, conversations | Upstream's conversation cache (`--conversation-cache-mib`) works in a split: every stage keeps its part, the budget is the sum of all processes, only the host decides what goes. Off unless asked for: upstream's automatic size looks at one process. A request parks the live conversation before the workers go back or change. `NCX_SPLIT_TEST_LOSE_CHAT` for tests |
 | `ncx_pipe.inc` (new), `ncx_spec2.inc`, `ncx_mixed.inc`, `ncx_mixed_worker.inc`, `ncx_serve.inc`, windows | `NCX_SPLIT_WRITE_AHEAD=1`: the next check window starts on the guess that this one is right (`mixed_split/.../window_ahead.hpp`). Hooks in `spec2_cycle`: a window under way instead of new drafts, `pipe_ahead` before the check, the verdict after it, no cost measurement from a window started ahead. `NCX_WRITE_AHEAD_MIN` (0.3): how likely a guess must be. `NCX_SPLIT_TEST_GUESS`, `_SLOW_WINDOW`, `_NO_COPY` for tests |
 | `ncx_drafter.inc` (new), `ncx_dmtp.inc`, `ncx_spec2.inc`, `ncx_serve.inc`, `ncx_main.cu` | `--draft-exe EXE --draft-gpu CARD`: the MTP drafter in a process of its own on any card (`ncx draft-worker`, `mixed_split/.../draft_link.hpp`). Hooks at five places: the start of a request, written tokens, a draft step, the cells of written tokens, the cells of a kept conversation. Works without a split, too. Without the options nothing changes. |
+| `ncx_main.cu`, `Engine::load`; `ncx_spec2.inc` | A stage keeps its whole attention cache on its card, allocated at the start: upstream's cache that grows (NVIDIA) or lies in RAM (long contexts on small cards) is off in a split. Windows of up to 32 rows for copied text (new in 0.2.47) work in a split; with windows started ahead they stay at 8 |
 | `ncx_kernels.cu`, `ncx_kernels.hpp` | `launch_block_copy`: the copy of the recurrent state for the way back |
 | `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
 

@@ -114,6 +114,11 @@ void launch_decode_bf16(int code, const uint8_t* s, int rows, int cols, bool, co
 void launch_gemv_iq_bf16(int, const uint8_t* w, const bf16* x, int M, int N, int K, bool, float, bf16* y, cudaStream_t) {
     each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), mix(id16(w), 1))); });  // = nc_bf16_linear with the decoded weights
 }
+// prompts through 8-bit weights (upstream 0.2.47): decoded to them once per layer, the same rows as above
+void launch_decode_iq_to_q8_64(int, const uint8_t* s, int rows, int cols, int8_t* q, float*, cudaStream_t) { fits("decode to 8 bits", q, rows, cols, 1); fake::enqueue([=] { std::memcpy(q, s, 16); }); }
+void launch_pp_gemm_bf16(const int8_t* q, const float*, const bf16* x, int M, int N, int K, bool, bool, float, bf16* y, cudaStream_t) {
+    each(M, [=](int t) { wr(y + (size_t)t * N, mix(rd(x + (size_t)t * K), mix(id16(q), 1))); });
+}
 // logits: a favourite token and a few others, so that drafts from the history are right now and then
 void launch_gemv_iq_f32(int, const uint8_t* w, const bf16* x, int M, int N, int K, float* y, cudaStream_t) {
     each(M, [=](int t) {
@@ -174,6 +179,8 @@ bool launch_dsa_indexer_scores_fast(const bf16* q, const bf16* w, const bf16* c,
 static void topk(const float* sc, int32_t* o, int T, int k) { each(T, [=](int t) { wr(o + (size_t)t * k, rd(sc + (size_t)t * 2)); }); }
 bool launch_topk_par(const float* s, int, int32_t* o, int, int T, int k, uint32_t*, size_t, cudaStream_t) { topk(s, o, T, k); return true; }
 void launch_topk_det_fast(const float* s, int, int32_t* o, int, int T, int k, cudaStream_t) { topk(s, o, T, k); }
+bool launch_topk_det_fast_mb(const float*, int, int32_t*, int, int, int, cudaStream_t) { return false; }
+bool launch_dsa_indexer_topk_filtered(const bf16*, const bf16*, const bf16*, float*, size_t, int32_t*, int, int, int, int, int, cudaStream_t) { return false; }
 void launch_routed_experts(const ExpDesc* tab, const int* ids, const float* w, const bf16* z, int T, int K, float, const uint8_t*, ExpertScratch& sc, bf16* o, cudaStream_t) {
     fits("experts, zp", sc.zp, T, 768, 4);
     fits("experts, zh", sc.zh, T, 768, 4);

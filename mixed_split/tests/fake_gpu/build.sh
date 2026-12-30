@@ -19,7 +19,7 @@ sed -e '/^static void mtp_kv_only(.*{$/a if (toy_dmtp::on) { toy_dmtp::cells(e, 
 (cu $N/ncx/ncx_kernels.cu; cu $N/ncx/ncx_vision.cu; cu $N/ncx/ncx_peer.cu) & A=$!
 (cu $N/nc_kernels.cu; cu $N/nc_kquant_kernels.cu; cu $O/src/ncx_main.cu always) & B=$!
 wait $A; wait $B
-for f in $N/ncx/ncx_pack.cpp $N/ncx/ncx_vision_img.cpp $N/ncx/ncx_cpu_expert.cpp $E/src/spec/suffix_drafter.cpp; do cx $f; done
+for f in $N/ncx/ncx_sm120_stub.cpp $N/ncx/ncx_pack.cpp $N/ncx/ncx_vision_img.cpp $N/ncx/ncx_cpu_expert.cpp $E/src/spec/suffix_drafter.cpp; do cx $f; done
 cx $N/ncx/ncx_vision_cpu.cpp "-mavx2 -mfma -mf16c"
 for f in shared_region front_link worker_process; do cx $R/mixed_split/src/$f.cpp "" always; done
 for f in $Z/common/*.c $Z/decompress/*.c; do o=$O/z_$(basename $f .c).o; [ -f $o ] || gcc -O1 -w -DZSTD_DISABLE_ASM=1 -I$Z -I$Z/common -c $f -o $o; done
