@@ -1,6 +1,6 @@
 # Handoff m0031: how many guesses per window, and when to start early
 
-**Created by Claude Opus 5.6** (as Chat AI), 2026-12-30. **Starts only after report m0030.**
+**Created by Claude Opus 5.6** (as Chat AI), 2026-12-30.
 
 ## Tier
 2
@@ -11,16 +11,19 @@ Find the best setting for overlapping windows in agent work, thinking and tool c
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- Branch `mistral/m9-strata-0.2.47` with `mistral/windows` merged. `git fetch origin`, a clean `git status` (the Human User's untracked folder in `docs/bench-results/` does not count), `git pull --ff-only`. No new worktree.
+- Branch `mistral/m9-strata-0.2.47`. `git fetch origin`, a clean `git status` (the Human User's untracked folder in `docs/bench-results/` does not count), `git pull --ff-only`. No new worktree.
 - **Settings** (environment, passed on by `./nano`), each one number, or two: while thinking, for the rest.
   - `NCX_OVERLAP_DRAFTS` (new): the drafter's guesses per window, at most, also in the windows started early. Without it up to 3 in a normal one, more in an early one. Copied text is not limited, and may follow two or more guesses.
   - `NCX_WRITE_AHEAD_MIN` (0.3): how likely everything must be right before the next window starts early.
 - **From m0029:** a right early window saves about 10 ms, a wrong one costs 2.1 ms while thinking and 0.1 ms in tool calls. Only 10% of the thinking windows start early. **From Flash Next (report 0163):** one guess per window was best for thinking (114 against 103 tok/s with three), three for tool calls.
 - Every guess is checked, so the answers must not change.
+- **New since m0030:** with builds of Strata 0.2.47 `./nano` sets `NCX_DSA_FILTER=0`, `NCX_IDX_TILE=64` and `NCX_R4_EXPERTS=0` by itself. Values given in the shell win.
+- **Why m0030's answers differed below 128K (Chat AI, from the source, not yet proven):** not the search. The larger blocks take 48 MiB more on the 4070, and with that the room for the smallest second form of its experts (64 of them, about 230 MiB) was gone. The report's memory table shows it: 180 MiB more free with the switches on. That form rounds differently (report m0022).
 
 ## Tasks
 1. **Builds** as in handoff m0025, into the new folders `build-ncx-hip-win` and `build-ncx-cuda-win`. The same `build` in both, protocol 12. Then `check_off_is_upstream.py`, `test_nano.py`, `test_ncx_tools.py`, the stand-in group `write_ahead`.
 2. **Correctness,** temperature 0, `triple-256k --fast --build win`, the coding request and the file request of m0028: without the new setting, with `NCX_OVERLAP_DRAFTS=1 NCX_WRITE_AHEAD_MIN=0.15`, and with `NCX_OVERLAP_DRAFTS=1,3 NCX_WRITE_AHEAD_MIN=0.15,0.05`. All identical, otherwise stop and report.
+   - **Proof for m0030:** its requests of about 2,000, 50,000 and 100,000 tokens, `triple-256k --build v47`: as `./nano` starts it now, against `NCX_DSA_FILTER=1 NCX_IDX_TILE=16`. `NCX_R4_EXPERTS=0` on both sides, check it in the config. Expected: identical. If not, report the first token that differs and go on.
 3. **The replay of m0029** (`--start 110 --limit 40`), `--fast`, each from a fresh start with the timeline (`ncx_profile_run.py`) and `system_probe.py`, in this order:
 
    | Run | `NCX_OVERLAP_DRAFTS` | `NCX_WRITE_AHEAD_MIN` |
@@ -42,7 +45,7 @@ Find the best setting for overlapping windows in agent work, thinking and tool c
 - `draft`, `v47`, `prof` and the older builds are not changed, rebuilt or deleted; `nano`'s defaults stay.
 
 ## Hardware Test Budget
-85 minutes. If time runs short, leave out task 5, then `two`. Task 4 stays.
+90 minutes. If time runs short, leave out task 5, then `two`. Task 4 stays.
 
 ## Completion Criteria
 Tasks 1 to 5, or a stop named above, or a kernel message.

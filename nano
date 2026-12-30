@@ -118,6 +118,11 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
         skip = "off"  # the encoder or the drafter needs the memory
     if skip:
         cfg["env"]["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"
+    if knows(stages[-1][0], b"NCX_IDX_WIN"):  # Strata 0.2.47: long prompts search their keys once and in larger blocks (report m0030: 256K in 30.5 s instead of 48.5)
+        for key, value in (("NCX_DSA_FILTER", "0"), ("NCX_IDX_TILE", "64")):
+            cfg["env"][key] = os.environ.get(key, value)
+        # the 4070 has room for a second form of its experts or not, by a few MiB; it rounds differently, so answers would depend on that
+        cfg["env"].setdefault("NCX_R4_EXPERTS", os.environ.get("NCX_R4_EXPERTS", "0"))
     if write:
         if not can.get("write_ahead"):
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")

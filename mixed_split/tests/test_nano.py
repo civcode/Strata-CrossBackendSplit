@@ -207,6 +207,20 @@ class Nano(unittest.TestCase):
         for part in ('"3072"', '"-1"', '"NCX_SPLIT_AHEAD": "0"', '"NCX_SPLIT_WRITE_AHEAD": "1"'):
             self.assertIn(part, made[0][1])
 
+    def test_long_prompts(self):
+        """Builds with Strata 0.2.47 get the settings of report m0030, older ones do not; the shell's own values win."""
+        def env():
+            self.assertEqual(self.nano("triple-256k", "--dry-run").returncode, 0)
+            e = json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"]
+            return [e.get(k) for k in ("NCX_DSA_FILTER", "NCX_IDX_TILE", "NCX_R4_EXPERTS")]
+        self.assertEqual(env(), [None, None, None])
+        exe = self.root / "build-ncx-hip-draft/strata-nemochonk"
+        exe.write_text(exe.read_text() + "# NCX_IDX_WIN\n")
+        self.assertEqual(env(), ["0", "64", "0"])
+        os.environ["NCX_IDX_TILE"] = "16"
+        self.addCleanup(os.environ.pop, "NCX_IDX_TILE")
+        self.assertEqual(env(), ["0", "16", "0"])
+
     def test_spare_memory_stays_free_where_others_need_it(self):
         for path, backend in (("build-ncx-cuda-draft/ncx", "cuda"), ("build-ncx-hip-draft/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "far_drafter": true, "images": true, "picture_helper": true')).chmod(0o755)
