@@ -23,7 +23,7 @@ Please create a separate issue for everything else. If something did not work, t
    ```
 
 2. Post the output as a comment and complete the three lines at the end:
-   - **Status:** works, works with issues, does not work, or not tried yet
+   - **Status:** works, works with issues, or does not work
    - **Tests:** for example "chat", "a coding agent for an hour" or `./bench.sh`
    - **Notes:** anything that may help others with the same cards
 
