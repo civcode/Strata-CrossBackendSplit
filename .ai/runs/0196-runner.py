@@ -50,7 +50,7 @@ def configs():
         bad = [f'{k}: {o.get(k)}, expected {v}' for k, v in {'--max-context': '262144', '--front-layers': None if name == '2x' else '14', 'front:--expert-cache': None if name == '2x' else '7168'}.items() if o.get(k) != v]
         bad += c89.wrong('12', c) if name == '12' else []
         if name == '11' and (o.get('--pipeline-windows') != '0' or o.get('--vram-reserve-mib') not in (None, '700')): bad.append(f"--pipeline-windows {o.get('--pipeline-windows')}, --vram-reserve-mib {o.get('--vram-reserve-mib')}")
-        if name == '2x' and ('--front-exe' in o or c.get('gpu') != [0, 1] or o.get('--pipeline-windows') not in (None, '2')): bad.append(f"front stage, cards {c.get('gpu')} or --pipeline-windows {o.get('--pipeline-windows')}")
+        if name == '2x' and ('--front-exe' in o or not c.get('layer_split') or o.get('--pipeline-windows') not in (None, '2')): bad.append(f"front stage, layer_split {c.get('layer_split')} or --pipeline-windows {o.get('--pipeline-windows')}")
         bad += [f'{k} is set' for k in (KEY, 'STRATA_PIPELINE_DEBUG', 'STRATA_ENGINE_NICE') if k in e or k in os.environ]
         if e.get('HSA_ENABLE_SDMA') != '0' or c.get('drafting') != 'mtp' or (c.get('parallel') or 1) != 1: bad.append('SDMA, drafter or parallel')
         if bad: m.stop(f'{name} is not the expected configuration: ' + ', '.join(bad))
@@ -63,7 +63,7 @@ def configs():
             e['STRATA_MIXED_PF_PLAN'] = '700'            # as setup writes it
         made[name] = c
         print(f"\n{name}: options " + ', '.join(f'{k} {v}'.strip() for k, v in sorted(options(a).items()) if '/' not in v))
-        print('  env: ' + ' '.join(f'{k}={v}' for k, v in sorted(e.items()) if '/' not in str(v)), '| layer_split', c.get('layer_split'))
+        print('  env: ' + ' '.join(f'{k}={v}' for k, v in sorted(e.items()) if '/' not in str(v)), '| layer_split', c.get('layer_split'), '| gpu', c.get('gpu'))
     (O / 'configs').mkdir(parents=True, exist_ok=True)
     SWITCH.write_text('pw=2 awake=0\n')
     for name in PLAN:
