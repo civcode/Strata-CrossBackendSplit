@@ -114,6 +114,13 @@ is inside `#if defined(STRATA_MIXED_SPLIT)`. Built without that option, these fi
 backported upstream changes; [`mixed_split/tools/check_off_is_vanilla.py`](../mixed_split/tools/check_off_is_vanilla.py)
 checks this without a GPU. The full list of changes and the reasons for them: [.ai/DIVERGENCE.md](../.ai/DIVERGENCE.md).
 
+## Experts that do not fit into VRAM
+
+Each card keeps as many of its layers' experts in VRAM as fit. The others stay in RAM, as in vanilla Strata: during prompt
+processing they are streamed to the card over PCIe, and during token generation the CPU computes most of them in place
+while the card fetches a smaller share. Both take longer than an expert in VRAM. The split helps because the VRAM of all
+cards holds more of them.
+
 ## What crosses between the two processes
 
 The overview in the [README](../README.md) shows the order of the steps. This section lists the exact paths.

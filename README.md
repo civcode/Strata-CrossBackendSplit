@@ -11,13 +11,13 @@ model across CUDA and HIP.
 
 ## Why split across backends
 
-- **More memory for the model.** The VRAM of all cards counts, so more of the model stays on the cards and less is left to
-  the CPU and RAM.
+- **More memory for the model.** The VRAM of all cards counts.
 - **Each card uses its own backend.** The NVIDIA card runs CUDA and the AMD cards run HIP, each with the code written for
   it, instead of one common backend for both.
 - **The cards work at the same time.** They overlap when reading prompts and can also overlap when generating tokens.
 
-It helps most when a model doesn't fit on one card. If it does, the fastest card alone can be just as fast.
+It helps most when a model doesn't fit on one card. The *experts* that don't fit stay in RAM, and that slows down both
+prompt processing and token generation. If the model does fit, the fastest card alone can be just as fast.
 
 ## How it works
 
