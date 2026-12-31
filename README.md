@@ -9,6 +9,17 @@ model across CUDA and HIP.
 > **Preview.** Linux only, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
 
+## Why split across backends
+
+- **More memory for the model.** The VRAM of all cards counts, so more of the model stays on the cards and less is left to
+  the CPU and RAM.
+- **Each card uses its own backend.** The NVIDIA card runs CUDA and the AMD cards run HIP, each with the code written for
+  it, instead of one common backend for both.
+- **The cards work at the same time.** They overlap when reading prompts and can also overlap when writing.
+
+It helps most when a model doesn't fit on one card. If it does, the fastest card alone can be just as fast and use less
+power.
+
 ## How it works
 
 Strata can already split a model's layers over several cards of one make. The cross-backend split, called *mixed split*
