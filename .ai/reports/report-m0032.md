@@ -40,6 +40,15 @@ Eligible order: 13,14,13, 12,15,13, 13,16,11, 12,16,12, 13,15,12, 14,14,12.
 | C-03-12-15-13 | 12,15,13 | default | 57.9 / 95.2 | 1.8 / 10.0 | 36.6 / 59.1 | 98.3 / 154.7 / 9748.5 | 2.67 / 0.077 | 95.2 / 86.3 | measured | 36.1 / 58.2 | 49.4 / 60.2 |
 | C-04-13-14-13 | 13,14,13 | default | 51.2 / 83.5 | 1.9 / 4.1 | 36.3 / 56.7 | 101.1 / 162.9 / 9747.0 | 2.55 / 0.076 | 96.0 / 102.5 | measured | 35.8 / 56.1 | 46.6 / 57.7 |
 
+## Part D
+
+| Run | Layers | Mode | Loudest fan % D/P | Spread pp D/P | Sound dB(A) D/P | tok/s think / tool / prefill | GPU J/tok D/P | AMD2/AMD1 RPM % D/P | Decision | Sound L90 D/P | Sound peak 10s D/P |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| D-01-13-14-13 | 13,14,13 | 4070 drafter | 53.9 / 98.8 | 2.3 / 5.8 | 36.7 / 56.6 | 104.0 / 165.3 / 9745.1 | 2.50 / 0.076 | 93.9 / 102.1 | measured | 36.1 / 55.7 | 48.0 / 58.2 |
+| D-02-14-14-12 | 14,14,12 | 4070 drafter | 49.1 / 99.9 | 4.1 / 25.8 | 36.3 / 53.1 | 107.0 / 160.5 / 9086.7 | 2.53 / 0.075 | 89.3 / 73.2 | measured | 35.9 / 52.2 | 45.9 / 57.1 |
+
+4070 placement did not replace the candidate’s last-card placement. 13,14,13: in; 14,14,12: in
+
 ## Today: starting-to-ending repeat scatter
 
 The ranges below are the observed scatter, not a confidence interval. A layout change smaller than this scatter is not a finding.
@@ -140,6 +149,18 @@ Not completed.
 | C-04-13-14-13 | prefill | 4070 | 241.6 | 61.9 / 83.5 | 2007.9 / 2582.7 | 74.0 | 93.2 | — |
 | C-04-13-14-13 | prefill | R9700-1 | 247.7 | 57.8 / 59.8 | 2896.0 / 2991.9 | 98.0 | 85.0 | — |
 | C-04-13-14-13 | prefill | R9700-2 | 221.1 | 61.2 / 63.0 | 2969.4 / 3074.1 | 102.0 | 86.0 | — |
+| D-01-13-14-13 | decode | 4070 | 85.9 | 31.3 / 53.9 | 1037.7 / 1681.7 | 66.0 | 22.8 | 25.3 |
+| D-01-13-14-13 | decode | R9700-1 | 89.4 | 29.1 / 40.8 | 1410.0 / 1952.4 | 86.0 | 30.1 | 32.5 |
+| D-01-13-14-13 | decode | R9700-2 | 95.3 | 29.0 / 34.9 | 1323.9 / 1597.3 | 87.0 | 36.6 | 41.0 |
+| D-01-13-14-13 | prefill | 4070 | 243.2 | 63.1 / 98.8 | 2063.4 / 3361.4 | 74.0 | 95.0 | — |
+| D-01-13-14-13 | prefill | R9700-1 | 246.4 | 57.3 / 59.3 | 2865.8 / 2960.0 | 97.0 | 84.7 | — |
+| D-01-13-14-13 | prefill | R9700-2 | 220.4 | 60.5 / 62.7 | 2926.0 / 3058.3 | 102.0 | 85.9 | — |
+| D-02-14-14-12 | decode | 4070 | 91.5 | 31.2 / 49.1 | 1038.3 / 1597.9 | 64.0 | 23.7 | 27.0 |
+| D-02-14-14-12 | decode | R9700-1 | 93.8 | 28.5 / 42.0 | 1385.6 / 2050.4 | 84.0 | 32.7 | 35.8 |
+| D-02-14-14-12 | decode | R9700-2 | 89.1 | 27.1 / 31.8 | 1236.8 / 1450.8 | 79.0 | 32.4 | 36.0 |
+| D-02-14-14-12 | prefill | 4070 | 245.1 | 70.1 / 99.9 | 2327.4 / 3511.8 | 74.0 | 95.2 | — |
+| D-02-14-14-12 | prefill | R9700-1 | 240.9 | 56.6 / 58.8 | 2827.2 / 2941.6 | 98.0 | 83.8 | — |
+| D-02-14-14-12 | prefill | R9700-2 | 172.2 | 44.2 / 44.7 | 2069.9 / 2104.8 | 91.0 | 73.4 | — |
 | B-idle | idle | 4070 | 7.5 | 0.5 / 30.1 | 16.7 / 1001.5 | 45.0 | 0.0 | — |
 | B-idle | idle | R9700-1 | 12.4 | 24.7 / 24.7 | 1199.9 / 1211.8 | 69.0 | 1.1 | — |
 | B-idle | idle | R9700-2 | 13.5 | 24.7 / 24.7 | 1118.1 / 1127.1 | 61.0 | 0.9 | — |
@@ -151,7 +172,7 @@ Not completed.
 
 ## Safety and execution
 
-- `after_run.py`: 27/27 logged checks normal; 27 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
+- `after_run.py`: 29/29 logged checks normal; 29 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
 - Kernel: no new amdgpu or NVRM message found in the checked intervals. Permitted workqueue notices: 2 (00:42:42: 131 times, 02:53:30: 2051 times).
 - All GPU starts used `HSA_ENABLE_SDMA=0`. Cooperative shutdown only; no SIGKILL was sent to a GPU process. The local server interlock blocked force-kill paths without changing the engine or `nano`.
 - No changes to clocks, power limits, fan curves, meter settings or existing builds. Raw logs, traces and private inputs/outputs stay under `out/handoff-m0032/`.
