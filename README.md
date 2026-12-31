@@ -197,10 +197,6 @@ To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs
 record, written for AI agents to pick up, is in [.ai/](.ai/). Problems that also happen with vanilla Strata belong
 [upstream](https://github.com/Niko1221/Strata/issues).
 
-The aim is a change Strata can take over, so the rules follow Strata's own: the mixed split is opt-in, every engine
-change sits behind the `STRATA_MIXED_SPLIT` build flag, and with that flag off the build is vanilla Strata
-(`mixed_split/tools/check_off_is_vanilla.py` checks this). Please keep contributions in that shape.
-
 ## Learn more
 
 | | |
