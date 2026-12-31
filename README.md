@@ -88,7 +88,7 @@ The "Wanted" rows are examples. Any other combination of NVIDIA and AMD cards is
 1. Run `python3 mixed_split/tools/mixed_info.py --hardware`. It prints your model, cards and software
    versions.
 2. Post the output in the pinned issue
-   **[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues)** and tell us how it went.
+   **[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues/1)** and tell us how it went.
 
 The output contains no serial numbers, and user names, computer names and home folders are replaced. Results from
 systems where something did not work are equally valuable.
