@@ -1,0 +1,124 @@
+# Report m0032: triple-256k layer and drafter balance
+
+Keep `14,14,12` with the drafter on the second R9700 for `triple-256k`; no alternative was verified for peak fan, sound or speed.
+
+Layer order: 4070 Ti SUPER / first R9700 / second R9700. Today uses `14,14,12`, drafter on the second R9700. All measurements use `win` (engine `0.1.99-c619d9fa071d`), `--zero-skip off`, and the default overlapped prefill unless noted. Nano defaults are unchanged.
+
+Decode (D) is the timed C++ replay (own answers at recorded sampling); Part F uses the 73-request slice. Prefill (P) uses successive uncached ~196K prompts, one output token, ≥3 minutes; the first minute is excluded. Power is GPU-only. Decode J/tok divides by generated tokens and excludes untimed cache preparation; prefill divides by new input tokens for whole requests after warm-up. Fan spread is the difference of the mean settings on the highest and lowest card. 4070 RPM is the greater intended RPM of its two NVML fan channels, not a tachometer reading; AMD RPM is from hwmon. Peak 10s is the highest rolling 10-second average, energy-weighted for sound. Sound is dB(A) only; ambient sound is included.
+
+## Layout screen (B and C)
+
+| Layers | Loudest fan % D/P | Spread pp D/P | Sound dB(A) D/P | tok/s think / tool / prefill | GPU J/tok D/P | AMD2/AMD1 RPM % D/P | Decision |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 14,14,12 | 52.3 / 97.7 | 3.6 / 22.8 | 36.8 / 52.9 | 102.6 / 167.4 / 9086.8 | 2.63 / 0.075 | 88.7 / 74.9 | in |
+| 13,15,12 | 51.3 / 96.9 | 3.4 / 17.7 | 36.8 / 57.9 | 121.4 / 160.5 / 9676.7 | 2.43 / 0.076 | 89.2 / 68.3 | in: tools -4.1% within today’s scatter |
+| 13,14,13 | 56.3 / 78.5 | 2.7 / 4.7 | 36.5 / 56.7 | 101.1 / 160.1 / 9750.8 | 2.57 / 0.076 | 98.9 / 105.1 | in: tools -4.4% within today’s scatter |
+| 12,16,12 | 47.3 / 93.2 | 2.9 / 22.5 | 36.0 / 57.3 | 99.3 / 154.1 / 8839.8 | 2.66 / 0.078 | 85.5 / 60.5 | in: thinking -3.2% within today’s scatter, tools -8.0% within today’s scatter |
+| 12,15,13 | 44.1 / 67.7 | 1.4 / 15.5 | 36.5 / 58.9 | 100.7 / 155.0 / 9752.4 | 2.59 / 0.077 | 97.1 / 86.2 | in: tools -7.4% within today’s scatter |
+| 13,16,11 | 46.2 / 94.7 | 3.9 / 22.3 | 36.3 / 57.4 | 100.9 / 161.7 / 9214.9 | 2.60 / 0.076 | 85.1 / 60.7 | in: tools -3.5% within today’s scatter |
+
+Eligible order: 12,15,13, 13,14,13, 13,16,11, 12,16,12, 13,15,12, 14,14,12. 
+
+## Part B
+
+| Run | Layers | Mode | Loudest fan % D/P | Spread pp D/P | Sound dB(A) D/P | tok/s think / tool / prefill | GPU J/tok D/P | AMD2/AMD1 RPM % D/P | Decision | Sound L90 D/P | Sound peak 10s D/P |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| B-01-14-14-12 | 14,14,12 | default | 54.5 / 95.8 | 2.5 / 21.7 | 37.2 / 52.8 | 102.4 / 158.5 / 9087.7 | 2.55 / 0.075 | 92.8 / 75.5 | measured | 36.1 / 51.3 | 46.9 / 56.1 |
+| B-02-13-15-12 | 13,15,12 | default | 51.3 / 96.9 | 3.4 / 17.7 | 36.8 / 57.9 | 121.4 / 160.5 / 9676.7 | 2.43 / 0.076 | 89.2 / 68.3 | measured | 36.1 / 56.7 | 64.1 / 59.3 |
+| B-03-13-14-13 | 13,14,13 | default | 56.3 / 78.5 | 2.7 / 4.7 | 36.5 / 56.7 | 101.1 / 160.1 / 9750.8 | 2.57 / 0.076 | 98.9 / 105.1 | measured | 35.9 / 56.2 | 50.9 / 57.5 |
+| B-04-12-16-12 | 12,16,12 | default | 47.3 / 93.2 | 2.9 / 22.5 | 36.0 / 57.3 | 99.3 / 154.1 / 8839.8 | 2.66 / 0.078 | 85.5 / 60.5 | measured | 35.5 / 56.3 | 46.5 / 58.3 |
+| B-05-12-15-13 | 12,15,13 | default | 44.1 / 67.7 | 1.4 / 15.5 | 36.5 / 58.9 | 100.7 / 155.0 / 9752.4 | 2.59 / 0.077 | 97.1 / 86.2 | measured | 36.1 / 58.1 | 47.1 / 59.5 |
+| B-06-13-16-11 | 13,16,11 | default | 46.2 / 94.7 | 3.9 / 22.3 | 36.3 / 57.4 | 100.9 / 161.7 / 9214.9 | 2.60 / 0.076 | 85.1 / 60.7 | measured | 35.8 / 56.3 | 46.9 / 58.5 |
+| B-07-14-14-12 | 14,14,12 | default | 50.0 / 99.6 | 4.8 / 23.9 | 36.3 / 53.0 | 102.7 / 176.4 / 9085.9 | 2.72 / 0.075 | 84.5 / 74.3 | measured | 35.7 / 51.8 | 44.2 / 56.7 |
+
+## Today: starting-to-ending repeat scatter
+
+The ranges below are the observed scatter, not a confidence interval. A layout change smaller than this scatter is not a finding.
+
+| Measure | Low | High | Range width |
+| --- | --- | --- | --- |
+| thinking | 102.4 | 102.7 | 0.3 |
+| tools | 158.5 | 176.4 | 17.8 |
+| prefill_tps | 9085.9 | 9087.7 | 1.8 |
+| decode peak_pct | 50.0 | 54.5 | 4.5 |
+| decode spread | 2.5 | 4.8 | 2.2 |
+| decode jpt | 2.5 | 2.7 | 0.2 |
+| decode rpm_ratio | 84.5 | 92.8 | 8.4 |
+| decode dB(A) | 36.3 | 37.2 | 0.9 |
+| prefill peak_pct | 95.8 | 99.6 | 3.8 |
+| prefill spread | 21.7 | 23.9 | 2.2 |
+| prefill jpt | 0.1 | 0.1 | 0.0 |
+| prefill rpm_ratio | 74.3 | 75.5 | 1.2 |
+| prefill dB(A) | 52.8 | 53.0 | 0.2 |
+
+## Part E: answer checks
+
+Not completed.
+
+## Sound in the idle room
+
+| Sample | Seconds | Median dB(A) | L90 | Peak 10s | Readings |
+| --- | --- | --- | --- | --- | --- |
+| B-idle | 600 | 35.0 | 34.7 | 54.5 | 601 |
+
+## Per-card measurements
+
+| Run | Load | Card | W | Fan % mean / peak 10s | RPM mean / peak 10s | Max °C | Sampled busy % | Trace working % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| B-01-14-14-12 | decode | 4070 | 87.4 | 31.3 / 54.5 | 1042.7 / 1780.9 | 65.0 | 20.7 | 21.4 |
+| B-01-14-14-12 | decode | R9700-1 | 92.0 | 29.1 / 35.7 | 1407.1 / 1714.7 | 82.0 | 32.9 | 35.7 |
+| B-01-14-14-12 | decode | R9700-2 | 93.3 | 28.7 / 32.9 | 1306.4 / 1517.5 | 74.0 | 37.7 | 42.2 |
+| B-01-14-14-12 | prefill | 4070 | 243.8 | 66.1 / 95.8 | 2169.7 / 3253.7 | 74.0 | 94.5 | — |
+| B-01-14-14-12 | prefill | R9700-1 | 239.1 | 55.3 / 57.4 | 2759.3 / 2870.6 | 99.0 | 83.8 | — |
+| B-01-14-14-12 | prefill | R9700-2 | 174.3 | 44.5 / 44.8 | 2084.1 / 2107.1 | 94.0 | 74.6 | — |
+| B-02-13-15-12 | decode | 4070 | 83.8 | 31.0 / 51.3 | 1029.2 / 1606.5 | 65.0 | 19.3 | 20.1 |
+| B-02-13-15-12 | decode | R9700-1 | 99.3 | 29.1 / 45.4 | 1415.6 / 2243.0 | 91.0 | 34.8 | 37.3 |
+| B-02-13-15-12 | decode | R9700-2 | 95.5 | 27.6 / 32.9 | 1262.4 / 1526.2 | 81.0 | 37.7 | 41.9 |
+| B-02-13-15-12 | prefill | 4070 | 241.2 | 65.4 / 96.9 | 2132.8 / 3285.3 | 74.0 | 93.2 | — |
+| B-02-13-15-12 | prefill | R9700-1 | 281.0 | 66.2 / 67.1 | 3372.2 / 3425.9 | 99.0 | 93.3 | — |
+| B-02-13-15-12 | prefill | R9700-2 | 182.1 | 48.5 / 51.2 | 2303.5 / 2440.4 | 95.0 | 77.0 | — |
+| B-03-13-14-13 | decode | 4070 | 82.9 | 31.2 / 56.3 | 1040.3 / 1849.3 | 63.0 | 19.3 | 19.8 |
+| B-03-13-14-13 | decode | R9700-1 | 90.7 | 28.5 / 40.8 | 1385.3 / 2003.1 | 85.0 | 30.5 | 32.3 |
+| B-03-13-14-13 | decode | R9700-2 | 101.6 | 29.8 / 42.0 | 1369.9 / 1954.7 | 85.0 | 42.0 | 47.2 |
+| B-03-13-14-13 | prefill | 4070 | 241.4 | 61.8 / 78.5 | 2003.8 / 2523.7 | 73.0 | 93.2 | — |
+| B-03-13-14-13 | prefill | R9700-1 | 245.9 | 57.5 / 59.8 | 2882.8 / 2991.5 | 98.0 | 84.5 | — |
+| B-03-13-14-13 | prefill | R9700-2 | 220.5 | 62.3 / 63.8 | 3030.1 / 3129.5 | 102.0 | 86.0 | — |
+| B-04-12-16-12 | decode | 4070 | 75.9 | 30.4 / 35.7 | 1012.4 / 1161.6 | 60.0 | 16.9 | 16.6 |
+| B-04-12-16-12 | decode | R9700-1 | 107.0 | 30.1 / 47.3 | 1466.9 / 2349.6 | 89.0 | 37.7 | 40.9 |
+| B-04-12-16-12 | decode | R9700-2 | 91.8 | 27.5 / 31.8 | 1254.6 / 1449.8 | 75.0 | 36.4 | 41.8 |
+| B-04-12-16-12 | prefill | 4070 | 207.5 | 44.4 / 93.2 | 1471.9 / 3161.3 | 75.0 | 73.1 | — |
+| B-04-12-16-12 | prefill | R9700-1 | 284.9 | 66.3 / 67.7 | 3375.2 / 3450.9 | 99.0 | 94.9 | — |
+| B-04-12-16-12 | prefill | R9700-2 | 169.4 | 43.8 / 44.7 | 2040.6 / 2102.2 | 91.0 | 73.3 | — |
+| B-05-12-15-13 | decode | 4070 | 75.2 | 30.7 / 42.4 | 1018.3 / 1308.6 | 57.0 | 18.3 | 16.4 |
+| B-05-12-15-13 | decode | R9700-1 | 96.1 | 29.2 / 44.1 | 1423.7 / 2163.4 | 90.0 | 33.7 | 36.2 |
+| B-05-12-15-13 | decode | R9700-2 | 99.0 | 30.1 / 43.9 | 1382.1 / 2044.4 | 84.0 | 40.6 | 46.6 |
+| B-05-12-15-13 | prefill | 4070 | 221.1 | 51.0 / 63.4 | 1664.2 / 2052.7 | 74.0 | 81.6 | — |
+| B-05-12-15-13 | prefill | R9700-1 | 281.3 | 66.4 / 67.7 | 3386.4 / 3450.9 | 98.0 | 94.1 | — |
+| B-05-12-15-13 | prefill | R9700-2 | 217.6 | 60.4 / 62.0 | 2919.3 / 3016.3 | 97.0 | 85.7 | — |
+| B-06-13-16-11 | decode | 4070 | 82.1 | 30.9 / 45.4 | 1031.2 / 1506.5 | 61.0 | 18.7 | 19.8 |
+| B-06-13-16-11 | decode | R9700-1 | 99.8 | 29.8 / 46.2 | 1451.3 / 2281.7 | 82.0 | 35.8 | 39.3 |
+| B-06-13-16-11 | decode | R9700-2 | 89.5 | 27.1 / 31.8 | 1235.7 / 1450.6 | 77.0 | 35.4 | 40.2 |
+| B-06-13-16-11 | prefill | 4070 | 233.5 | 60.2 / 94.7 | 1963.4 / 3193.0 | 74.0 | 88.2 | — |
+| B-06-13-16-11 | prefill | R9700-1 | 285.0 | 66.0 / 67.1 | 3360.8 / 3423.1 | 98.0 | 94.7 | — |
+| B-06-13-16-11 | prefill | R9700-2 | 159.8 | 43.8 / 44.7 | 2040.3 / 2102.0 | 89.0 | 68.5 | — |
+| B-07-14-14-12 | decode | 4070 | 86.7 | 31.2 / 50.0 | 1033.9 / 1507.9 | 65.0 | 21.7 | 21.1 |
+| B-07-14-14-12 | decode | R9700-1 | 91.6 | 29.5 / 40.0 | 1430.0 / 1952.5 | 81.0 | 32.1 | 35.3 |
+| B-07-14-14-12 | decode | R9700-2 | 92.0 | 26.5 / 31.8 | 1207.8 / 1452.8 | 79.0 | 36.6 | 42.8 |
+| B-07-14-14-12 | prefill | 4070 | 245.1 | 68.3 / 99.6 | 2253.9 / 3485.1 | 74.0 | 94.9 | — |
+| B-07-14-14-12 | prefill | R9700-1 | 240.6 | 56.0 / 58.2 | 2797.8 / 2909.8 | 99.0 | 84.4 | — |
+| B-07-14-14-12 | prefill | R9700-2 | 170.3 | 44.4 / 44.9 | 2080.0 / 2115.8 | 93.0 | 72.6 | — |
+| B-idle | idle | 4070 | 7.5 | 0.5 / 30.1 | 16.7 / 1001.5 | 45.0 | 0.0 | — |
+| B-idle | idle | R9700-1 | 12.4 | 24.7 / 24.7 | 1199.9 / 1211.8 | 69.0 | 1.1 | — |
+| B-idle | idle | R9700-2 | 13.5 | 24.7 / 24.7 | 1118.1 / 1127.1 | 61.0 | 0.9 | — |
+
+## Decisions and omissions
+
+- Ranking uses mean run metrics within each layout; an R9700 hotspot ≥105 °C in any part of a run excludes it. The 3 pp and 2 pp tie bands are applied in order. The energy tiebreaker is the unweighted mean of the per-load GPU J/tok. Temperature shutdowns are not retried.
+
+## Safety and execution
+
+- `after_run.py`: 23/23 logged checks normal; 23 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
+- Kernel: no new amdgpu or NVRM message found in the checked intervals. Permitted workqueue notices: 1 (00:42:42: 131 times).
+- All GPU starts used `HSA_ENABLE_SDMA=0`. Cooperative shutdown only; no SIGKILL was sent to a GPU process. The local server interlock blocked force-kill paths without changing the engine or `nano`.
+- No changes to clocks, power limits, fan curves, meter settings or existing builds. Raw logs, traces and private inputs/outputs stay under `out/handoff-m0032/`.
+
