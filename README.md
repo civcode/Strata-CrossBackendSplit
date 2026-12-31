@@ -5,11 +5,6 @@
 Strata-CrossBackendSplit is a fork of [Strata](https://github.com/Niko1221/Strata), a local inference engine. It adds a
 split across CUDA and HIP; everything else is Strata as it is.
 
-> [!NOTE]
-> **Not a competing fork.** Strata-CrossBackendSplit is where this feature is developed and tested with the community.
-> If it proves useful, reliable and maintainable, and the Strata maintainer is interested, the goal is to contribute it
-> back to [Strata](https://github.com/Niko1221/Strata).
-
 > [!IMPORTANT]
 > **Preview.** Linux only, tested on one machine. See
 > **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for setup and known issues.
@@ -192,6 +187,9 @@ Pull requests are welcome, and so are issues that come with logs and the steps t
 output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with paths and names
 removed); for a report that it works, or about speed, add the report of `./bench.sh`. To share only which cards you run,
 see [Hardware compatibility](#hardware-compatibility).
+
+Parts of the cross-backend split may find their way back to [Strata](https://github.com/Niko1221/Strata), if they prove
+reliable and the maintainer is interested.
 
 To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works),
 [.ai/DIVERGENCE.md](.ai/DIVERGENCE.md) (every change against vanilla Strata and why) and
