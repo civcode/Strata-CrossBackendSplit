@@ -255,9 +255,9 @@ struct NcxMixed {
     }
     void pipe_take(Engine& e, int T);
     /// NCX_KEEP_GPU_AWAKE_EVERY_MS (0 = off): during an answer a card that waits for its next window gets an empty kernel that often.  After 2 ms of
-    /// rest an R9700 starts its next kernel 0.3 ms late, after 5 ms 0.45; a 4070 needs no help (report m0036: 5 to 6% shorter windows).
+    /// rest an R9700 starts its next kernel 0.3 ms late, after 5 ms 0.45; a 4070 needs no help (reports m0036, m0037: 4 to 6% shorter windows).
 #if defined(STRATA_USE_HIP)
-    const double awake_default_ms = pipe_wanted ? 1 : 0;  // (without overlap not measured yet: handoff m0037)
+    const double awake_default_ms = 1;
 #else
     const double awake_default_ms = 0;
 #endif
