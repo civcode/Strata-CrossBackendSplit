@@ -46,15 +46,15 @@ The pictures on this page show the split for Qwen3.8-Flash-Next. Other models us
 Splitting a model over cards only pays off if no card waits for another. The mixed split overlaps their work in the
 two places where it matters.
 
-**Reading your prompt.** A long prompt is read in parts. While the AMD cards work on one part, the NVIDIA card
+**Prompt processing.** A long prompt is read in parts. While the AMD cards work on one part, the NVIDIA card
 already computes the next, using two buffers in turn.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-reading-dark.svg">
-  <img alt="Reading a prompt: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/cross-backend-reading-light.svg">
+  <img alt="Prompt processing: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/cross-backend-reading-light.svg">
 </picture>
 
-**Writing the answer.** Strata guesses a few words ahead and then checks the guesses all at once, which is much
+**Token generation.** Strata guesses a few words ahead and then checks the guesses all at once, which is much
 faster than producing one word at a time. It can also start the next round of guesses before the current check is
 finished. If the check confirms the guesses, this early start is kept; if not, it is undone. The mixed split uses it by
 default with two or more AMD cards. With one AMD card it is a preview option, and the next round starts after the check.
@@ -62,7 +62,7 @@ Requests with repetition penalties always run one round at a time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-writing-dark.svg">
-  <img alt="Writing an answer: round 2 starts on the NVIDIA card while the AMD card still checks the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/cross-backend-writing-light.svg">
+  <img alt="Token generation: round 2 starts on the NVIDIA card while the AMD card still checks the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/cross-backend-writing-light.svg">
 </picture>
 
 ## Performance
