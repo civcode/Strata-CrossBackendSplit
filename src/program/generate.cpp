@@ -223,6 +223,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
 #include "strata/mixed_split/cache_budget.hpp"
+#include "strata/mixed_split/keep_awake.hpp"
 #include "strata/mixed_split/front_session.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/worker_process.hpp"
@@ -20511,6 +20512,12 @@ int main(int argc, char** argv) {
                 const char* v = pipe_dbg_env("STRATA_PIPELINE_FORCE_MISS");
                 return v ? std::max(0, std::atoi(v)) : 0;
             }();
+#if defined(STRATA_MIXED_SPLIT)
+            double req_awake_ms = [] {   // MIXED SPLIT: see KeepAwake in the pipelined loop (the switch file: "awake=<ms>")
+                const char* v = std::getenv("STRATA_MIXED_KEEP_AWAKE_MS");
+                return strata::mixed_split::KeepAwake::interval(v != nullptr ? std::atof(v) : 0.0);
+            }();
+#endif
             if (static const char* sw = pipe_dbg_env("STRATA_PIPELINE_SWITCH"); sw != nullptr && pipe) {
                 if (std::FILE* f = std::fopen(sw, "r")) {
                     char buf[256] = {};
@@ -20521,6 +20528,10 @@ int main(int argc, char** argv) {
                     if (const char* q = std::strstr(buf, "theta=")) pl_theta = (float) std::atof(q + 6);
                     if (const char* q = std::strstr(buf, "force_miss=")) pl_force_miss = std::max(0, std::atoi(q + 11));
                     if (const char* q = std::strstr(buf, "short_read=")) req_short_read = std::max(0LL, std::atoll(q + 11));
+#if defined(STRATA_MIXED_SPLIT)
+                    if (const char* q = std::strstr(buf, "awake=")) req_awake_ms = strata::mixed_split::KeepAwake::interval(std::atof(q + 6));
+                    std::fprintf(stderr, "strata pipeline switch: keep awake %.2f ms\n", req_awake_ms);
+#endif
                     std::fprintf(stderr, "strata pipeline switch: pw=%d theta=%.3f force_miss=%d short_read=%lld\n", pl_pw,
                                  pl_theta, pl_force_miss, (long long) req_short_read);
                 }
@@ -22153,6 +22164,12 @@ int main(int argc, char** argv) {
                 const bool mixed_gate = front_lb >= 2 && mixed_gate_env;   // 1+1's c3 and the host-card stages (1+2)
                 bool chain_gate = false;   // the chain in flight is held at A's drafts until the gate decides
                 int64_t gate_on = 0, gate_off = 0;
+                // MIXED SPLIT, STRATA_MIXED_KEEP_AWAKE_MS=X (unset or 0: off): while the last stage's card has no window, it gets
+                // an empty kernel every X ms.  An R9700 that rested for 2 ms starts its next kernel about 0.3 ms late, after 5 ms
+                // 0.45 (Mistral split, report m0036), and that card gets its window only when every stage before it is done.
+                // The first host card needs none: it waits for the front stage's rows in a kernel (wait_handoff).  A wait of more
+                // than a second gets no more of them, so a card the driver pauses finds no long queue
+                strata::mixed_split::KeepAwake awake(req_awake_ms);
 #endif
                 std::vector<int32_t> outp(8, 0);
                 bool ending = false;
@@ -22413,6 +22430,12 @@ int main(int argc, char** argv) {
                             if (!adapt_tick(false, false)) return die("an adaptive refill failed");
                         }
                     }
+#if defined(STRATA_MIXED_SPLIT)
+                    if (!A.s1 && awake.due(ms_now())) {   // the last stage's card has no window
+                        const strata::core::OnDevice on(V1(A).device());
+                        strata::kernels::gpu_noop(V1(A).stream());
+                    }
+#endif
                     // ---- every window in flight served
                     if ((doomed && !pump0(D)) || !pump0(A) || !pump0(B)) return die(err);
                     if (A.s1 && !A.s1_done) {
@@ -22426,6 +22449,9 @@ int main(int argc, char** argv) {
                         if (v.done(err)) {
                             if (!v.pl_finish(outp.data(), err)) return die(err);
                             A.s1_done = true;
+#if defined(STRATA_MIXED_SPLIT)
+                            awake.window_done(ms_now());
+#endif
                             tre("F1", A.seq, A.T);
                         } else if (!err.empty()) return die(err);
                     }
@@ -22686,6 +22712,9 @@ int main(int argc, char** argv) {
                         } else
 #endif
                         if (ajob) a_gap(1);   // --adapt-async: stage 1 is idle until this launch
+#if defined(STRATA_MIXED_SPLIT)
+                        awake.window_starts(ms_now());
+#endif
                         if (!V1(A).pl_launch(A.T, A.tok, A.p, err)) return die(err);
 #if defined(STRATA_MIXED_SPLIT)
                         if (mixed_decode_pipe && mixed_split_timing()) mixed_host.t_stage[0]->mark(V1(A).stream(), true);
@@ -22893,6 +22922,7 @@ int main(int argc, char** argv) {
                         std::fprintf(stderr, "strata pipeline: guess gate: of the chains started fresh (no guess carried on), %lld "
                                              "drafted on for B, %lld stopped at A's drafts (theta %.2f)\n",
                                      (long long) gate_on, (long long) gate_off, theta);
+                    std::fprintf(stderr, "strata pipeline: the last card between two windows: %s\n", awake.report().c_str());
 #endif
                     std::fprintf(stderr, "strata pipeline classes: fresh %.0f windows %.2f ms %.2f tok | speculative %.0f "
                                          "windows %.2f ms %.2f tok | forced-chain disagreements %lld, chain late %lld\n",

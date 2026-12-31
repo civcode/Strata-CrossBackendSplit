@@ -5,6 +5,7 @@
 
 #include "stub_backend.hpp"
 #include "strata/mixed_split/cache_budget.hpp"
+#include "strata/mixed_split/keep_awake.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
@@ -1313,6 +1314,34 @@ void test_cache_budget() {   // the conversation cache's automatic size (reports
     CHECK(auto_cache_mib(8192, GiB(1000), 0, 0, 48) == 16384);
 }
 
+void test_keep_awake() {   // STRATA_MIXED_KEEP_AWAKE_MS
+    using strata::mixed_split::KeepAwake;
+    CHECK(KeepAwake::interval(0.0) == 0.0 && KeepAwake::interval(-1.0) == 0.0 && KeepAwake::interval(1.0) == 1.0);
+    CHECK(KeepAwake::interval(0.001) == 0.1);
+    KeepAwake off(0.0);
+    for (double t = 0; t < 50; t += 0.5) CHECK(!off.due(t));
+    off.window_starts(3.0);                       // the first window of an answer has no window before it
+    CHECK(off.rests() == 0);
+    off.window_done(10.0); off.window_starts(11.0);
+    off.window_done(20.0); off.window_starts(23.0);
+    off.window_done(30.0); off.window_starts(36.0);
+    CHECK(off.rests() == 3 && off.over2() == 2 && off.over5() == 1 && off.kernels() == 0);   // counted with the option off, too
+    CHECK(off.report().find("3.33 ms on average") != std::string::npos);
+    CHECK(off.report().find("keep awake: off") != std::string::npos);
+
+    KeepAwake on(1.0);
+    on.window_done(100.0);
+    int n = 0;
+    for (int i = 0; i < 450; ++i) n += on.due(100.0 + 0.01 * i);   // 4.5 ms of polling
+    CHECK(n == 4 && on.kernels() == 4);
+    on.window_starts(104.5);
+    on.window_done(110.0);
+    CHECK(!on.due(110.5) && on.due(111.0) && !on.due(111.5));
+    CHECK(on.due(1109.0) && !on.due(1111.0) && !on.due(5000.0));     // a wait of more than a second: no more kernels
+    on.window_done(6000.0);
+    CHECK(on.due(6001.0));
+}
+
 void test_row_check() {
     std::vector<unsigned char> a(1000);
     for (size_t i = 0; i < a.size(); ++i) a[i] = (unsigned char) (i * 7);
@@ -1519,6 +1548,7 @@ int main(int argc, char** argv) {
     test_checkpoint_ahead();
     test_row_check();
     test_cache_budget();
+    test_keep_awake();
     test_window_runner();
     test_session_ops();
 
