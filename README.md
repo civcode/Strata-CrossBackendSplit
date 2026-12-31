@@ -17,8 +17,7 @@ model across CUDA and HIP.
   it, instead of one common backend for both.
 - **The cards work at the same time.** They overlap when reading prompts and can also overlap when generating tokens.
 
-It helps most when a model doesn't fit on one card. If it does, the fastest card alone can be just as fast and use less
-power.
+It helps most when a model doesn't fit on one card. If it does, the fastest card alone can be just as fast.
 
 ## How it works
 
