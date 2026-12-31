@@ -98,6 +98,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
   not ask for a confirmation before the first GPU run or between tasks.
 - Before the first GPU run the Coding Agent looks by itself whether an engine or another GPU program is running. Only if there is one: do not stop it, do what needs no GPU, and tell the Human User.
 - Budget: up to 30 minutes of GPU time per handoff, runs one after another, never two GPU jobs at once.
+- **No cooling breaks between runs** (the Human User, 2026-12-31): the next run starts when the one before has ended and its checks are done. The temperature limit below stays.
 - After each GPU run, make the abnormal-state check of `.ai/WORKFLOW.md`, Section 12. On a symptom: no further GPU runs
   in this turn, and report `Stopped (safety)`.
 - **Never SIGKILL a GPU process.** Stop it with SIGINT, then SIGTERM. If it survives both, start nothing more and report.
