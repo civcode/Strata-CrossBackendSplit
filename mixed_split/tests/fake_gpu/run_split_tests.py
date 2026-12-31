@@ -185,6 +185,16 @@ def test_server() -> None:
             check(f"stages={len(cut) + 1} " in s.info and "layers=0:" in s.info, "the INFO line names the stages", s.info)
             rows = [float(ln.split(" of ")[1].split()[0]) for ln in s.err.splitlines() if "[split] stage 0:" in ln and "windows of" in ln]
             check(bool(rows) and (max(rows) > 1.5) == (spec == "1"), "times are recorded, long windows only with drafting", str(rows))
+    for more in ({}, {"NCX_OVERLAP_MTP": "1"}):  # a card that waits for its window gets an empty kernel now and then, and no other time
+        for every in "0.5", "0":
+            s = Serve("--spec", "1", *front(2, 3), env={**more, "NCX_STAGE_TIMES": "1", "NCX_KEEP_GPU_AWAKE_EVERY_MS": every, "NCX_TEST_SLOW_WINDOW_MS": "5"})
+            got = talk(s)
+            time.sleep(1.5)
+            rc = s.end()
+            n = [sum(int(ln.split(": ")[1].split()[0]) for ln in s.err.splitlines() if f"[split] stage {k}:" in ln and "empty kernels" in ln) for k in range(3)]
+            w = max(sum(int(ln.split(": ")[1].split()[0]) for ln in s.err.splitlines() if f"[split] stage {k}:" in ln and " windows" in ln) for k in range(3))
+            check(got == want and rc == 0, f"kept awake every {every} ms, {more or 'in turn'}: the same answers", s.err[-300:])
+            check(all(w < k < 60 * w for k in n) if every != "0" else n == [0, 0, 0], "and every stage counts its empty kernels", f"{n} in {w} windows")
     s = Serve("--spec", "1", *front(3))
     a, b, _, _ = prompts()
     full = s.ask(a, 200)[0]

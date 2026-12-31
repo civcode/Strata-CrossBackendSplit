@@ -117,6 +117,16 @@ bool send_frame(int fd, const Frame& f, int pass_fd, int timeout_ms, std::string
 /// Eof: the peer closed the socket before the first byte of a frame.
 Recv recv_frame(int fd, Frame& f, int* got_fd, int timeout_ms, std::string& err);
 
+/// What a thread does while it waits for a frame.  (A card that rests for 2 ms starts its next kernel late: report m0036.)
+struct WhileWaiting {
+    virtual ~WhileWaiting() = default;
+    /// Microseconds until `work` is due; 0: nothing to do, sleep until something comes.
+    virtual int due_us() = 0;
+    virtual void work() = 0;
+};
+/// For the calling thread, until it is set again; null: nothing.
+void while_waiting(WhileWaiting* w);
+
 /// The worker's side of the front stage: the forwarded operations, plus the hand-off memory it is given.
 class FrontBackend : public FrontStage {
 public:

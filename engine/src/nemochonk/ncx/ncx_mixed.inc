@@ -178,6 +178,8 @@ struct NcxMixed {
         if (time_on && pipe.windows)
             std::fprintf(stderr, "[split] stage %d: %ld windows, one every %.3f ms, %.3f ms of it waiting for stage %d; %ld started ahead, %ld of them right\n", stage,
                          pipe.windows, pipe.ms / pipe.windows, pipe.wait_ms / pipe.windows, stage - 1, pipe.ahead, pipe.right);
+        if (time_on && awake_kernels) std::fprintf(stderr, "[split] stage %d: %ld empty kernels to stay awake\n", stage, awake_kernels);
+        awake_kernels = 0;
         if (time_on && also_print) also_print();
         pipe.windows = pipe.ahead = pipe.right = 0;
         pipe.ms = pipe.wait_ms = 0;
@@ -252,17 +254,38 @@ struct NcxMixed {
         pipe.w_cur = pipe.tx.run(window.data(), (int)window.size(), pos, false);
     }
     void pipe_take(Engine& e, int T);
-    /// NCX_KEEP_GPU_AWAKE_EVERY_MS (0 = off): a card that waits for its next window gets an empty kernel that often.  The first kernel after a rest takes
-    /// about 0.5 ms on an R9700 (reports m0029, m0034).  Only with overlapped windows (NCX_OVERLAP_MTP=1), and only during an answer.
-    const double keep_awake_s = 1e-3 * ms::setting("NCX_KEEP_GPU_AWAKE_EVERY_MS", 0);
+    /// NCX_KEEP_GPU_AWAKE_EVERY_MS (0 = off): during an answer a card that waits for its next window gets an empty kernel that often.  After 2 ms of
+    /// rest an R9700 starts its next kernel 0.3 ms late, after 5 ms 0.45; a 4070 needs no help (report m0036: 5 to 6% shorter windows).
+#if defined(STRATA_USE_HIP)
+    const double awake_default_ms = pipe_wanted ? 1 : 0;  // (without overlap not measured yet: handoff m0037)
+#else
+    const double awake_default_ms = 0;
+#endif
+    const double keep_awake_s = 1e-3 * ms::setting("NCX_KEEP_GPU_AWAKE_EVERY_MS", awake_default_ms);
     double kept_awake = 0;
+    long awake_kernels = 0;
     void keep_awake(Engine& e) {
         if (keep_awake_s <= 0) return;
         const double t = now_s();
         if (t - kept_awake < keep_awake_s) return;
         kept_awake = t;
+        ++awake_kernels;
         ncx::empty_kernel(e.st);
     }
+    /// The same without overlap, where a card waits for a frame of the link: a worker for its next window (`until`: not long after the last one, or the
+    /// cards would never rest between two requests), the host for the workers' windows.
+    struct Awake final : ms::WhileWaiting {
+        NcxMixed& mx;
+        Engine* e = nullptr;
+        double until = 0;
+        explicit Awake(NcxMixed& m) : mx(m) {}
+        int due_us() override {
+            const double t = now_s();
+            if (!e || mx.keep_awake_s <= 0 || t >= until) return 0;
+            return std::max(1, (int)(1e6 * (mx.kept_awake + mx.keep_awake_s - t)));
+        }
+        void work() override { mx.keep_awake(*e); }
+    } awake{*this};
     /// The window is checked: `keep` of its rows stay, `y` is the next token.  `more`: the answer goes on.
     void pipe_settle(int keep, int y, bool more) {
         const int hop = stage - 1, T = (int)pipe.cur.size();
@@ -521,7 +544,10 @@ void NcxMixed::take_rows(Engine& e, const int* ids, int T) {
         // the workers write into the slots again: the copy out of them must have ended
         if (in_flight) { CK(cudaEventSynchronize(ev_in)); in_flight = false; }
         close_step();
-        if (!chain.step(ids, T, e.pos, e.record_hist && T > 1, err)) fail(err);
+        if (window && keep_awake_s > 0) { awake.e = &e; awake.until = 1e18; ms::while_waiting(&awake); }
+        const bool stepped = chain.step(ids, T, e.pos, e.record_hist && T > 1, err);
+        ms::while_waiting(nullptr);
+        if (!stepped) fail(err);
         t_open = window ? &t_window : &t_chunk;
         ++t_open->steps;
         t_open->rows += T;

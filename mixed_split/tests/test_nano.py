@@ -239,6 +239,11 @@ class Nano(unittest.TestCase):
         plain = {**r4, "NCX_OVERLAP_PREFILL": "1", "NCX_OVERLAP_MTP": "1"}
         self.assertEqual(config({}, *new)[0], plain)  # the engine knows the best values itself
         self.assertNotIn("shell", config({}, *new)[1])
+        exe = self.root / "build-ncx-hip-win/strata-nemochonk"
+        before = exe.read_text()
+        exe.write_text(before + "# NCX_KEEP_AWAKE_MS\n")  # as the build of report m0036
+        self.assertEqual([config(shell, *args)[0].get("NCX_KEEP_AWAKE_MS") for shell, args in (({}, old), ({"NCX_KEEP_GPU_AWAKE_EVERY_MS": "0"}, old), ({}, ("--build", "win")))], ["1", "0", None])
+        exe.write_text(before)
         for name in "NCX_WRITE_AHEAD_MIN", "NCX_OVERLAP_MTP_MIN_CHANCE":
             self.assertEqual(config({name: "0.4"}, *old)[0]["NCX_WRITE_AHEAD_MIN"], "0.4")
             got, words = config({name: "0.4"}, *new)

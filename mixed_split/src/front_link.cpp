@@ -40,7 +40,18 @@ struct Deadline {
     }
 };
 
+thread_local WhileWaiting* t_waiting = nullptr;
+
 bool wait_io(int fd, short events, const Deadline& d, std::string& err) {
+    if (t_waiting != nullptr && events == POLLIN)
+        for (int us; d.left() != 0 && (us = t_waiting->due_us()) > 0;) {
+            struct pollfd p {fd, events, 0};
+            const struct timespec ts {us / 1000000, (us % 1000000) * 1000L};
+            const int rc = ::ppoll(&p, 1, &ts, nullptr);
+            if (rc > 0) return true;
+            if (rc < 0 && errno != EINTR) break;   // (the wait below reports it)
+            if (rc == 0) t_waiting->work();
+        }
     for (;;) {
         struct pollfd p {};
         p.fd = fd;
@@ -261,6 +272,8 @@ bool send_frame(int fd, const Frame& f, int pass_fd, int timeout_ms, std::string
     if (!write_rest(fd, head + sent, kHeader - sent, d, err)) return false;
     return f.payload.empty() || write_rest(fd, f.payload.data(), f.payload.size(), d, err);
 }
+
+void while_waiting(WhileWaiting* w) { t_waiting = w; }
 
 Recv recv_frame(int fd, Frame& f, int* got_fd, int timeout_ms, std::string& err) {
     int passed = -1;

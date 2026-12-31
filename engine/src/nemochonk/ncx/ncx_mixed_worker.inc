@@ -54,6 +54,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
         const bool ok = forward(tok, T, err);
         e.record_hist = false;
         if (ok && T == 1) book.on_commit(1);
+        mx.awake.until = now_s() + 0.25;  // the next window comes within milliseconds, or the answer has ended
         return ok;
     }
     bool commit(int n, std::string&) override {
@@ -88,6 +89,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
         int64_t n = pos0;
         ahead_saves.clear();
         for (const auto& c : chunks) { n += c.rows; if (c.save) ahead_saves.push_back(n); }
+        mx.awake.until = 0;  // (as below)
         ahead.start(chunks, std::vector<int32_t>(tok, tok + (n - pos0)), pos0, mx.first() ? nullptr : mx.ring(mx.stage - 1), mx.ring(mx.stage), mx.ahead_ctl(),
                     [this](uint64_t i, const int32_t* t, const ms::AheadChunk& c, int64_t at, std::string& why) {
                         { std::lock_guard<std::mutex> lk(book_mu); if (!book.on_prefill(t, c.rows, at, why)) return false; }
@@ -148,6 +150,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
         if (!pipe_room(err)) return false;
         cur = before = Win{};
         void* first = mx.region->slot(ms::mark_slot(0));
+        mx.awake.until = 0;  // (the card belongs to the other thread now)
         pipe.start(*this, ms::pipe_cmds(first), ms::pipe_control(first), mx.first() ? nullptr : mx.pipe_hop(mx.stage - 1), mx.pipe_hop(mx.stage));
         return true;
     }
@@ -330,6 +333,8 @@ static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
     gdp_hist_setup(e);  // every stage commits its own recurrent layers
     NcxFrontWorker w(e, mx, max_ckpts);
     w.book.on_reset();
+    mx.awake.e = &e;
+    ms::while_waiting(&mx.awake);
     const int rc = ms::serve_front_greeted(ms::kWorkerSocketFd, w, theirs, err);
     if (rc != 0) std::fprintf(stderr, "[ncx] stage %d: %s\n", mx.stage, err.c_str());
     w.ahead.cancel();

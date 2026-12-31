@@ -122,6 +122,8 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")
         if knows(stages[-1][0], b"NCX_OVERLAP_DRAFTS"):  # the builds from `win` to `awake`; a newer engine does this by itself: one guess per window, started early from a chance of 15% (m0031, m0032)
             env |= {"NCX_OVERLAP_MTP_DRAFTS": "1", "NCX_OVERLAP_MTP_MIN_CHANCE": "0.15"}
+        if knows(stages[-1][0], b"NCX_KEEP_AWAKE_MS"):  # `awake`; a newer engine does it by itself: windows 5 to 6% shorter (m0036)
+            env["NCX_KEEP_GPU_AWAKE_EVERY_MS"] = "1"
     if cfg["env"].get("NCX_R4_EXPERTS") == "0" != shell.get("NCX_R4_EXPERTS", "0"):
         print("nano: NCX_R4_EXPERTS from your shell is not used: the drafter or the picture encoder needs that room on the 4070", flush=True)
         shell = {k: v for k, v in shell.items() if k != "NCX_R4_EXPERTS"}
