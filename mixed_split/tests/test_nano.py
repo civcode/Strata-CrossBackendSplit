@@ -182,6 +182,16 @@ class Nano(unittest.TestCase):
         self.assertEqual(config(), (None, None))
         self.assertEqual(config("--fast"), ("1", "cuda0"))
         self.assertEqual(config("--fast"), config("--overlap-mtp", "on", "--drafter", "4070"))
+        def guesses():
+            e = json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"]
+            return e.get("NCX_OVERLAP_DRAFTS"), e.get("NCX_WRITE_AHEAD_MIN")
+        self.assertEqual(guesses(), (None, None))  # a build that cannot limit them
+        exe = self.root / "build-ncx-hip-v47/strata-nemochonk"
+        exe.write_text(exe.read_text() + "# NCX_OVERLAP_DRAFTS\n")
+        config("--fast")
+        self.assertEqual(guesses(), ("1", "0.15"))
+        config()
+        self.assertEqual(guesses(), (None, None))
         self.assertEqual(config("--fast", "--drafter", "r9700-1"), ("1", "hip0"))  # what is given wins, also when it is the default
         self.assertEqual(config("--drafter", "r9700-2", "--fast"), ("1", None))
         self.assertEqual(config("--fast", "--overlap-mtp", "off"), (None, "cuda0"))

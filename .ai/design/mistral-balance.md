@@ -1,6 +1,6 @@
 # Even power and even fans: a campaign
 
-30 December 2026, Claude Opus 5.6 (Chat AI). **Decided on 2026-12-31: one night run, handoff m0032, without power limits (no sudo).** The handoff holds the plan that counts; this page says why.
+30 December 2026, Claude Opus 5.6 (Chat AI). **Decided on 2026-12-31: one night run, handoff m0032, without power limits (no sudo).** The handoff holds the plan that counts; this page says why. **Result (report m0032): the layers stay at 14,14,12.** 13,14,13 won by the rule below, but was 4 dB(A) louder in prefill. The rule was wrong: percent of a fan says little about noise across different coolers. Next time the sound level decides.
 
 ## Goal
 The loudest fan as low as possible, the three fans close together in percent, at most 3% less speed than today. Power is the lever, not the goal: the coolers differ, so equal watts do not give equal fans. The rule of 2026-12-29 stays: the second R9700's fan at most 10% faster (RPM) than the first one's.

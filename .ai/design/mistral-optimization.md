@@ -122,7 +122,7 @@ The limits are calculated from the stage times above. They are ceilings, not for
 | 3 | **Recording** of the C++ task on Nano, 30 minutes | Coding Agent, on the Human User's word | | Open; the Qwen recording serves until then |
 | 4 | **Profile** (section 6) | Coding Agent | The Human User picks from the ranked list | **Done** (m0029), see section 6 |
 | 5a | **Prefill:** the two switches of m0029 | Coding Agent | On by default? | **Done** (m0030): 256K in 30.5 s instead of 48.5, replay prefill 12.7 s instead of 19.2; on in `./nano` with builds of 0.2.47 |
-| 5b | **Windows of variable length with overlap** ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)): one guess where the drafter is unsure, up to three where it is sure; another threshold for thinking than for tool calls | Chat AI writes, Coding Agent measures | Keep, `--fast` only, or drop | Written, handoff m0031 |
+| 5b | **Windows of variable length with overlap** ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)): one guess where the drafter is unsure, up to three where it is sure; another threshold for thinking than for tool calls | Chat AI writes, Coding Agent measures | Keep, `--fast` only, or drop | **Done** (m0031): one guess per window, early from 15%; in `--fast` with the build `win`. Several guesses, also "one while thinking, three in tool calls", brought nothing more |
 | 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates | Open; one R9700 is to be measured again with the same version |
 
 If step 1 finds a plain fault, it is fixed before step 2.

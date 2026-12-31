@@ -124,6 +124,9 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
         if not can.get("write_ahead"):
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")
         cfg["env"]["NCX_SPLIT_WRITE_AHEAD"] = "1"
+        if knows(stages[-1][0], b"NCX_OVERLAP_DRAFTS"):  # one guess per window, started early from a chance of 15%: thinking 7% faster than with up to three (m0031, m0032)
+            for key, value in (("NCX_OVERLAP_DRAFTS", "1"), ("NCX_WRITE_AHEAD_MIN", "0.15")):
+                cfg["env"][key] = os.environ.get(key, value)
     model = Path(check.value(cfg["args"], "--model"))
     if not model.is_file():
         stop(f"the model file is not there: {model}")
@@ -202,7 +205,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--vision", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works; with 4070 it keeps 12 layers and the first R9700 gets 16). r9700-2 got very hot with it (report m0007)")
     ap.add_argument("--vision-unload-after", type=float, default=60, metavar="S", help="the encoder's memory is free again S seconds after the last picture; below 0: it is loaded at the start and stays")
-    ap.add_argument("--fast", action="store_true", help="the same as --overlap-mtp on --drafter 4070: about 14%% faster code, 8%% faster German text (report m0022), more power and noise")
+    ap.add_argument("--fast", action="store_true", help="the same as --overlap-mtp on --drafter 4070: with `--build win` about 11%% faster thinking and 17%% faster tool calls, for 100 W more and 3 dB(A) (reports m0031, m0032)")
     ap.add_argument("--overlap-prefill", choices=("on", "off"), default="on", help="prefill: all cards process a long prompt at the same time (report m0012: 100,000 tokens in 16 s instead of 36); off: quieter during prefill")
     ap.add_argument("--overlap-mtp", choices=("on", "off"), help="the next MTP window starts before the last one is checked, so that all cards work at the same time during decode (default off)")
     ap.add_argument("--drafter", choices=tuple(PLACES), help="the card of the MTP drafter (default r9700-2, the last one of every layout)")
