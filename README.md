@@ -20,6 +20,9 @@ intermediate results to the AMD cards, which compute the rest.
   <img alt="Overview of the mixed split. The NVIDIA cards compute the first layers and put their intermediate results into shared memory. The AMD cards compute the other layers, and the output head on the last AMD card computes the words. The generation loop keeps the correct words and starts the next round: the results for the next guess go through shared memory to the drafter on the NVIDIA side, which guesses the next words. A control link carries commands and replies between the two processes." src="docs/media/cross-backend-overview-light.svg">
 </picture>
 
+The two sides are connected by shared memory, which both can read and write, and by a control link for commands and
+replies. The exact paths are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 The **drafter** is a small extra part of the model that guesses the next words. The **generation loop** checks the
 guesses and keeps the correct ones.
 
@@ -27,9 +30,6 @@ The design allows one or more cards on each side. This preview supports one NVID
 support for several NVIDIA cards is planned.
 
 The pictures on this page show the split for Qwen3.8-Flash-Next. Other models use the same idea, but details can differ.
-
-The two sides are connected by shared memory, which both can read and write, and by a control link for commands and
-replies. The exact paths are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Keeping every card busy
 
