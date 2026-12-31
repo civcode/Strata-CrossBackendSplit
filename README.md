@@ -2,8 +2,8 @@
 
 **Run one AI model on NVIDIA and AMD graphics cards at the same time.**
 
-Strata-CrossBackendSplit is a fork of [Strata](https://github.com/Niko1221/Strata), a local inference engine. It adds a
-split across CUDA and HIP; everything else is Strata as it is.
+Strata-CrossBackendSplit is a fork of [Strata](https://github.com/Niko1221/Strata), a local inference engine. It runs one
+model across CUDA and HIP.
 
 > [!IMPORTANT]
 > **Preview.** Linux only, tested on one machine. See
@@ -28,10 +28,8 @@ support for several NVIDIA cards is planned.
 
 The pictures on this page show the split for Qwen3.8-Flash-Next. Other models use the same idea, but details can differ.
 
-The work on each card is Strata's own, unchanged. What is new is the connection in the middle: a shared piece of
-memory that both sides can read and write, and a small set of messages that keeps them in step. The exact paths are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **Keep Strata vanilla wherever possible, and make the seam small, smart and
-fast.**
+The two sides are connected by shared memory, which both can read and write, and by a control link for commands and
+replies. The exact paths are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Keeping every card busy
 
@@ -183,19 +181,9 @@ before sharing it. See [Community benchmarks](docs/COMMUNITY_BENCHMARKS.md#run-t
 
 ## Contributing
 
-Pull requests are welcome, and so are issues that come with logs and the steps to reproduce them. Please start with the
-output of `python3 mixed_split/tools/mixed_info.py` (your cards, drivers, builds, config and logs, with paths and names
-removed); for a report that it works, or about speed, add the report of `./bench.sh`. To share only which cards you run,
-see [Hardware compatibility](#hardware-compatibility).
-
-Parts of the cross-backend split may find their way back to [Strata](https://github.com/Niko1221/Strata), if they prove
-reliable and the maintainer is interested.
-
-To get up to speed, you or your agent can start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works),
-[.ai/DIVERGENCE.md](.ai/DIVERGENCE.md) (every change against vanilla Strata and why) and
-[.ai/PROJECT.md](.ai/PROJECT.md) (the project's rules, including the safety rules for GPU runs). The whole development
-record, written for AI agents to pick up, is in [.ai/](.ai/). Problems that also happen with vanilla Strata belong
-[upstream](https://github.com/Niko1221/Strata/issues).
+Pull requests are welcome, and so are issues that come with logs and the steps to reproduce them;
+`python3 mixed_split/tools/mixed_info.py` collects what is needed. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains
+how it works, and [.ai/PROJECT.md](.ai/PROJECT.md) has the project's rules.
 
 ## Learn more
 
@@ -205,7 +193,7 @@ record, written for AI agents to pick up, is in [.ai/](.ai/). Problems that also
 | [docs/TEST_SETUP.md](docs/TEST_SETUP.md) | The test machine, its configuration and stability record |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works inside: what is reused, what is added, how the pipelining works |
 | [.ai/](.ai/) | The development record: every plan, handoff and report |
-| [README.upstream.md](README.upstream.md) | Vanilla Strata's README: models, the desktop app, the API, other backends |
+| [README.upstream.md](README.upstream.md) | The README of the original Strata: models, the desktop app, the API, other backends |
 
 The mixed split was developed with AI assistance: a chat AI wrote most of the code, the plans and the reviews; a
 coding agent built, ran and measured it on the test machine; a person set the goals and made the decisions.
