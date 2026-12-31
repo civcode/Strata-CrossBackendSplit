@@ -71,7 +71,11 @@ The ranges below are the observed scatter, not a confidence interval. A layout c
 
 ## Part E: answer checks
 
-Not completed.
+| Layers | Pair | Result |
+| --- | --- | --- |
+| 13,14,13 | Drafting on/off: coding | identical |
+| 13,14,13 | Drafting on/off: 180K session | not verified |
+| 12,15,13 | Drafting on/off: coding | not verified |
 
 ## Sound in the idle room
 
@@ -169,10 +173,25 @@ Not completed.
 
 - Ranking uses mean run metrics within each layout; an R9700 hotspot ≥105 °C in any part of a run excludes it. The 3 pp and 2 pp tie bands are applied in order. The energy tiebreaker is the unweighted mean of the per-load GPU J/tok. Temperature shutdowns are not retried.
 - After Part C, the local report generator initially failed the whitespace check. The report was repaired and the campaign resumed with Part D; no completed run was repeated or discarded.
+- 13,14,13 did not pass all Part E checks and is excluded from proof.
+- 12,15,13 did not pass all Part E checks and is excluded from proof.
+- No alternative is ready for Part F.
 
 ## Safety and execution
 
-- `after_run.py`: 29/29 logged checks normal; 29 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
+- `after_run.py`: 39/39 logged checks normal; 31 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
+
+| Attempt | Result | Process exit | After-run check |
+| --- | --- | --- | --- |
+| E-13-14-13-session-on | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-13-14-13-session-on-retry | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-13-14-13-session-off | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-13-14-13-session-off-retry | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-12-15-13-on | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-12-15-13-on-retry | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-12-15-13-off | cooldown did not reach 45 C within 8 minutes | None | normal |
+| E-12-15-13-off-retry | cooldown did not reach 45 C within 8 minutes | None | normal |
+
 - Kernel: no new amdgpu or NVRM message found in the checked intervals. Permitted workqueue notices: 2 (00:42:42: 131 times, 02:53:30: 2051 times).
 - All GPU starts used `HSA_ENABLE_SDMA=0`. Cooperative shutdown only; no SIGKILL was sent to a GPU process. The local server interlock blocked force-kill paths without changing the engine or `nano`.
 - No changes to clocks, power limits, fan curves, meter settings or existing builds. Raw logs, traces and private inputs/outputs stay under `out/handoff-m0032/`.
