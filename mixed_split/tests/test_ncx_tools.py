@@ -356,5 +356,14 @@ class WritingSpeed(unittest.TestCase):
             self.assertIn("9 requests with drafts: 900 tokens in 400 windows, 2.25 per window; 67% of the drafts accepted", old)
 
 
+class CheckTokS(unittest.TestCase):
+    def test_the_receivers_clock(self):
+        import check_tok_s
+        row = {"completion_tokens": 200, "predicted_n": 200, "predicted_ms": 2000, "wall_s": 4.0, "error": None,
+               "phases": {"reasoning": {"chunks": 60, "seconds": 1.0}, "content": {"chunks": 0, "seconds": 0.0}, "tool_calls": {"chunks": 40, "seconds": 0.6}}}
+        r = check_tok_s.rates([row, {**row, "error": "x"}, {**row, "predicted_ms": None}])
+        self.assertEqual([round(r[k], 3) for k in ("strata", "received", "pieces", "per_piece", "with_wait")], [100, 125, 62.5, 2, 50])
+        self.assertIsNone(check_tok_s.rates([{**row, "phases": {}}]))
+
 if __name__ == "__main__":
     unittest.main()
