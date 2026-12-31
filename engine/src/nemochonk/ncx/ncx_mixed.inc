@@ -252,6 +252,17 @@ struct NcxMixed {
         pipe.w_cur = pipe.tx.run(window.data(), (int)window.size(), pos, false);
     }
     void pipe_take(Engine& e, int T);
+    /// NCX_KEEP_AWAKE_MS (0 = off): a card that waits for its next window gets an empty kernel that often.  The first kernel after a rest takes
+    /// about 0.5 ms on an R9700 (reports m0029, m0034).  Only with overlapped windows (NCX_SPLIT_WRITE_AHEAD=1), and only during an answer.
+    const double keep_awake_s = std::getenv("NCX_KEEP_AWAKE_MS") ? 1e-3 * std::atof(std::getenv("NCX_KEEP_AWAKE_MS")) : 0;
+    double kept_awake = 0;
+    void keep_awake(Engine& e) {
+        if (keep_awake_s <= 0) return;
+        const double t = now_s();
+        if (t - kept_awake < keep_awake_s) return;
+        kept_awake = t;
+        ncx::empty_kernel(e.st);
+    }
     /// The window is checked: `keep` of its rows stay, `y` is the next token.  `more`: the answer goes on.
     void pipe_settle(int keep, int y, bool more) {
         const int hop = stage - 1, T = (int)pipe.cur.size();
@@ -558,6 +569,7 @@ void NcxMixed::pipe_take(Engine& e, int T) {
         double look = t0 + 0.01;
         const char* why = nullptr;
         const bool there = ms::pipe_wait([&] { return ms::pipe_ready(pipe_hop(hop), w); }, [&] {
+            keep_awake(e);
             if (ms::pipe_load(&pipe_ctl()->stop) != 0) return true;
             const double t = now_s();
             if (t < look) return false;

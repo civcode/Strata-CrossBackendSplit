@@ -14,13 +14,18 @@ static int cmd_restladder(bool spin) {
     if (spin) (void)cudaSetDeviceFlags(cudaDeviceScheduleSpin);
 #endif
     uint32_t* mark = nullptr;
+#if defined(STRATA_USE_HIP)
+    CK(hipHostMalloc(reinterpret_cast<void**>(&mark), 64, hipHostMallocCoherent));
+#else
     CK(cudaMallocHost(&mark, 64));
+#endif
     std::memset(mark, 0, 64);
     cudaStream_t st;
     CK(cudaStreamCreate(&st));
     using clk = std::chrono::steady_clock;
     auto since = [](clk::time_point a) { return std::chrono::duration<double, std::micro>(clk::now() - a).count(); };
     uint32_t value = 0;
+    int late = 0;
     auto kernel = [&] { ncx::rest_ladder_kernel(mark, ++value, st); };
     auto rest = [&](double us) { const auto a = clk::now(); while (since(a) < us) {} };  // (a worker looks for its next window all the time, too)
     struct Took { double ran, returned; };
@@ -33,6 +38,7 @@ static int cmd_restladder(bool spin) {
             kernel();
             const uint32_t want = value;
             while (*(volatile uint32_t*)mark != want && since(a) < 1e5) {}
+            late += since(a) >= 1e5;
             ran.push_back(since(a));
             CK(cudaStreamSynchronize(st));
             returned.push_back(since(a));
@@ -58,5 +64,6 @@ static int cmd_restladder(bool spin) {
         const Took t = measure([&] { for (double at = 0; at + ms < 12; at += ms) { kernel(); rest(ms * 1e3); } });
         std::printf("| %.2f | %.0f | %.0f |\n", ms, t.ran, t.returned);
     }
-    return 0;
+    if (late) std::printf("\n**The mark was not seen %d times: the column `ran` is worth nothing.**\n", late);
+    return late ? 1 : 0;
 }

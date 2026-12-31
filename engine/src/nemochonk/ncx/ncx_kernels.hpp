@@ -186,6 +186,8 @@ void launch_block_copy(const BlockCopy* d_descs, int n, cudaStream_t st);
 int idx_window_mma(int on);
 // Writes `value` to `mark`: next to nothing for the card to do (ncx_rest_ladder.inc).
 void rest_ladder_kernel(uint32_t* mark, uint32_t value, cudaStream_t st);
+// Nothing to do, so that the card stays awake.
+void empty_kernel(cudaStream_t st);
 // One step of that search alone (ncx_idx_ladder.cuh): its name, nullptr after the last.
 const char* idx_ladder(int rung, const void* keys, int n_keys, uint32_t* out, size_t* read, cudaStream_t st);
 #endif

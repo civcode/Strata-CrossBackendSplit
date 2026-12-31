@@ -371,7 +371,8 @@ def test_write_ahead() -> None:
         (W / f"{name}.txt").write_text(" ".join(map(str, text + right)))
     for cut in [(3,), (2, 3), (1, 1, 4)]:
         for more in ({}, {"NCX_SPLIT_TEST_GUESS": "3"}, {"NCX_SPLIT_TEST_GUESS": "1"}, {"NCX_WRITE_AHEAD_MIN": "0"}, {"NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}, {"NCX_MTP_DEPTH": "1"}, {"NCX_OVERLAP_DRAFTS": "1"},
-                     {"NCX_OVERLAP_DRAFTS": "1,3", "NCX_WRITE_AHEAD_MIN": "0.15,0.05"}):
+                     {"NCX_OVERLAP_DRAFTS": "1,3", "NCX_WRITE_AHEAD_MIN": "0.15,0.05"}, {"NCX_KEEP_AWAKE_MS": "0.5"},
+                     {"NCX_KEEP_AWAKE_MS": "0.5", "NCX_WRITE_AHEAD_MIN": "2"}):
             s = Serve(*toy, *front(*cut), env={**on, **more, "FAKE_TRUTH": str(W / "truth.txt")})
             got = [s.ask(text, 300)[0] for _ in range(2)] + [s.ask(text, 7)[0], s.ask(text, 1)[0], s.ask(text, 2)[0]]
             after_ = s.ask(text + want + text[:50], 30)[0] if not more else after
@@ -380,7 +381,10 @@ def test_write_ahead() -> None:
             check(rc == 0 and got == [want, want, want[:7], want[:1], want[:2]] and after_ == after, f"toy drafter, workers {cut}, {more or 'as it is'}", s.err[-300:])
             wrong = [ln for ln in s.err.splitlines() if "[toy drafter]" in ln]
             check(not wrong, "and every cell of the drafter is right", "\n".join(wrong[:4]))
-            check(n[1] > 20 and (n[2] == 0 if more.get("NCX_SPLIT_TEST_GUESS") == "1" else 0 < n[2] < n[1]), "guesses are counted", str(n))
+            if more.get("NCX_WRITE_AHEAD_MIN") == "2":
+                check(n[1] == 0 and n[2] == 0, "a limit no guess reaches: none is made", str(n))
+            else:
+                check(n[1] > 20 and (n[2] == 0 if more.get("NCX_SPLIT_TEST_GUESS") == "1" else 0 < n[2] < n[1]), "guesses are counted", str(n))
         s = Serve(*toy, *front(*cut), env={**on, "FAKE_TRUTH": str(W / "hot.txt")})
         got = s.ask(text, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
         check(s.end() == 0 and got == hot and "[toy drafter]" not in s.err, f"sampled, workers {cut}", s.err[-300:])

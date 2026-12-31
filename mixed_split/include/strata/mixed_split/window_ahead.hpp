@@ -116,6 +116,8 @@ struct PipeStage {
     /// Read the rows from buffer w % 2 of the hop before, run the layers, write to buffer w % 2 of the hop behind, and wait
     /// until all of that is done.  `ahead`: first copy the state for `undo`, then keep the window before whole if it is open.
     virtual bool pipe_run(uint64_t w, const int32_t* tok, int rows, int64_t pos0, bool ahead, std::string& err) = 0;
+    /// Again and again while there is nothing to do (every 10 microseconds), on the thread that runs the windows.
+    virtual void pipe_idle() {}
     /// The open window keeps n rows.  (A window of one row is never open.)
     virtual bool pipe_commit(int n, std::string& err) = 0;
     /// The last window did not happen; the one before keeps n rows.
@@ -153,7 +155,7 @@ public:
 private:
     void work(PipeStage& stage, PipeCmd* cmds, PipeControl* control, PipeHop* in, PipeHop* out) {
         pipe_quick_timer();
-        auto give_up = [&] { return quit_.load() || pipe_load(&control->stop) != 0; };
+        auto give_up = [&] { stage.pipe_idle(); return quit_.load() || pipe_load(&control->stop) != 0; };
         bool skipped_last = false;
         for (uint64_t k = 1;; ++k) {
             const PipeCmd& slot = cmds[k % kPipeRing];

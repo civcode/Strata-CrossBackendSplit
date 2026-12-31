@@ -152,6 +152,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
         return true;
     }
     bool pipe_end(std::string& err) override { return pipe.end(err); }
+    void pipe_idle() override { mx.keep_awake(e); }
     bool pipe_run(uint64_t w, const int32_t* tok, int T, int64_t pos0, bool on_guess, std::string& err) override {
         if (on_guess) {
             ncx::launch_block_copy(d_keep, n_copy, e.st);

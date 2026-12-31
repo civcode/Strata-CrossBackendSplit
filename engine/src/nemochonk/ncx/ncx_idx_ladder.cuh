@@ -9,7 +9,14 @@ __device__ __forceinline__ uint32_t lad_x(uint2 v) { return v.x ^ v.y; }
 __device__ __forceinline__ uint32_t lad_x(uint4 v) { return v.x ^ v.y ^ v.z ^ v.w; }
 __device__ __forceinline__ uint32_t lad_x(uint32_t v) { return v; }
 
-__global__ void k_lad_mark(uint32_t* mark, uint32_t value) { if (threadIdx.x == 0) *mark = value; }
+__global__ void k_lad_mark(uint32_t* mark, uint32_t value) {
+    if (threadIdx.x != 0) return;
+#if defined(STRATA_USE_HIP)
+    __atomic_store_n(mark, value, __ATOMIC_SEQ_CST);  // for the whole system at once: a plain store stays in the card's cache until the host waits (report m0035)
+#else
+    *(volatile uint32_t*)mark = value;
+#endif
+}
 
 __global__ void k_lad_empty(uint32_t* out) { if (out == nullptr) return; }
 

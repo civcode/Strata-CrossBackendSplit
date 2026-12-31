@@ -167,6 +167,7 @@ void launch_gdp_commit(const GdpCommitDesc* ds, int n, int keep, int, float, cud
     });
 }
 int idx_window_mma(int) { return 0; }
+void empty_kernel(cudaStream_t) {}
 void rest_ladder_kernel(uint32_t* mark, uint32_t value, cudaStream_t) { *mark = value; }
 const char* idx_ladder(int, const void*, int, uint32_t*, size_t*, cudaStream_t) { return nullptr; }
 void launch_block_copy(const BlockCopy* d, int n, cudaStream_t) {
