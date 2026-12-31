@@ -2038,12 +2038,12 @@ static bool launch_dsa_indexer_topk_filtered_impl(
 #include "ncx_idx_ladder.cuh"
 
 // ---- mixed split: the same with the cards' matrix units (ncx_idx_window.cuh) ----
-// NVIDIA: on (faster at every size, report m0033).  AMD: off until one of its ways is; NCX_IDX_MMA_AMD is for the AMD cards alone.
+// NVIDIA: on.  AMD: way 2, which reads the keys as fast as the memory gives them (report m0034); NCX_IDX_MMA_AMD is for the AMD cards alone.
 static int g_idx_mma = [] {
     const char* v = std::getenv("NCX_IDX_MMA");
 #if defined(STRATA_USE_HIP)
     if (const char* amd = std::getenv("NCX_IDX_MMA_AMD")) v = amd;
-    return v ? std::atoi(v) : 0;
+    return v ? std::atoi(v) : 2;
 #else
     return v ? std::atoi(v) : 1;
 #endif

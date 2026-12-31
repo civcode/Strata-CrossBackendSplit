@@ -16,8 +16,8 @@
 #if defined(STRATA_USE_HIP)
 /// G groups of 4 rows: 4 rows x 4 heads are the 16 rows of a matrix step.  READ says how the operands come to the matrix units, the sums are the
 /// same (same bits):
-///   1  every lane reads its pieces from the card's memory: 128 keys per block.  A load then touches 16 keys at once, which costs an R9700 about
-///      0.15 ms for 182,000 keys, however few the rows (report m0033); one row after the other with whole keys per load needs 0.10
+///   1  every lane reads its pieces from the card's memory: 128 keys per block.  A load then touches 16 keys at once, and an R9700 gives only
+///      210 GB/s that way, of 615 it gives when whole keys are read in a row (report m0034)
 ///   2  the block reads whole keys and questions into its shared memory, 512 bytes in a row per load, and the lanes take their pieces there: 64 keys
 ///   3  the questions from shared memory, the keys as in 1
 template <int G, int READ>
