@@ -19,8 +19,25 @@
 - **Checked without a GPU:** the type-check of `generate.cpp` with CUDA headers, `mixed_split_tests`, pytest (181), `check_off_is_vanilla.py` (13 of 13), and the three scripts against a made-up server, with the cases that have to stop them. **No engine was built.**
 
 ## Tasks
-1. The CPU checks here: the seam library's `ctest`, `python3 -m pytest mixed_split/tests` (181), `python3 mixed_split/tools/check_off_is_vanilla.py`.
-2. **Build the HIP engine** into `out/handoff-0196/hip` with the options of `out/handoff-0191/hip`. The CUDA engine stays report 0190's (`out/handoff-0190/cuda`); nothing in the front stage changed. A compile error in the new lines may be fixed if the fix does not change what the code does; name it. Anything else: stop and report.
+1. The CPU checks here: the seam library's `ctest` (`cmake -S mixed_split -B out/handoff-0196/ms -DCMAKE_BUILD_TYPE=Release`, build, `ctest`), `python3 -m pytest mixed_split/tests` (181; without the module `regex` 179 and 2 skipped), `.venv/bin/python mixed_split/tests/test_server_stop.py` (4), `python3 mixed_split/tools/check_off_is_vanilla.py`.
+2. **Build the HIP engine** (changed on 2027-01-01 after the first try, in which CMake did not find ROCm; the same folder is configured again):
+
+   ```sh
+   export ROCM_PATH=/opt/rocm/core-10.1 HIP_PLATFORM=amd
+   export PATH="$ROCM_PATH/bin:$ROCM_PATH/lib/llvm/bin:$PATH"
+   cmake -S . -B out/handoff-0196/hip -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DSTRATA_ENABLE_HIP=ON -DSTRATA_ENABLE_CUDA=OFF -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
+      -DCMAKE_HIP_ARCHITECTURES=gfx1201 -DSTRATA_PREFILL_MMQ=ON -DSTRATA_MMQ=OFF \
+      -DSTRATA_MIXED_SPLIT=ON -DCMAKE_BUILD_RPATH=/opt/rocm/lib
+   cmake --build out/handoff-0196/hip --target strata -j "$(nproc)"
+   for d in 0191 0196; do grep -E '^(STRATA_|CMAKE_HIP_|CMAKE_BUILD_|CMAKE_PREFIX_PATH)' out/handoff-$d/hip/CMakeCache.txt | sort > out/handoff-0196/options-$d.txt; done
+   diff out/handoff-0196/options-0191.txt out/handoff-0196/options-0196.txt
+   ```
+
+   - **The engine of `out/handoff-0191/hip` is the reference.** Name every difference `diff` shows. If one is a `STRATA_` option other than `STRATA_BUILD_TESTS`, or `CMAKE_BUILD_TYPE`, `CMAKE_HIP_ARCHITECTURES` or `CMAKE_HIP_FLAGS`, configure and build once more with the old value and say so.
+   - **If CMake fails at finding something that `out/handoff-0191/hip/CMakeCache.txt` names,** set it as there and configure again; say what it was. That is not a reason to stop.
+   - A compile error in the new lines may be fixed if the fix does not change what the code does; name it. Anything else: stop and report.
+   - The CUDA engine stays report 0190's (`out/handoff-0190/cuda`); nothing in the front stage changed.
 3. `python3 .ai/runs/0196-runner.py configs`. Exit 3: stop and report.
 4. **The runs,** detached in a transient user service with the user's `PATH`: `python3 .ai/runs/0196-runner.py series` (`touch out/handoff-0196/stop` ends it after the current run; never `systemctl stop`). An idle minute without a model, then in this order:
 
@@ -46,6 +63,7 @@
 - The engine built, the twelve runs done and the tables made; or where it stopped and why.
 
 ## Reporting
+- **Replace the text of `report-0196.md`** (the blocked first try) and mention that try in one sentence.
 - **First the verdict of `ab-12`,** as the script prints it, with the table: ms per window off and on, the difference with its range, in how many rounds it was shorter.
 - **Then the rule, point by point.** It was fixed before the runs: the option is recommended as the default for 1+2 only if all four hold.
 

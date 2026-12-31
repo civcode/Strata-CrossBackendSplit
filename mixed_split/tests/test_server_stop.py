@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """serve/server.py's MIXED_SPLIT hook mixed_split_stop_once: a second Ctrl+C never kills the engine of a split config. No GPU.
 
-    python3 mixed_split/tests/test_server_stop.py
+    .venv/bin/python mixed_split/tests/test_server_stop.py      (two of the tests start the server, which needs the module `regex`)
 """
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from serve import server  # noqa: E402
 
+SERVER = unittest.skipUnless(importlib.util.find_spec("regex"), "the server needs `regex`: run this file with .venv/bin/python")
 SPLIT, PLAIN = ["--front-exe", "f", "--front-layers", "14"], []
 
 
@@ -68,6 +70,7 @@ class SecondStop(unittest.TestCase):
                 server.main(["--engine", "mock", "--port", "0", "--config", str(cfg)])
         return bool(ended), proc.kill.called, out.getvalue() + b"".join(said).decode()
 
+    @SERVER
     def test_a_split_engine_closes_to_its_end(self):
         for second in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(second=second):
@@ -92,6 +95,7 @@ class SecondStop(unittest.TestCase):
         finally:
             server.os.write = real
 
+    @SERVER
     def test_other_configs_are_as_before(self):
         ended, killed, out = self.stop_twice(PLAIN, signal.SIGINT)
         self.assertFalse(ended)
