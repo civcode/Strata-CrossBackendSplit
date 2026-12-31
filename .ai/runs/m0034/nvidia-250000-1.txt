@@ -1,0 +1,28 @@
+250000 keys, 64.0 MB
+
+| | again, us | GB/s | other, us | GB/s | rested, us | GB/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| an empty kernel | 1.4 | | 1.4 | | 56.0 | |
+| in a row, 4 bytes per lane | 102 | 627 | 102 | 627 | 150 | 428 |
+| in a row, 8 bytes per lane | 102 | 627 | 102 | 627 | 160 | 400 |
+| in a row, 16 bytes per lane | 102 | 627 | 102 | 627 | 161 | 398 |
+| the same, 128 lanes per block | 102 | 627 | 102 | 627 | 160 | 399 |
+| one key per warp and no more (the old kernel's reading) | 102 | 628 | 102 | 628 | 160 | 399 |
+| 16 keys at once (way 1's reading) | 152 | 420 | 156 | 411 | 214 | 298 |
+| whole keys through shared memory (way 2's reading) | 102 | 626 | 102 | 626 | 160 | 399 |
+| the matrix steps alone | 23.1 | | 23.1 | | 76.8 | |
+| old kernel, 1 row | 113 | 564 | 116 | 552 | 175 | 365 |
+| old kernel, 1 row, then the choice | 133.4 | | 136.6 | | 188.9 | |
+| new 1 kernel, 1 row | 106 | 602 | 106 | 602 | 165 | 388 |
+| new 1 kernel, 1 row, then the choice | 127.0 | | 127.2 | | 180.6 | |
+| old kernel, 2 rows | 181 | 354 | 188 | 341 | 249 | 257 |
+| old kernel, 2 rows, then the choice | 207.1 | | 209.1 | | 261.5 | |
+| new 1 kernel, 2 rows | 109 | 587 | 109 | 588 | 168 | 382 |
+| new 1 kernel, 2 rows, then the choice | 131.4 | | 131.6 | | 177.9 | |
+| old kernel, 4 rows | 339 | 189 | 348 | 184 | 362 | 177 |
+| old kernel, 4 rows, then the choice | 379.2 | | 377.2 | | 417.7 | |
+| new 1 kernel, 4 rows | 113 | 566 | 113 | 566 | 171 | 375 |
+| new 1 kernel, 4 rows, then the choice | 140.0 | | 140.3 | | 193.4 | |
+| the choice alone, 1 row | 22.1 | | 22.1 | | 98.4 | |
+| the choice alone, 2 rows | 25.2 | | 25.2 | | 97.8 | |
+| the choice alone, 4 rows | 31.7 | | 31.8 | | 97.0 | |

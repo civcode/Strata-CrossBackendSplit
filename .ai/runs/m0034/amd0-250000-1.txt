@@ -1,0 +1,40 @@
+250000 keys, 64.0 MB
+
+| | again, us | GB/s | other, us | GB/s | rested, us | GB/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| an empty kernel | 2.3 | | 2.3 | | 487.5 | |
+| in a row, 4 bytes per lane | 43 | 1500 | 103 | 619 | 583 | 110 |
+| in a row, 8 bytes per lane | 38 | 1695 | 104 | 616 | 591 | 108 |
+| in a row, 16 bytes per lane | 36 | 1791 | 103 | 621 | 588 | 109 |
+| the same, 128 lanes per block | 38 | 1701 | 103 | 619 | 593 | 108 |
+| one key per warp and no more (the old kernel's reading) | 33 | 1946 | 103 | 622 | 581 | 110 |
+| 16 keys at once (way 1's reading) | 211 | 303 | 295 | 217 | 798 | 80 |
+| whole keys through shared memory (way 2's reading) | 38 | 1689 | 103 | 619 | 628 | 102 |
+| the matrix steps alone | 8.6 | | 8.4 | | 517.3 | |
+| old kernel, 1 row | 127 | 504 | 143 | 448 | 654 | 98 |
+| old kernel, 1 row, then the choice | 177.4 | | 192.5 | | 712.7 | |
+| new 1 kernel, 1 row | 214 | 299 | 302 | 212 | 823 | 78 |
+| new 1 kernel, 1 row, then the choice | 323.9 | | 362.0 | | 898.5 | |
+| new 2 kernel, 1 row | 51 | 1252 | 110 | 584 | 627 | 102 |
+| new 2 kernel, 1 row, then the choice | 110.4 | | 167.8 | | 707.4 | |
+| new 3 kernel, 1 row | 212 | 301 | 296 | 216 | 834 | 77 |
+| new 3 kernel, 1 row, then the choice | 320.8 | | 356.1 | | 919.3 | |
+| old kernel, 2 rows | 191 | 334 | 207 | 310 | 738 | 87 |
+| old kernel, 2 rows, then the choice | 250.3 | | 264.7 | | 816.2 | |
+| new 1 kernel, 2 rows | 214 | 300 | 303 | 211 | 856 | 75 |
+| new 1 kernel, 2 rows, then the choice | 332.3 | | 370.5 | | 936.7 | |
+| new 2 kernel, 2 rows | 54 | 1179 | 114 | 563 | 659 | 97 |
+| new 2 kernel, 2 rows, then the choice | 120.8 | | 178.5 | | 731.2 | |
+| new 3 kernel, 2 rows | 210 | 304 | 297 | 216 | 834 | 77 |
+| new 3 kernel, 2 rows, then the choice | 326.8 | | 363.6 | | 916.6 | |
+| old kernel, 4 rows | 346 | 185 | 354 | 181 | 864 | 74 |
+| old kernel, 4 rows, then the choice | 417.4 | | 424.1 | | 970.7 | |
+| new 1 kernel, 4 rows | 218 | 294 | 310 | 207 | 863 | 74 |
+| new 1 kernel, 4 rows, then the choice | 350.6 | | 391.2 | | 940.7 | |
+| new 2 kernel, 4 rows | 64 | 1001 | 120 | 533 | 637 | 101 |
+| new 2 kernel, 4 rows, then the choice | 144.8 | | 200.1 | | 730.9 | |
+| new 3 kernel, 4 rows | 212 | 302 | 301 | 213 | 833 | 77 |
+| new 3 kernel, 4 rows, then the choice | 341.8 | | 380.9 | | 924.7 | |
+| the choice alone, 1 row | 57.7 | | 57.1 | | 610.4 | |
+| the choice alone, 2 rows | 66.9 | | 65.9 | | 618.5 | |
+| the choice alone, 4 rows | 80.5 | | 79.0 | | 656.3 | |
