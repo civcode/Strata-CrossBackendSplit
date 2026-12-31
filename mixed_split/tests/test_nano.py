@@ -176,17 +176,22 @@ class Nano(unittest.TestCase):
             cfg = json.loads((self.root / "out/nano/triple-256k.json").read_text())
             at = cfg["args"].index("--draft-exe") if "--draft-exe" in cfg["args"] else None
             return cfg["env"].get("NCX_SPLIT_WRITE_AHEAD"), None if at is None else ("cuda" if "cuda" in cfg["args"][at + 1] else "hip") + cfg["args"][at + 3]
-        self.assertIn("--fast", self.nano("triple-256k", "--dry-run", "--fast").stderr)  # the stand-in is a build without it
-        for path, backend in (("build-ncx-cuda-v47/ncx", "cuda"), ("build-ncx-hip-v47/strata-nemochonk", "hip")):
+        self.assertIn("--fast", self.nano("triple-256k", "--dry-run", "--fast", "--build", "v47").stderr)  # the stand-in is a build without it
+        for path, backend in (("build-ncx-cuda-win/ncx", "cuda"), ("build-ncx-hip-win/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "write_ahead": true, "far_drafter": true, "images": true, "picture_helper": true')).chmod(0o755)
         self.assertEqual(config(), (None, None))
         self.assertEqual(config("--fast"), ("1", "cuda0"))
-        self.assertEqual(config("--fast"), config("--overlap-mtp", "on", "--drafter", "4070"))
+        self.assertEqual(config("--fast"), config("--overlap-mtp", "on", "--drafter", "4070", "--build", "win"))
+        def layers(*args):
+            config(*args)
+            a = json.loads((self.root / "out/nano/triple-256k.json").read_text())["args"]
+            return [a[i + 1] for i, x in enumerate(a) if x == "--front-layers"]
+        self.assertEqual([layers("--fast"), layers(), layers("--fast", "--layers", "14,14,12"), layers("--fast", "--drafter", "r9700-2")], [["13", "14"], ["14", "14"], ["14", "14"], ["14", "14"]])
         def guesses():
             e = json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"]
             return e.get("NCX_OVERLAP_DRAFTS"), e.get("NCX_WRITE_AHEAD_MIN")
         self.assertEqual(guesses(), (None, None))  # a build that cannot limit them
-        exe = self.root / "build-ncx-hip-v47/strata-nemochonk"
+        exe = self.root / "build-ncx-hip-win/strata-nemochonk"
         exe.write_text(exe.read_text() + "# NCX_OVERLAP_DRAFTS\n")
         config("--fast")
         self.assertEqual(guesses(), ("1", "0.15"))
