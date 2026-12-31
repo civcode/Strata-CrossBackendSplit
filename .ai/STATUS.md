@@ -722,6 +722,7 @@ Turn holder: **the Human User. Handoff 0188 is on hold (his word, 2026-12-26);**
 
 ## Backlog: after the first release (Human User, 2026-12-10)
 
+- **Compare with llama.cpp (the Human User, 2026-12-31).** It can split a model across CUDA and HIP cards too, and readers will ask. Not planned in detail yet. To settle first: does llama.cpp run Qwen3.8-Flash-Next at a comparable quantization; which of its backends (CUDA with HIP, or Vulkan for both); the same prompts, context and answer length; drafting on in both or off in both. The quick test without MTP proposed for handoff 0188 would be its counterpart.
 1. **Overlapping decode for one NVIDIA + one AMD card that really pays** (`.ai/design/overlap-1plus1.md`):
    - **c3:** the front stage as a pipeline stage of its own, the AMD card one stage (no split on one card); a change to
      vanilla's pipelined loop, which needs the Human User's agreement to the contract change;
