@@ -9550,7 +9550,8 @@ def mixed_split_stop_once(cfg: dict) -> bool:
         return False
 
     def already(_signum, _frame):
-        os.write(1, b"\n[strata] already stopping: the cards finish their step first\n")   # (print is not safe in a signal handler)
+        with contextlib.suppress(OSError):              # the terminal may be gone; an exception here would break off the stop
+            os.write(1, b"\n[strata] already stopping: the cards finish their step first\n")   # (print is not safe in a signal handler)
     try:
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):
             sig = getattr(signal, name, None)

@@ -81,6 +81,17 @@ class SecondStop(unittest.TestCase):
                 self.tearDown()
                 self.setUp()
 
+    def test_a_closed_terminal_does_not_break_off_the_stop(self):
+        """Writing to it fails then (EIO): an exception in the handler would leave the engine unclosed."""
+        real, server.os.write = os.write, mock.Mock(side_effect=OSError(5, "Input/output error"))
+        try:
+            self.assertTrue(server.mixed_split_stop_once({"args": SPLIT}))
+            os.kill(os.getpid(), signal.SIGHUP)
+            real_time.sleep(0.05)                       # nothing is raised here
+            self.assertTrue(server.os.write.called)
+        finally:
+            server.os.write = real
+
     def test_other_configs_are_as_before(self):
         ended, killed, out = self.stop_twice(PLAIN, signal.SIGINT)
         self.assertFalse(ended)
