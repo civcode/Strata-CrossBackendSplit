@@ -1,8 +1,8 @@
 # Report m0032: triple-256k layer and drafter balance
 
-Keep `14,14,12` with the drafter on the second R9700 for `triple-256k`; no alternative was verified for peak fan, sound or speed.
+Keep `14,14,12` with the drafter on the second R9700 for daily `triple-256k`: the fan-rule winner, `13,14,13` with that same drafter and decode overlap off, cut the loudest 10-second fan by 11.2 points but made prefill 3.9 dB(A) louder, with thinking −2.1%, tool calls +6.3%, and prefill +7.3% in the 73-request proof.
 
-Layer order: 4070 Ti SUPER / first R9700 / second R9700. Today uses `14,14,12`, drafter on the second R9700. All measurements use `win` (engine `0.1.99-c619d9fa071d`), `--zero-skip off`, and the default overlapped prefill unless noted. Nano defaults are unchanged.
+Layer order: 4070 Ti SUPER / first R9700 / second R9700. Today uses `14,14,12`, drafter on the second R9700. All measurements use `win` (engine `0.1.99-c619d9fa071d`), `--zero-skip off`, and the default overlapped prefill unless noted. The campaign did not change `nano` defaults; the separate upstream branch update made zero-skip off the default, and this campaign still set it explicitly.
 
 Decode (D) is the timed C++ replay (own answers at recorded sampling); Part F uses the 73-request slice. Prefill (P) uses successive uncached ~196K prompts, one output token, ≥3 minutes; the first minute is excluded. Power is GPU-only. Decode J/tok divides by generated tokens and excludes untimed cache preparation; prefill divides by new input tokens for whole requests after warm-up. Fan spread is the difference of the mean settings on the highest and lowest card. 4070 RPM is the greater intended RPM of its two NVML fan channels, not a tachometer reading; AMD RPM is from hwmon. Peak 10s is the highest rolling 10-second average, energy-weighted for sound. Sound is dB(A) only; ambient sound is included.
 
@@ -70,6 +70,8 @@ overlap: out: R9700 hotspot ≥105 °C; 2 candidate, 2 today. Full parity remain
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | overlap | 13,14,13 | -3.9 / -14.0 | -4.7 / -16.8 | -1.5 / +3.8 | -3.0 / -0.7 / +7.4 | +12.4 / +29.1 | out: R9700 hotspot ≥105 °C |
 | proof | 13,14,13 | +1.8 / -11.2 | -0.4 / -17.3 | +0.4 / +3.9 | -2.1 / +6.3 / +7.3 | +7.4 / +29.6 | in |
+
+With decode overlap off, `13,14,13` passed the fan, speed and hotspot rule in both proof runs. Its mean prefill fan spread fell from 20.7 to 3.4 points, but the meter read 57.4 dB(A) in both runs, versus 53.5–53.6 for today. That difference is larger than the reference prefill sound scatter and the 0.2 dB(A) start-to-end idle change. The small decode sound difference was not consistent across the screen and proof. This is a room measurement, not a source attribution. With decode overlap on and the drafter on the 4070, the second R9700 reached 108 °C on the candidate, above the 105 °C selection limit; this did not trip the separate thermal watchdog. The 180K parity pair remains unverified, not failed.
 
 ## Today: starting-to-ending repeat scatter
 
