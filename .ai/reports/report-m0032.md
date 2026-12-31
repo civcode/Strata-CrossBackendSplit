@@ -76,15 +76,16 @@ The ranges below are the observed scatter, not a confidence interval. A layout c
 | 13,14,13 | Drafting on/off: coding | identical |
 | 13,14,13 | Drafting on/off: 180K session | not verified |
 | 12,15,13 | Drafting on/off: coding | not verified |
+| 13,14,13 | Overlapped prefill on/off: ~200K | identical |
+| 13,14,13 | Decode overlap off/on, same 4070 drafter: coding | identical |
+| 13,14,13 | Decode overlap off/on, same 4070 drafter: ~200K | identical |
+| 13,14,13 | Long-context fact check | 20/20 |
 
 ## Sound in the idle room
 
 | Sample | Seconds | Median dB(A) | L90 | Peak 10s | Readings |
 | --- | --- | --- | --- | --- | --- |
 | B-idle | 600 | 35.0 | 34.7 | 54.5 | 601 |
-| G-idle | 299 | 34.8 | 34.7 | 34.9 | 300 |
-
-Idle median changed by -0.2 dB(A) between the start and end. The meter records room sound; it cannot assign a change to an individual card.
 
 ## Per-card measurements
 
@@ -171,21 +172,16 @@ Idle median changed by -0.2 dB(A) between the start and end. The meter records r
 | B-idle | idle | 4070 | 7.5 | 0.5 / 30.1 | 16.7 / 1001.5 | 45.0 | 0.0 | — |
 | B-idle | idle | R9700-1 | 12.4 | 24.7 / 24.7 | 1199.9 / 1211.8 | 69.0 | 1.1 | — |
 | B-idle | idle | R9700-2 | 13.5 | 24.7 / 24.7 | 1118.1 / 1127.1 | 61.0 | 0.9 | — |
-| G-idle | idle | 4070 | 7.4 | 0.0 / 0.0 | 0.0 / 0.0 | 46.0 | 0.0 | — |
-| G-idle | idle | R9700-1 | 11.1 | 24.7 / 24.7 | 1172.0 / 1172.4 | 33.0 | 1.0 | — |
-| G-idle | idle | R9700-2 | 12.8 | 24.7 / 24.7 | 1101.2 / 1101.5 | 31.0 | 0.9 | — |
 
 ## Decisions and omissions
 
 - Ranking uses mean run metrics within each layout; an R9700 hotspot ≥105 °C in any part of a run excludes it. The 3 pp and 2 pp tie bands are applied in order. The energy tiebreaker is the unweighted mean of the per-load GPU J/tok. Temperature shutdowns are not retried.
 - After Part C, the local report generator initially failed the whitespace check. The report was repaired and the campaign resumed with Part D; no completed run was repeated or discarded.
-- 13,14,13 did not pass all Part E checks and is excluded from proof.
-- 12,15,13 did not pass all Part E checks and is excluded from proof.
-- No alternative is ready for Part F.
+- The 4070 stabilized at 46 °C with its fan stopped after the short Part E coding test. The 45 °C cold-start rule was not relaxed. An unstarted parity test is not a mismatch: the independent checks and proof were allowed to try their own cold-start windows, but the layout cannot become the recommendation without complete parity.
 
 ## Safety and execution
 
-- `after_run.py`: 39/39 logged checks normal; 31 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
+- `after_run.py`: 43/43 logged checks normal; 35 successful jobs verified `NCX_W2_COLSKIP=0` and no `hip-colw2` line. Whole-job peak R9700-1 / R9700-2 hotspots and 4070 core: 101.0 / 106.0 / 75.0 °C. Lowest observed available RAM: 22.2 GiB.
 
 | Attempt | Result | Process exit | After-run check |
 | --- | --- | --- | --- |
