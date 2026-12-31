@@ -3,8 +3,8 @@
 // Plain greedy decode keeps what every stage hands on and the final hidden rows. Then the same tokens run in windows, some with a wrong
 // token, with the commit after each. Every row must equal the plain run's row bit for bit, on every stage.
 //   ncx ident_wide --model PACK --prompts P.json --first-prompt N --gen N_TOKENS [--front-stage ...]
-//   NCX_IDENT_SIZES=16,5,...   the window sizes in turn (1..32)
-//   NCX_IDENT_GRAPHS=1         the host uses its captured graphs as the server does (a worker always does)
+//   NCX_COMPARE_WINDOWS=16,5,...   the window sizes in turn (1..32)
+//   NCX_COMPARE_GRAPHS=1         the host uses its captured graphs as the server does (a worker always does)
 
 static int cmd_ident_wide(Engine& e, const std::string& prompts, int first, int ntok) {
     std::ifstream f(prompts, std::ios::binary);
@@ -17,13 +17,12 @@ static int cmd_ident_wide(Engine& e, const std::string& prompts, int first, int 
     if (first < 0 || (size_t)first >= j.arr.size()) { std::fprintf(stderr, "ident_wide: no prompt %d\n", first); return 1; }
     std::vector<int> ids, sizes;
     for (auto& v : j.arr[(size_t)first].get("ids")->arr) ids.push_back((int)v.i64());
-    const char* list = std::getenv("NCX_IDENT_SIZES");
+    const char* list = ms::setting("NCX_COMPARE_WINDOWS");
     std::stringstream words(list ? list : "16,5,32,3,24,1,12,8,16,2,9,6,20,4");
     for (std::string w; std::getline(words, w, ',');) sizes.push_back(std::atoi(w.c_str()));
     for (int T : sizes) if (T < 1 || T > HIST_SLOTS) { std::fprintf(stderr, "ident_wide: a window has 1 to %d rows\n", HIST_SLOTS); return 1; }
     if (sizes.empty() || (int)ids.size() + ntok + HIST_SLOTS + 1 > e.max_ctx) { std::fprintf(stderr, "ident_wide: no window sizes, or --ctx is too small\n"); return 1; }
-    const char* graphs = std::getenv("NCX_IDENT_GRAPHS");
-    if (!graphs || std::atoi(graphs) == 0) e.use_graph = false;
+    if (!ms::setting_on("NCX_COMPARE_GRAPHS")) e.use_graph = false;
     e.cpu_experts_on = false;
     gdp_hist_setup(e);
 

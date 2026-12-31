@@ -2,7 +2,7 @@
 """Where does the time of a decode go, on every card?
 
   ncx_profile.py timeline DIR [--json OUT.json]
-        DIR holds the files of a run with NCX_SPLIT_TRACE=DIR (engine/src/nemochonk/ncx/ncx_trace.inc): the way of a window through
+        DIR holds the files of a run with NCX_TRACE_DIR=DIR (engine/src/nemochonk/ncx/ncx_trace.inc): the way of a window through
         the cards, how long every card works and waits, thinking and tool calls apart, and what windows started ahead bring
   ncx_profile.py report RUN
         everything about a run of ncx_profile_run.py: the timeline, and the kernels of every card that was profiled

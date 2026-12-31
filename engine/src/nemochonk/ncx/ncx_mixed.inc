@@ -73,7 +73,7 @@ struct NcxMixed {
     cudaEvent_t ev_in = nullptr;         // the copy out of the hand-off that is still under way
     bool in_flight = false, linked = false;
 
-    static int timeout_ms() { return std::getenv("NCX_FRONT_TIMEOUT_MS") ? std::atoi(std::getenv("NCX_FRONT_TIMEOUT_MS")) : 120000; }
+    static int timeout_ms() { return (int)ms::setting("NCX_WORKER_TIMEOUT_MS", 120000); }
     bool host() const { return stage == n_stages - 1; }
     bool first() const { return stage == 0; }
     bool last() const { return host(); }
@@ -154,10 +154,10 @@ struct NcxMixed {
     }
     [[noreturn]] void fail(const std::string& err) const { throw MixedError("mixed split: " + err); }
 
-    // ---- where the time goes (NCX_SPLIT_TIME=1): the host's view per request, each worker's own when it is reset
+    // ---- where the time goes (NCX_STAGE_TIMES=1): the host's view per request, each worker's own when it is reset
     struct StepTimes { long steps = 0, rows = 0; double wait_ms[ms::kMaxStages] = {}, own_ms = 0; } t_window, t_chunk, *t_open = nullptr;
     double t_commit_ms = 0, t_mark = 0;
-    const bool time_on = std::getenv("NCX_SPLIT_TIME") && std::atoi(std::getenv("NCX_SPLIT_TIME")) != 0;
+    const bool time_on = ms::setting_on("NCX_STAGE_TIMES");
     /// What passed since the last step's rows arrived belongs to the host: its layers, the head, sampling, drafting.
     void close_step() { if (t_open) t_open->own_ms += 1e3 * (now_s() - t_mark); t_open = nullptr; }
     void print_times() {
@@ -187,7 +187,7 @@ struct NcxMixed {
         t_commit_ms = 0;
     }
     // ---- a prompt read ahead (prompt_ahead.hpp): the workers read all its chunks by themselves, every stage at another one
-    const bool ahead_wanted = !std::getenv("NCX_SPLIT_AHEAD") || std::atoi(std::getenv("NCX_SPLIT_AHEAD")) != 0;
+    const bool ahead_wanted = ms::setting_on("NCX_OVERLAP_PREFILL", true);
     std::vector<ms::AheadChunk> ahead;   // host: the plan under way (empty: none)
     int64_t ahead_i = -1;                // the chunk that forward() is reading, on every stage; -1: an ordinary step
     long ahead_chunks = 0, ahead_rows = 0;
@@ -223,23 +223,23 @@ struct NcxMixed {
         long windows = 0, ahead = 0, right = 0;
         double t0 = 0, ms = 0, wait_ms = 0;
     } pipe;
-    bool pipe_wanted = std::getenv("NCX_SPLIT_WRITE_AHEAD") && std::atoi(std::getenv("NCX_SPLIT_WRITE_AHEAD")) != 0;
+    bool pipe_wanted = ms::setting_on("NCX_OVERLAP_MTP");
     /// "A" or "A,B": A while the model thinks, B for the rest.
     struct ByPhase {
         double think, rest;
         ByPhase(const char* name, double both) : think(both), rest(both) {
-            const char* v = std::getenv(name);
-            if (!v || !*v) return;
+            const char* v = ms::setting(name);
+            if (!v) return;
             think = rest = std::atof(v);
             if (const char* comma = std::strchr(v, ',')) rest = std::atof(comma + 1);
         }
         double now() const { return g_trace.phase == 1 ? think : rest; }
     };
     /// A window is started ahead when its guess is at least this likely.
-    const ByPhase pipe_min{"NCX_WRITE_AHEAD_MIN", 0.3};
+    const ByPhase pipe_min{"NCX_OVERLAP_MTP_MIN_CHANCE", 0.15};
     /// With windows started ahead: the drafter's guesses in one window, at most.  Copied text is not limited.  (A window started ahead counts
-    /// only when everything in the one before was right.)
-    const ByPhase pipe_drafts{"NCX_OVERLAP_DRAFTS", 7};
+    /// only when everything in the one before was right.)  One, started from a chance of 15%, was the fastest (reports m0031, m0032).
+    const ByPhase pipe_drafts{"NCX_OVERLAP_MTP_DRAFTS", 1};
     int drafts_now() const { return std::max(1, (int)pipe_drafts.now()); }
     uint64_t pipe_w = 0;                  // the window that forward() is running on a worker; 0: an ordinary step
     ms::PipeHop* pipe_hop(int hop) { return ms::pipe_hop(region->slot(ms::mark_slot(hop))); }
@@ -252,9 +252,9 @@ struct NcxMixed {
         pipe.w_cur = pipe.tx.run(window.data(), (int)window.size(), pos, false);
     }
     void pipe_take(Engine& e, int T);
-    /// NCX_KEEP_AWAKE_MS (0 = off): a card that waits for its next window gets an empty kernel that often.  The first kernel after a rest takes
-    /// about 0.5 ms on an R9700 (reports m0029, m0034).  Only with overlapped windows (NCX_SPLIT_WRITE_AHEAD=1), and only during an answer.
-    const double keep_awake_s = std::getenv("NCX_KEEP_AWAKE_MS") ? 1e-3 * std::atof(std::getenv("NCX_KEEP_AWAKE_MS")) : 0;
+    /// NCX_KEEP_GPU_AWAKE_EVERY_MS (0 = off): a card that waits for its next window gets an empty kernel that often.  The first kernel after a rest takes
+    /// about 0.5 ms on an R9700 (reports m0029, m0034).  Only with overlapped windows (NCX_OVERLAP_MTP=1), and only during an answer.
+    const double keep_awake_s = 1e-3 * ms::setting("NCX_KEEP_GPU_AWAKE_EVERY_MS", 0);
     double kept_awake = 0;
     void keep_awake(Engine& e) {
         if (keep_awake_s <= 0) return;

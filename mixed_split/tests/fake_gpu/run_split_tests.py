@@ -136,7 +136,7 @@ def test_wide() -> None:
     """Copied text is checked in windows of up to 32 rows (upstream 0.2.47): greedy, sampled, partly wrong, and in the middle of a session."""
     for cut in [(), (3,), (2, 3)]:
         for graphs in "0", "1":
-            r = ncx("ident_wide", *BASE, "--first-prompt", "1", "--gen", "300", *front(*cut), env={"NCX_IDENT_GRAPHS": graphs})
+            r = ncx("ident_wide", *BASE, "--first-prompt", "1", "--gen", "300", *front(*cut), env={"NCX_COMPARE_GRAPHS": graphs})
             check(r.returncode == 0 and " 0 rows differ" in r.stdout and "32 rows:" in r.stdout, f"ident_wide with {cut or 'one process'}, graphs {graphs}", r.stdout[-300:] + r.stderr[-200:])
     for card, bad in ("7", 0), ("8", 1):  # a fault on one card is found, and on that card
         gpus = front(2, 3)
@@ -153,10 +153,10 @@ def test_wide() -> None:
     one.end()
     wrong = [t if i % 37 else 1500 for i, t in enumerate(want)]
     for cut in [(), (3,), (2, 3), (1, 1, 4)]:
-        for more in ({}, {"NCX_SPLIT_WRITE_AHEAD": "1"}):
+        for more in ({}, {"NCX_OVERLAP_MTP": "1"}):
             if not cut and more:
                 continue
-            s = Serve("--spec", "1", *front(*cut), env={**more, "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})  # (long windows must be worth their time)
+            s = Serve("--spec", "1", *front(*cut), env={**more, "NCX_TEST_SLOW_WINDOW_MS": "3"})  # (long windows must be worth their time)
             got = [s.ask(ids, 400, "predict=" + ",".join(map(str, g)))[0] for g in (want, want, wrong)]
             got += [s.ask(ids, 300, "temperature=0.8 top_p=0.95 seed=7")[0], s.ask(ids + want + ids[:40], 60)[0]]
             rc = s.end()
@@ -165,7 +165,7 @@ def test_wide() -> None:
             check(widest == 0 if more else widest > 16, "windows started ahead stay at 8 rows" if more else "windows of more than 16 rows", str(widest))
     (W / "wide.txt").write_text(" ".join(map(str, ids + want)))
     for place in ((), ("--draft-exe", str(NCX), "--draft-gpu", "0")):  # the toy drafter checks its cells after every long window
-        s = Serve("--dmtp5", "toy", "--spec", "1", *place, *front(2, 3), env={"FAKE_TRUTH": str(W / "wide.txt"), "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})
+        s = Serve("--dmtp5", "toy", "--spec", "1", *place, *front(2, 3), env={"FAKE_TRUTH": str(W / "wide.txt"), "NCX_TEST_SLOW_WINDOW_MS": "3"})
         got = [s.ask(ids, 400, "predict=" + ",".join(map(str, g)))[0] for g in (want, wrong)] + [s.ask(ids, 400)[0], s.ask(ids + want + ids[:40], 60)[0]]
         check(s.end() == 0 and got == [want] * 3 + [after] and "E9_WIDE_VERIFY" in s.err and "[toy drafter]" not in s.err, f"with the drafter {'by itself' if place else 'on the host'}", s.err[-400:])
 
@@ -178,7 +178,7 @@ def test_server() -> None:
     check(want[1] == want[2] and want[3] == want[4], "drafts do not change the answers of one process")
     for cut in [(3,), (6,), (2, 3)]:
         for spec in "0", "1":
-            s = Serve("--spec", spec, *front(*cut), env={"NCX_SPLIT_TIME": "1"})
+            s = Serve("--spec", spec, *front(*cut), env={"NCX_STAGE_TIMES": "1"})
             got = talk(s)
             rc = s.end()
             check(got == want and rc == 0, f"same answers, workers {cut}, drafting {spec}", s.err[-300:])
@@ -202,7 +202,7 @@ def test_failures() -> None:
     want = one.ask(b, 80)[0]
     one.end()
     for cut in [(3,), (2, 3)]:
-        s = Serve("--spec", "1", *front(*cut), env={"NCX_SPLIT_TEST_REFUSE": "20"})
+        s = Serve("--spec", "1", *front(*cut), env={"NCX_TEST_WORKER_REFUSE_STEP": "20"})
         out, last = s.ask(a, 80)
         check(last.startswith("ERR mixed split: stage 0: refused for a test") and 0 < len(out) < 80, f"a refused step ends the request, workers {cut}", last)
         check(s.ask(b, 80)[0] == want and s.end() == 0, "and the next one is right")
@@ -212,7 +212,7 @@ def test_failures() -> None:
     out, last = s.ask(b, 4000, act=lambda: os.kill(pid, signal.SIGTERM))
     check(last.startswith("ERR mixed split: stage 0") and s.p.wait(60) != 0 and time.time() - t0 < 60, "a lost worker ends the request and the host", last)
     check(not workers(), "no worker is left behind")
-    s = Serve("--spec", "1", *front(3), env={"NCX_FRONT_TIMEOUT_MS": "1500"})
+    s = Serve("--spec", "1", *front(3), env={"NCX_WORKER_TIMEOUT_MS": "1500"})
     pid = int(workers()[0])
     out, last = s.ask(b, 4000, act=lambda: os.kill(pid, signal.SIGSTOP))
     check("timed out" in last, "a worker that does not answer in time ends the request", last)
@@ -265,10 +265,10 @@ def test_sessions() -> None:
     s = Serve("--spec", "1", "--max-ckpts", "2", *front(2, 3))
     got, r = session(s)
     check(s.end() == 0 and got == want and r == r2 and "is lost" not in s.err, "with room for two checkpoints only", f"{r} instead of {r2} {s.err[-200:]}")
-    s = Serve("--spec", "1", *front(3), env={"NCX_SPLIT_TEST_LOSE": "1"})
+    s = Serve("--spec", "1", *front(3), env={"NCX_TEST_LOSE_CHECKPOINT": "1"})
     got, r = session(s, 6)
     check(s.end() == 0 and got == want[:6] and not any(r) and "is lost, reading the prompt again" in s.err, "a lost part leads to a full read, not to a wrong answer", str(r))
-    s = Serve("--spec", "1", *front(3), env={"NCX_SPLIT_TEST_REFUSE": "60"})
+    s = Serve("--spec", "1", *front(3), env={"NCX_TEST_WORKER_REFUSE_STEP": "60"})
     a = [s.ask(prompts()[1] + prompts()[0][:5 * i], 40) for i in range(1, 6)]
     check(sum(x[1].startswith("ERR") for x in a) == 1 and s.end() == 0, "a refused step in a session costs one request", str([x[1] for x in a]))
 
@@ -281,25 +281,25 @@ def test_ahead() -> None:
     one.end()
     for cut in [(3,), (2, 3), (1, 1, 4)]:
         for on in "1", "0":
-            s = Serve("--spec", "1", *front(*cut), env={"NCX_SPLIT_AHEAD": on, "NCX_SPLIT_TIME": "1"})
+            s = Serve("--spec", "1", *front(*cut), env={"NCX_OVERLAP_PREFILL": on, "NCX_STAGE_TIMES": "1"})
             got = [s.ask(long[:n], 12)[0] for n in (6100, 1537, 1025, 1024, 700)]
             rc = s.end()
             check(rc == 0 and got == want and ("read ahead" in s.err) == (on == "1"), f"same answers, workers {cut}, read ahead {on}", s.err[-400:])
     took = {}
     for on in "1", "0":
-        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_AHEAD": on, "NCX_SPLIT_TEST_SLOW": "100"})
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_OVERLAP_PREFILL": on, "NCX_TEST_SLOW_PREFILL_MS": "100"})
         t = time.monotonic()
         got = s.ask(long, 12)[0]
         took[on] = time.monotonic() - t
         check(s.end() == 0 and got == want[0], f"slow workers, read ahead {on}")
     check(took["0"] > 2.0 and took["1"] < 0.7 * took["0"], "the workers read at the same time", str(took))
     for nth in (1, 2, 5, 11):  # the first worker refuses its n-th step
-        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_REFUSE": str(nth), "NCX_SPLIT_TEST_SLOW": "20"})
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_TEST_WORKER_REFUSE_STEP": str(nth), "NCX_TEST_SLOW_PREFILL_MS": "20"})
         _, last = s.ask(long, 12)
         check(last.startswith("ERR mixed split: stage 0: refused for a test"), f"a chunk refused at step {nth} ends the request", last)
         check(s.ask(long, 12)[0] == want[0] and s.end() == 0, "and the next one is right")
     for stop_at in (0.05, 0.35, 0.8):
-        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "100"})
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_TEST_SLOW_PREFILL_MS": "100"})
         timer = threading.Timer(stop_at, lambda: s.p.stdin.write("STOP\n"))
         timer.start()
         t = time.monotonic()
@@ -308,7 +308,7 @@ def test_ahead() -> None:
         check(last.split()[5:6] == ["stopped"] and took_s < stop_at + 0.9, f"a stop after {stop_at} s", f"{last} {took_s:.2f} s")
         check(s.ask(long[:1537], 12)[0] == want[1] and s.ask(long, 12)[0] == want[0] and s.end() == 0, "and the next ones are right")
     for which, what in ((0, signal.SIGTERM), (1, signal.SIGTERM), (0, signal.SIGSTOP), (1, signal.SIGSTOP)):
-        s = Serve("--spec", "0", *front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "150", "NCX_FRONT_TIMEOUT_MS": "2500"})
+        s = Serve("--spec", "0", *front(2, 3), env={"NCX_TEST_SLOW_PREFILL_MS": "150", "NCX_WORKER_TIMEOUT_MS": "2500"})
         pid = sorted(map(int, workers()))[which]
         threading.Timer(0.5, os.kill, (pid, what)).start()
         t = time.monotonic()
@@ -335,7 +335,7 @@ def test_ahead() -> None:
             got, k = long_talk(s)
             check(s.end() == 0 and got == want_long and k == kept and any(kept) and "is lost" not in s.err and "no checkpoint" not in s.err,
                   f"30,000 tokens, room for {room} checkpoints, workers {cut}", f"{k} instead of {kept} {s.err[-300:]}")
-    s = Serve(*front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "150"})
+    s = Serve(*front(2, 3), env={"NCX_TEST_SLOW_PREFILL_MS": "150"})
     threading.Timer(0.5, s.p.send_signal, (signal.SIGTERM,)).start()
     s.ask(long, 12)
     s.p.wait(30)
@@ -345,7 +345,7 @@ def test_ahead() -> None:
 
 def test_write_ahead() -> None:
     """M7: windows started ahead, with drafts from the text and from a toy drafter that checks its own cells."""
-    on = {"NCX_SPLIT_WRITE_AHEAD": "1", "NCX_SPLIT_TIME": "1"}
+    on = {"NCX_OVERLAP_MTP": "1", "NCX_STAGE_TIMES": "1"}
 
     def counts(s: Serve) -> tuple[int, int, int]:  # windows, started ahead, right
         n = [0, 0, 0]
@@ -370,9 +370,9 @@ def test_write_ahead() -> None:
     for name, words, right in (("truth", want, want), ("hot", hot, hot)):
         (W / f"{name}.txt").write_text(" ".join(map(str, text + right)))
     for cut in [(3,), (2, 3), (1, 1, 4)]:
-        for more in ({}, {"NCX_SPLIT_TEST_GUESS": "3"}, {"NCX_SPLIT_TEST_GUESS": "1"}, {"NCX_WRITE_AHEAD_MIN": "0"}, {"NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}, {"NCX_MTP_DEPTH": "1"}, {"NCX_OVERLAP_DRAFTS": "1"},
-                     {"NCX_OVERLAP_DRAFTS": "1,3", "NCX_WRITE_AHEAD_MIN": "0.15,0.05"}, {"NCX_KEEP_AWAKE_MS": "0.5"},
-                     {"NCX_KEEP_AWAKE_MS": "0.5", "NCX_WRITE_AHEAD_MIN": "2"}):
+        for more in ({}, {"NCX_TEST_WRONG_GUESS_EVERY": "3"}, {"NCX_TEST_WRONG_GUESS_EVERY": "1"}, {"NCX_OVERLAP_MTP_MIN_CHANCE": "0"}, {"NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}, {"NCX_MTP_DEPTH": "1"}, {"NCX_OVERLAP_MTP_DRAFTS": "1"},
+                     {"NCX_OVERLAP_MTP_DRAFTS": "1,3", "NCX_OVERLAP_MTP_MIN_CHANCE": "0.15,0.05"}, {"NCX_KEEP_GPU_AWAKE_EVERY_MS": "0.5"},
+                     {"NCX_KEEP_GPU_AWAKE_EVERY_MS": "0.5", "NCX_OVERLAP_MTP_MIN_CHANCE": "2"}):
             s = Serve(*toy, *front(*cut), env={**on, **more, "FAKE_TRUTH": str(W / "truth.txt")})
             got = [s.ask(text, 300)[0] for _ in range(2)] + [s.ask(text, 7)[0], s.ask(text, 1)[0], s.ask(text, 2)[0]]
             after_ = s.ask(text + want + text[:50], 30)[0] if not more else after
@@ -381,10 +381,10 @@ def test_write_ahead() -> None:
             check(rc == 0 and got == [want, want, want[:7], want[:1], want[:2]] and after_ == after, f"toy drafter, workers {cut}, {more or 'as it is'}", s.err[-300:])
             wrong = [ln for ln in s.err.splitlines() if "[toy drafter]" in ln]
             check(not wrong, "and every cell of the drafter is right", "\n".join(wrong[:4]))
-            if more.get("NCX_WRITE_AHEAD_MIN") == "2":
+            if more.get("NCX_OVERLAP_MTP_MIN_CHANCE") == "2":
                 check(n[1] == 0 and n[2] == 0, "a limit no guess reaches: none is made", str(n))
             else:
-                check(n[1] > 20 and (n[2] == 0 if more.get("NCX_SPLIT_TEST_GUESS") == "1" else 0 < n[2] < n[1]), "guesses are counted", str(n))
+                check(n[1] > 20 and (n[2] == 0 if more.get("NCX_TEST_WRONG_GUESS_EVERY") == "1" else 0 < n[2] < n[1]), "guesses are counted", str(n))
         s = Serve(*toy, *front(*cut), env={**on, "FAKE_TRUTH": str(W / "hot.txt")})
         got = s.ask(text, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
         check(s.end() == 0 and got == hot and "[toy drafter]" not in s.err, f"sampled, workers {cut}", s.err[-300:])
@@ -393,7 +393,7 @@ def test_write_ahead() -> None:
         d = W / f"drafts{most}"
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir()
-        s = Serve(*toy, *front(2, 3), env={**on, "NCX_OVERLAP_DRAFTS": most, "NCX_SPLIT_TRACE": str(d), "FAKE_TRUTH": str(W / "truth.txt")})
+        s = Serve(*toy, *front(2, 3), env={**on, "NCX_OVERLAP_MTP_DRAFTS": most, "NCX_TRACE_DIR": str(d), "FAKE_TRUTH": str(W / "truth.txt")})
         got = s.ask(text, 300)[0]
         check(s.end() == 0 and got == want, f"at most {most} guesses: the same answer", s.err[-300:])
         lines = [ln.split(",") for ln in next(d.glob("host-*.csv")).read_text().splitlines() if ln.startswith("cycle,")]
@@ -401,22 +401,22 @@ def test_write_ahead() -> None:
     check(rows["1"] == {0: 2, 1: 2} and rows["2"][1] == 3 and max(rows["7"].values()) > 3, "and no window of the drafter is longer", str(rows))  # (copied text may follow two guesses)
     took = {}
     for ahead in "1", "0":
-        s = Serve("--spec", "1", *front(2, 3), env={"NCX_SPLIT_WRITE_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "15", "NCX_SPLIT_TIME": "1", "NCX_SPEC_WIDE_T": "8"})
+        s = Serve("--spec", "1", *front(2, 3), env={"NCX_OVERLAP_MTP": ahead, "NCX_TEST_SLOW_WINDOW_MS": "15", "NCX_STAGE_TIMES": "1", "NCX_SPEC_WIDE_T": "8"})
         t = time.monotonic()
         got = s.ask(text, 300, "predict=" + ",".join(map(str, want)))[0]
         took[ahead] = time.monotonic() - t
         check(s.end() == 0 and got == want, f"slow workers, write ahead {ahead}")
     check(took["1"] < 0.75 * took["0"], "the stages work at the same time", str(took))
     for stage in "0", "1":
-        s = Serve("--spec", "1", *front(2, 3), env={**on, "NCX_SPLIT_TEST_NO_COPY": stage})
+        s = Serve("--spec", "1", *front(2, 3), env={**on, "NCX_TEST_NO_ROOM_ON_STAGE": stage})
         got = [s.ask(text, 300, guess)[0] for _ in range(2)]
         check(s.end() == 0 and got == [want, want] and s.err.count("windows are not started ahead: ") == 1 and counts(s)[1] == 0, f"no room for the copy on stage {stage}: as before", s.err[-300:])
     for nth in (3, 11, 30):
-        s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt"), "NCX_SPLIT_TEST_REFUSE": str(nth)})
+        s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt"), "NCX_TEST_WORKER_REFUSE_STEP": str(nth)})
         _, last = s.ask(text, 300)
         check(last.startswith("ERR mixed split: stage 0: refused for a test") and s.ask(text, 300)[0] == want and s.end() == 0, f"a window refused at step {nth} costs one request", last)
     for which, what in ((0, signal.SIGTERM), (1, signal.SIGTERM), (0, signal.SIGSTOP), (1, signal.SIGSTOP)):
-        s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt"), "NCX_FRONT_TIMEOUT_MS": "2000", "NCX_SPLIT_TEST_SLOW_WINDOW": "10"})
+        s = Serve(*toy, *front(2, 3), env={**on, "FAKE_TRUTH": str(W / "truth.txt"), "NCX_WORKER_TIMEOUT_MS": "2000", "NCX_TEST_SLOW_WINDOW_MS": "10"})
         pid = sorted(map(int, workers()))[which]
         t = time.monotonic()
         _, last = s.ask(text, 300, act=lambda: os.kill(pid, what))
@@ -474,16 +474,16 @@ def test_chats() -> None:
     small = [float(ln.split("used=")[1].split("/")[0]) for ln in s.err.splitlines() if "used=" in ln]
     workers_mib = [float(ln.split(", ")[1].split()[0]) for ln in s.err.splitlines() if "conversations kept: " in ln]
     check(got == want and max(workers_mib, default=0) < 60 and max(small, default=0) <= 60 < max(used) and sum(x > 0 for x in k) < sum(x > 0 for x in kept) + 3, "a small budget holds for all processes together", f"{small} {used} {k}")
-    s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_SPLIT_TEST_LOSE_CHAT": "1"})
+    s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_TEST_LOSE_CONVERSATION": "1"})
     got, k = chats(s)
     check(s.end() == 0 and got == want and "is lost, reading the prompt again" in s.err, "a lost part leads to a full read, not to a wrong answer", str(k))
     for nth in (9, 14, 40):
-        s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_SPLIT_TEST_REFUSE": str(nth)})
+        s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_TEST_WORKER_REFUSE_STEP": str(nth)})
         got, _ = chats(s, False)
         bad = [i for i, x in enumerate(got) if len(x) < 25]
         s2 = s.ask(starts[1], 25)[0]
         check(s.end() == 0 and len(bad) == 1 and s2 == want[1], f"a step refused at {nth} costs one request, and kept conversations stay right", f"{bad} {s.err[-200:]}")
-    s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_SPLIT_TEST_SLOW": "60"})
+    s = Serve("--spec", "0", "--conversation-cache-mib", "8000", *front(2, 3), env={"NCX_TEST_SLOW_PREFILL_MS": "60"})
     first = s.ask(starts[0], 25)[0]
     threading.Timer(0.25, lambda: s.p.stdin.write("STOP\n")).start()
     _, last = s.ask(starts[2], 25)
@@ -541,9 +541,9 @@ def test_drafter() -> None:
     want_long = one.ask(long, 120)[0]
     hot = one.ask(ids, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
     one.end()
-    env = {**truth("far", ids + want), "NCX_SPLIT_TEST_SLOW_WINDOW": "3"}  # (drafts must be worth their time)
+    env = {**truth("far", ids + want), "NCX_TEST_SLOW_WINDOW_MS": "3"}  # (drafts must be worth their time)
     for cut in [(), (3,), (2, 3), (1, 1, 4)]:
-        for more in ({}, {"NCX_SPLIT_WRITE_AHEAD": "1"}, {"NCX_SPLIT_WRITE_AHEAD": "1", "NCX_SPLIT_TEST_GUESS": "3", "NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}):
+        for more in ({}, {"NCX_OVERLAP_MTP": "1"}, {"NCX_OVERLAP_MTP": "1", "NCX_TEST_WRONG_GUESS_EVERY": "3", "NCX_MTP_DEPTH": "7", "NCX_DCUT": "0.1"}):
             if not cut and more:
                 continue
             s = Serve(*toy, *far, *front(*cut), env={**env, **more})
@@ -560,7 +560,7 @@ def test_drafter() -> None:
     got = s.ask(ids, 200, "temperature=0.8 top_p=0.95 seed=7")[0]
     check(s.end() == 0 and got == hot and not wrong(s), "sampled", wrong(s))
     for ahead in "1", "0":
-        s = Serve(*toy, *far, *front(2, 3), env={**truth("far-long", long + want_long), "NCX_SPLIT_AHEAD": ahead, "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})
+        s = Serve(*toy, *far, *front(2, 3), env={**truth("far-long", long + want_long), "NCX_OVERLAP_PREFILL": ahead, "NCX_TEST_SLOW_WINDOW_MS": "3"})
         got, done = s.ask(long, 120)
         check(s.end() == 0 and got == want_long and not wrong(s) and int(done.split()[7]) > 10, f"a prompt longer than its cells, read ahead {ahead}", f"{done} {wrong(s)}")
     # two conversations in turn: the cells are kept with them, so there are drafts right after going back
@@ -572,7 +572,7 @@ def test_drafter() -> None:
         b1 = first.ask(other, 40)[0]
         a2 = first.ask(text + a1 + corpus[50:90], 60)[0]
         first.end()
-        s = Serve(*toy, *place, *front(2, 3), "--conversation-cache-mib", "8000", env={**truth("far-chat", text + a1), "NCX_SPLIT_TEST_SLOW_WINDOW": "3"})
+        s = Serve(*toy, *place, *front(2, 3), "--conversation-cache-mib", "8000", env={**truth("far-chat", text + a1), "NCX_TEST_SLOW_WINDOW_MS": "3"})
         got = [s.ask(text, 40)[0]]
         truth("far-chat", other + b1)  # (read again with every request)
         got.append(s.ask(other, 40)[0])
@@ -581,10 +581,10 @@ def test_drafter() -> None:
         back = s.resumed
         check(s.end() == 0 and got + [a] == [a1, b1, a2] and back >= 4500 and int(done.split()[7]) > 5 and not wrong(s), f"a kept conversation, the drafter {'by itself' if place else 'on the host'}", f"{back} {done} {wrong(s)}")
     # lost: the answers go on without it, and the process ends
-    for what, words, extra in (("DIE", "it has ended", {}), ("HANG", "no reply in time", {"NCX_DRAFT_TIMEOUT_MS": "500"})):
-        for more in ({}, {"NCX_SPLIT_WRITE_AHEAD": "1"}):
+    for what, words, extra in (("DIE", "it has ended", {}), ("HANG", "no reply in time", {"NCX_DRAFTER_TIMEOUT_MS": "500"})):
+        for more in ({}, {"NCX_OVERLAP_MTP": "1"}):
             for nth in ("1", "2", "25"):
-                s = Serve(*toy, *far, *front(2, 3), "--conversation-cache-mib", "8000", env={**env, **more, **extra, f"NCX_DRAFT_TEST_{what}": nth})
+                s = Serve(*toy, *far, *front(2, 3), "--conversation-cache-mib", "8000", env={**env, **more, **extra, f"NCX_TEST_DRAFTER_{what}": nth})
                 got = [s.ask(ids, 300)[0], s.ask(corpus[:1500], 20)[0], s.ask(ids + want + ids[:50], 30)[0]]
                 rc = s.end()
                 check(rc == 0 and got[0] == want and got[2] == after and s.err.count("written without it") == 1 and words in s.err, f"{what} at draft {nth} {more or ''}", f"rc {rc} {[len(g) for g in got]} {s.err[-300:]}")
@@ -593,13 +593,13 @@ def test_drafter() -> None:
     # a file in the real format: the real loader in an engine without layers, and the real draft steps (what they draft means nothing)
     subprocess.run([sys.executable, str(HERE / "make_toy_dmtp.py"), str(W / "toy.strata")], check=True, stdout=subprocess.DEVNULL)
     for place in ((), far):
-        s = Serve("--dmtp5", str(W / "toy.strata"), "--spec", "1", *place, *front(2, 3), "--conversation-cache-mib", "8000", env={"NCX_SPLIT_TEST_SLOW_WINDOW": "3", "NCX_SPLIT_TIME": "1"})
+        s = Serve("--dmtp5", str(W / "toy.strata"), "--spec", "1", *place, *front(2, 3), "--conversation-cache-mib", "8000", env={"NCX_TEST_SLOW_WINDOW_MS": "3", "NCX_STAGE_TIMES": "1"})
         got = [s.ask(ids, 300)[0], s.ask(corpus[:4500], 20)[0], s.ask(ids + want + ids[:50], 30)[0]]
         for n in (17, 18, 26, 33, 34, 135, 147, 160, 300):  # the cells of a prompt come in batches: other kernels for up to 8 rows, 9 to 31, and more (report m0020)
             s.ask(corpus[100 + n:100 + 2 * n], 5)
         check(s.end() == 0 and "[fake card]" not in s.err and "written without it" not in s.err and got[0] == want and got[2] == after and "512/512 experts" in s.err and (not place or "[split] drafter: " in s.err), f"the real loader and draft steps, {'by itself' if place else 'on the host'}", s.err[-300:])
     # it cannot start: said, and nothing runs
-    for words, args, more in (("it could not be loaded", ("--dmtp5", "/nowhere"), {}), ("GiB free on its card", ("--dmtp5", "toy"), {"NCX_DRAFT_GIB": "900"})):
+    for words, args, more in (("it could not be loaded", ("--dmtp5", "/nowhere"), {}), ("GiB free on its card", ("--dmtp5", "toy"), {"NCX_DRAFTER_MIN_FREE_GIB": "900"})):
         r = ncx("serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", *args, *far, *front(2, 3), env=more)
         check(r.returncode == 1 and words in r.stderr and "drafter on card 0" in r.stderr and not workers() and not workers("draft-worker"), f"no start: {words}", f"{r.returncode} {r.stderr[-300:]}")
     r = ncx("serve", "--model", str(W / "toy.gguf"), *far)
@@ -658,10 +658,10 @@ def test_pictures() -> None:
             got, k = talk_pictures(s)
             check(s.end() == 0 and got == want and "images=1" in s.info, f"same answers, workers {cut}, drafting {spec}", s.err[-300:])
             check(k == kept and "is lost" not in s.err, "it goes on from the same checkpoints", f"{k} instead of {kept}")
-    s = Serve("--spec", "1", *enc, *front(2, 3), env={"NCX_SPLIT_TEST_LOSE": "1"})
+    s = Serve("--spec", "1", *enc, *front(2, 3), env={"NCX_TEST_LOSE_CHECKPOINT": "1"})
     got, k = talk_pictures(s)
     check(s.end() == 0 and got == want and not any(k), "a lost part: every picture is read again", str(k))
-    s = Serve("--spec", "1", *enc, *front(3), env={"NCX_SPLIT_TEST_REFUSE": "4"})
+    s = Serve("--spec", "1", *enc, *front(3), env={"NCX_TEST_WORKER_REFUSE_STEP": "4"})
     got, _ = talk_pictures(s)
     bad = [i for i, (g, w) in enumerate(zip(got, want)) if g != w]
     check(s.end() == 0 and len(bad) >= 1 and all(str(got[i]).startswith("ERR") for i in bad[:1]) and got[-1] == want[-1], "after a refused step the next pictures are right", str(bad))
@@ -696,16 +696,16 @@ def test_pictures() -> None:
     with_helper("it ends for want of work and starts again", "--vision-idle", "0.001", starts=range(2, 99))
     log = with_helper("it stays when asked to", "--vision-idle", "-1")
     check(log.index("helper started") < log.index("[ncx] picture "), "and starts with the engine")
-    with_helper("too little free memory: the processor", env={"NCX_PICTURE_GIB": "1000"}, starts=range(0, 1), says="GiB free, 1000.0 needed; the processor encodes")
+    with_helper("too little free memory: the processor", env={"NCX_VISION_MIN_FREE_GIB": "1000"}, starts=range(0, 1), says="GiB free, 1000.0 needed; the processor encodes")
     for fault, words, starts in (("load", "no load, for a test", range(0, 1)), ("exit", "ended while starting", range(0, 1)), ("error", "no picture, for a test", range(2, 99)),
                                  ("hang", "no reply in time", range(1, 99))):
-        with_helper(f"helper fault `{fault}`: the processor", env={"NCX_FAKE_VISION": fault, "NCX_PICTURE_LIMIT_S": "2"}, starts=starts, says=words)
+        with_helper(f"helper fault `{fault}`: the processor", env={"NCX_FAKE_VISION": fault, "NCX_VISION_TIMEOUT_S": "2"}, starts=starts, says=words)
     with_helper("helper fault `die`: a new one does it", env={"NCX_FAKE_VISION": "die"}, starts=range(2, 99))
     on_cpu = ("--vision-gpu", "cpu")
     log = with_helper("on the processor, loaded when needed", *on_cpu, says="helper started on the processor")
     check("vision encoder on" not in log and log.index("pictures: on the processor, loaded when one comes") < log.index("helper started"), "and the engine starts without it")
     log = with_helper("on the processor, freed and loaded again", *on_cpu, "--vision-idle", "0.001", starts=range(2, 99), says="the helper had ended; a new one starts")
-    with_helper("on the processor it asks for no card memory", *on_cpu, env={"NCX_PICTURE_GIB": "1000"}, says="on the processor")
+    with_helper("on the processor it asks for no card memory", *on_cpu, env={"NCX_VISION_MIN_FREE_GIB": "1000"}, says="on the processor")
     with_helper("a helper on the processor that dies: a new one", *on_cpu, env={"NCX_FAKE_VISION": "die-cpu"}, starts=range(2, 99), says="the helper had ended")
     with_helper("one that cannot load: the engine itself", *on_cpu, env={"NCX_FAKE_VISION": "exit-cpu"}, starts=range(0, 1), says="the engine itself encodes this one")
 
@@ -777,7 +777,7 @@ def test_tools() -> None:
         check(r.returncode == 0 and "complete" in r.stdout, f"a session with {name}.json", r.stdout[-300:] + r.stderr[-300:])
     r = subprocess.run([*tool, "compare", str(W / "one-out.json"), str(W / "split-out.json")], capture_output=True, text=True)
     check(r.returncode == 0, "both sessions are identical", r.stdout)
-    r = subprocess.run([*tool, "ident", str(W / "split.json"), "--start", "4300", "--gen", "120"], capture_output=True, text=True, env={**os.environ, "NCX_IDENT_GRAPHS": "1", "NCX_IDENT_SIZES": "16,5,1"})
+    r = subprocess.run([*tool, "ident", str(W / "split.json"), "--start", "4300", "--gen", "120"], capture_output=True, text=True, env={**os.environ, "NCX_COMPARE_GRAPHS": "1", "NCX_COMPARE_WINDOWS": "16,5,1"})
     check(r.returncode == 0 and " 0 rows differ" in r.stdout, "windows give the bits of single steps in a long prompt", r.stdout[-300:] + r.stderr[-300:])
     chk = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_check_launch.py")]
     r = subprocess.run([*chk, str(W / "split.json"), "--log", str(W / "split-out.log")], capture_output=True, text=True)
@@ -798,7 +798,7 @@ def test_tools() -> None:
 
 
 def test_profile() -> None:
-    """NCX_SPLIT_TRACE: every process writes its times, the answers stay, and ncx_profile.py makes tables of them."""
+    """NCX_TRACE_DIR: every process writes its times, the answers stay, and ncx_profile.py makes tables of them."""
     tool = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_profile.py")]
     text = prompts()[3][:900]
     one = Serve("--spec", "0")
@@ -806,11 +806,11 @@ def test_profile() -> None:
     one.end()
     (W / "traced.txt").write_text(" ".join(map(str, text + want)))
     far = ("--draft-exe", str(NCX), "--draft-gpu", "0")
-    for name, args, env in (("in turn", (), {}), ("overlapped", (), {"NCX_SPLIT_WRITE_AHEAD": "1"}), ("overlapped, drafter apart", far, {"NCX_SPLIT_WRITE_AHEAD": "1"})):
+    for name, args, env in (("in turn", (), {}), ("overlapped", (), {"NCX_OVERLAP_MTP": "1"}), ("overlapped, drafter apart", far, {"NCX_OVERLAP_MTP": "1"})):
         d = W / "trace"
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir()
-        s = Serve("--dmtp5", "toy", "--spec", "1", *args, *front(2, 3), env={**env, "FAKE_TRUTH": str(W / "traced.txt"), "NCX_SPLIT_TEST_SLOW_WINDOW": "4", "NCX_SPLIT_TRACE": str(d), "NCX_SOFT_EXIT": "1"})
+        s = Serve("--dmtp5", "toy", "--spec", "1", *args, *front(2, 3), env={**env, "FAKE_TRUTH": str(W / "traced.txt"), "NCX_TEST_SLOW_WINDOW_MS": "4", "NCX_TRACE_DIR": str(d), "NCX_PROFILER_EXIT": "1"})
         got = [s.ask(text, 300)[0] for _ in range(2)]
         check(s.end() == 0 and got == [want, want], f"{name}: the same answers and a soft end", s.err[-300:])
         roles = {"host", "stage-0", "stage-1", *(("drafter",) if args else ())}

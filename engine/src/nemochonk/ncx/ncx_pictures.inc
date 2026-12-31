@@ -68,7 +68,7 @@ static Io get(int fd, Frame& f, std::vector<char>& data, double until) {
 struct Helper {
     std::string exe, card, pack;
     double idle_s = 60.0;
-    const char* limit = std::getenv("NCX_PICTURE_LIMIT_S");  // seconds for loading and for one picture
+    const char* limit = strata::mixed_split::setting("NCX_VISION_TIMEOUT_S");  // seconds for loading and for one picture
     int drain_ms = limit ? 500 : 10000;
     strata::mixed_split::WorkerProcess proc;
     bool stuck = false;
@@ -184,8 +184,7 @@ static int worker(const std::string& pack, bool gpu, double idle_s) {
     std::string err;
     NcxVision enc;
     if (gpu) {
-        const char* need = std::getenv("NCX_PICTURE_GIB");
-        const double want = need ? std::atof(need) : 4.0;  // 2.2 GiB at rest, 4.0 at the peak with a full-size picture (report m0007)
+        const double want = strata::mixed_split::setting("NCX_VISION_MIN_FREE_GIB", 4.0);  // 2.2 GiB at rest, 4.0 at the peak with a full-size picture (report m0007)
         size_t free_b = 0, total_b = 0;
         if (cudaSetDevice(0) != cudaSuccess || cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) err = "the card is not available";
         else if (free_b / 1073741824.0 < want) {  // asked first: an AMD card would push out other programs' memory instead of refusing

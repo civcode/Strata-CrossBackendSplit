@@ -23,12 +23,12 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
     bool attach(const ms::LinkIdentity&, ms::SharedRegion&&, std::string& err) override { err = "already attached"; return false; }
 
     bool forward(const int32_t* tok, int T, std::string& err) {
-        // NCX_SPLIT_TEST_REFUSE=N (tests): the first worker refuses its N-th step
-        static int refuse_in = std::getenv("NCX_SPLIT_TEST_REFUSE") ? std::atoi(std::getenv("NCX_SPLIT_TEST_REFUSE")) : 0;
+        // NCX_TEST_WORKER_REFUSE_STEP=N (tests): the first worker refuses its N-th step
+        static int refuse_in = (int)ms::setting("NCX_TEST_WORKER_REFUSE_STEP", 0);
         if (refuse_in > 0 && mx.first() && --refuse_in == 0) { err = "refused for a test"; return false; }
-        // NCX_SPLIT_TEST_SLOW=MS (tests): a prompt chunk takes that much longer on every worker
-        static const int slow_ms = std::getenv("NCX_SPLIT_TEST_SLOW") ? std::atoi(std::getenv("NCX_SPLIT_TEST_SLOW")) : 0;
-        static const int slow_win_ms = std::getenv("NCX_SPLIT_TEST_SLOW_WINDOW") ? std::atoi(std::getenv("NCX_SPLIT_TEST_SLOW_WINDOW")) : 0;  // the same for a window
+        // NCX_TEST_SLOW_PREFILL_MS=MS (tests): a prompt chunk takes that much longer on every worker
+        static const int slow_ms = (int)ms::setting("NCX_TEST_SLOW_PREFILL_MS", 0);
+        static const int slow_win_ms = (int)ms::setting("NCX_TEST_SLOW_WINDOW_MS", 0);  // the same for a window
         const double t0 = now_s();
         if (const int ms = NcxMixed::window_of(e, T) ? slow_win_ms : slow_ms; ms > 0) ::usleep((useconds_t)ms * 1000);
         NcxMixed::StepTimes& k = NcxMixed::window_of(e, T) ? mx.t_window : mx.t_chunk;
@@ -76,7 +76,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
     }
     /// The state now, as this stage's part of the host's checkpoint at `n` tokens.
     void save_part(int64_t key, int64_t n) {
-        static const bool lose = std::getenv("NCX_SPLIT_TEST_LOSE") != nullptr;  // tests: a part that is not kept
+        static const bool lose = ms::setting_on("NCX_TEST_LOSE_CHECKPOINT");  // tests: a part that is not kept
         NcxCkpt c;
         c.toks.assign(book.history().begin(), book.history().end());
         ncx_ckpt_save(e, c);
@@ -103,7 +103,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
     /// Room for one copy of what `launch_gdp_commit` changes and reads.
     bool pipe_room(std::string& err) {
         if (d_keep) return true;
-        if (const char* v = std::getenv("NCX_SPLIT_TEST_NO_COPY"); v && std::atoi(v) == mx.stage) { err = "no room on the card for a copy of the state (test)"; return false; }
+        if (const char* v = ms::setting("NCX_TEST_NO_ROOM_ON_STAGE"); v && std::atoi(v) == mx.stage) { err = "no room on the card for a copy of the state (test)"; return false; }
         std::vector<ncx::BlockCopy> there, back;
         size_t words = 0;
         auto add = [&](void* live, size_t bytes) {
@@ -205,7 +205,7 @@ struct NcxFrontWorker final : ms::FrontBackend, ms::PipeStage {
             NcxParkedConv p;
             ncx_park_save(e, p, std::vector<int>(book.history().begin(), book.history().end()), {}, cks);  // (the one at the end is made here if need be)
             bytes = (int64_t)p.total_bytes();
-            static const bool lose = std::getenv("NCX_SPLIT_TEST_LOSE_CHAT") != nullptr;  // tests: a part that is not kept
+            static const bool lose = ms::setting_on("NCX_TEST_LOSE_CONVERSATION");  // tests: a part that is not kept
             if (!lose || !mx.first()) chats[id] = std::move(p);
             size_t all = 0;
             for (const auto& [k, c] : chats) all += c.total_bytes();

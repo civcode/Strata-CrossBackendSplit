@@ -17,7 +17,7 @@ the live state. With the conversation cache both must be identical. (Without it 
 written tokens then go through the prompt's kernels, and the answers may differ.) RAM is the PSS of the engine and its workers.
 
 `ident` runs the engine's `ident_wide` with the same config: do windows of 1 to 32 rows give the bits of single steps, and if not,
-on which card does it begin? NCX_IDENT_SIZES=2,5,3 sets the window sizes, NCX_IDENT_GRAPHS=1 the server's captured graphs.
+on which card does it begin? NCX_COMPARE_WINDOWS=2,5,3 sets the window sizes, NCX_COMPARE_GRAPHS=1 the server's captured graphs.
 
 Compare a split with one process that got the same requests with the same options. A comparison with `--fresh` only says
 something when one process passes it too: written tokens and prompt tokens go through different kernels."""

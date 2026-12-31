@@ -1,4 +1,4 @@
-// ncx_pipe.inc - the mixed split writes ahead (STRATA_MIXED_SPLIT, NCX_SPLIT_WRITE_AHEAD=1).  Included after ncx_spec2.inc.
+// ncx_pipe.inc - the mixed split writes ahead (STRATA_MIXED_SPLIT, NCX_OVERLAP_MTP=1).  Included after ncx_spec2.inc.
 //
 // spec2_cycle checks one window after the other: [y, d1 .. dk] goes through all stages, and only the last card can say how much
 // of it was right.  With this the next window starts as soon as the first card is free, on the guess that all k drafts are
@@ -110,7 +110,7 @@ static void pipe_ahead(Spec2& S, const std::vector<int>& window, int src, int bi
         else mtp_kv_only(e, &window[0], m.h_prev, 1, false);
     }
     if (next.empty() || next[0] == EOS) return;
-    static const int spoil = std::getenv("NCX_SPLIT_TEST_GUESS") ? std::atoi(std::getenv("NCX_SPLIT_TEST_GUESS")) : 0;  // tests: every N-th guess is wrong
+    static const int spoil = (int)ms::setting("NCX_TEST_WRONG_GUESS_EVERY", 0);  // tests: every N-th guess is wrong
     static long guesses = 0;
     if (spoil > 0 && ++guesses % spoil == 0) next[0] = next[0] == 1234 ? 1235 : 1234;
     ++P.ahead;

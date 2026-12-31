@@ -48,7 +48,7 @@ struct FarDrafter {
         }
         const ms::DraftMemory mem(*region, lay);
         state_bytes = (size_t)mem.control->state_bytes;
-        tx.begin(mem, proc.socket(), std::getenv("NCX_DRAFT_TIMEOUT_MS") ? std::atof(std::getenv("NCX_DRAFT_TIMEOUT_MS")) : 30000.0);
+        tx.begin(mem, proc.socket(), ms::setting("NCX_DRAFTER_TIMEOUT_MS", 30000.0));
         // what of Engine::Mtp this process still needs
         Engine::Mtp& m = e.mtp;
         m.W_mtp = mem.control->window;
@@ -217,7 +217,7 @@ static int draft_worker(const std::string& model, const std::string& path) {
     (void)::setenv("NCX_ELASTIC_KV", "0", 1);
     size_t free_b = 0, total_b = 0;
     if (cudaSetDevice(0) != cudaSuccess || cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) { std::fprintf(stderr, "[ncx] drafter: the card is not available\n"); return 1; }
-    const double want = std::getenv("NCX_DRAFT_GIB") ? std::atof(std::getenv("NCX_DRAFT_GIB")) : default_mtp_hot_experts(0, file_is_gguf(path)) < NEXP ? 1.5 : file_is_gguf(path) ? 2.9 : 2.2;
+    const double want = ms::setting("NCX_DRAFTER_MIN_FREE_GIB", default_mtp_hot_experts(0, file_is_gguf(path)) < NEXP ? 1.5 : file_is_gguf(path) ? 2.9 : 2.2);
     if (free_b / 1073741824.0 < want) {  // asked first: an AMD card would push out other programs' memory instead of refusing
         std::fprintf(stderr, "[ncx] drafter: only %.1f GiB free on its card, %.1f needed. Take another card, or move layers away from this one\n", free_b / 1073741824.0, want);
         return 1;
@@ -252,9 +252,9 @@ static int draft_worker(const std::string& model, const std::string& path) {
     mem.control->state_bytes = m.kc_i8 ? 2 * (kb + sb) : 0;
     if (!ms::front_accept_reply(fd, seq, why.empty(), why, err) || !why.empty()) { std::fprintf(stderr, "[ncx] drafter: %s\n", (why.empty() ? err : why).c_str()); return 1; }
 
-    // NCX_DRAFT_TEST_DIE=N, NCX_DRAFT_TEST_HANG=N (tests): it ends, or stops answering, at its N-th draft
-    const int die = std::getenv("NCX_DRAFT_TEST_DIE") ? std::atoi(std::getenv("NCX_DRAFT_TEST_DIE")) : 0;
-    const int hang = std::getenv("NCX_DRAFT_TEST_HANG") ? std::atoi(std::getenv("NCX_DRAFT_TEST_HANG")) : 0;
+    // NCX_TEST_DRAFTER_DIE=N, NCX_TEST_DRAFTER_HANG=N (tests): it ends, or stops answering, at its N-th draft
+    const int die = (int)ms::setting("NCX_TEST_DRAFTER_DIE", 0);
+    const int hang = (int)ms::setting("NCX_TEST_DRAFTER_HANG", 0);
     int steps = 0;
     cudaEvent_t taken = nullptr;
     CK(cudaEventCreateWithFlags(&taken, cudaEventDisableTiming));

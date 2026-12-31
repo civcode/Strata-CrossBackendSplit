@@ -7,7 +7,7 @@
     ncx_decode_speed.py log ENGINE.log          what an engine log tells about a session that is over (no server, no GPU)
 
 Each request is C++ source of this repository, cut to the length, and a C++ task. tok/s = tokens per window / ms per window, so the
-table says which of the two changes: fewer accepted drafts, or slower windows. Start the server with NCX_SPLIT_TIME=1 for the time on
+table says which of the two changes: fewer accepted drafts, or slower windows. Start the server with NCX_STAGE_TIMES=1 for the time on
 each card. Shorter texts are the beginning of longer ones, so the prefill of every request is only what is new. Only numbers are kept."""
 import argparse
 import json

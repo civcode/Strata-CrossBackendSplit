@@ -63,7 +63,7 @@ Rules as in the Qwen project: one job at a time, a fresh start per run, the refe
 
 | Measure | Tool | Used for |
 | --- | --- | --- |
-| Decode speed by length and temperature, tokens and ms per window, time on each card | `ncx_decode_speed.py` with `NCX_SPLIT_TIME=1` | Every change. About 5 minutes |
+| Decode speed by length and temperature, tokens and ms per window, time on each card | `ncx_decode_speed.py` with `NCX_STAGE_TIMES=1` | Every change. About 5 minutes |
 | Thinking / tool calls in tok/s, reading time, session time | `replay_session.py --as-live --length own --sampling recorded` on a fixed part of a recording | Every candidate for daily use |
 | Power, hotspot, fan in RPM and percent per card, J/token | `system_probe.py` | The same replay |
 | Identical answers | `ident2`, `ncx_session.py`, the requests of m0018 | Before every speed test |
@@ -95,7 +95,7 @@ One profile of the same replay part, on the updated build (as report 0094, about
 | 4 | Key search in a long conversation | 2.9 ms per window at 182,000 tokens, 15% | Upstream's kernels; later |
 | 5 | Key search in prefill, partly done twice | 200,000 tokens in 32.8 s; 23.4 with two switches | **First, handoff m0030:** no build, no code |
 
-**About overlap:** a right early window saves about 10 ms. A wrong one costs 2.1 ms while thinking and 0.1 ms in tool calls. So an early start pays from a chance of about 18% on while thinking (2.1 / (9.5 + 2.1)) and nearly always in tool calls. `NCX_WRITE_AHEAD_MIN` is 0.3 for both, and only 10% of the thinking windows are started early. The price is power: 0.15 instead of 0.3 drew 20 to 31 W more for 1 to 3% (m0018).
+**About overlap:** a right early window saves about 10 ms. A wrong one costs 2.1 ms while thinking and 0.1 ms in tool calls. So an early start pays from a chance of about 18% on while thinking (2.1 / (9.5 + 2.1)) and nearly always in tool calls. `NCX_OVERLAP_MTP_MIN_CHANCE` is 0.3 for both, and only 10% of the thinking windows are started early. The price is power: 0.15 instead of 0.3 drew 20 to 31 W more for 1 to 3% (m0018).
 
 ## 7. Candidates, before the profile
 
@@ -124,7 +124,7 @@ The limits are calculated from the stage times above. They are ceilings, not for
 | 5a | **Prefill:** the two switches of m0029 | Coding Agent | On by default? | **Done** (m0030): 256K in 30.5 s instead of 48.5, replay prefill 12.7 s instead of 19.2; on in `./nano` with builds of 0.2.47 |
 | 5b | **Windows of variable length with overlap** ([`mistral-overlap-concepts.md`](mistral-overlap-concepts.md)): one guess where the drafter is unsure, up to three where it is sure; another threshold for thinking than for tool calls | Chat AI writes, Coding Agent measures | Keep, `--fast` only, or drop | **Done** (m0031): one guess per window, early from 15%; in `--fast` with the build `win`. Several guesses, also "one while thinking, three in tool calls", brought nothing more |
 | 5c | **Key search of a decode window with the matrix units** (cost 4): expected 1 ms of 17 to 19 per window at 180,000 tokens | Chat AI writes, Coding Agent measures | On by default? | Right (m0033); fast on the 4070, on the R9700s only from 3 or 4 rows on. Cause found (m0034), repaired; right and 0.5 to 1.6 ms per window faster (m0035). Default of `./nano`: the Human User decides |
-| 5d | **Wake-up of the R9700s:** about 0.5 ms per window and card. An empty kernel sent shortly before the window arrives might avoid it, if the stage before gives a sign | Coding Agent measures, then Chat AI writes | Worth it? | The diagnostic of m0035 failed, repaired. `NCX_KEEP_AWAKE_MS` built, off by default: handoff m0036 |
+| 5d | **Wake-up of the R9700s:** about 0.5 ms per window and card. An empty kernel sent shortly before the window arrives might avoid it, if the stage before gives a sign | Coding Agent measures, then Chat AI writes | Worth it? | The diagnostic of m0035 failed, repaired. `NCX_KEEP_GPU_AWAKE_EVERY_MS` built, off by default: handoff m0036 |
 | 6 | **Comparisons for gates 1 and 4:** Nano against Qwen on the same session; three cards against two | Coding Agent | The Human User's decision on both gates | Open; one R9700 is to be measured again with the same version |
 
 If step 1 finds a plain fault, it is fixed before step 2.

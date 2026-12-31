@@ -9,7 +9,7 @@
 // Rows and keys that do not exist are zeros in the matrices and are not written.  `ncx idxbench` proves it on a card,
 // mixed_split/tests/idx_window_test.cpp without one.
 //
-// Included from ncx_dsa_prefill.cuh (namespace ncx::dsapp).  NCX_IDX_MMA=0: the kernel of before; on an R9700 1 to 3
+// Included from ncx_dsa_prefill.cuh (namespace ncx::dsapp).  NCX_KEY_SEARCH=old: the kernel of before; on an R9700 there
 // are three ways to read the keys (below).
 #pragma once
 

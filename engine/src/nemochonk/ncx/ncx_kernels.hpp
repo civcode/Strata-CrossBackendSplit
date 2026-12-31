@@ -182,7 +182,7 @@ void launch_gdp_commit(const GdpCommitDesc* d_descs, int n_layers, int n_commit,
 constexpr uint32_t BLOCK_COPY_WORDS = 16384;
 struct BlockCopy { uint32_t* dst; const uint32_t* src; uint32_t words, pad; };
 void launch_block_copy(const BlockCopy* d_descs, int n, cudaStream_t st);
-// The key search of a decode window: 0 the kernel of before, 1 and more the matrix units (NCX_IDX_MMA); returns how many ways this card has (ncx_idx_window.cuh).
+// The key search of a decode window: 0 the kernel of before, 1 and more the matrix units (the start: NCX_KEY_SEARCH); returns how many ways this card has (ncx_idx_window.cuh).
 int idx_window_mma(int on);
 // Writes `value` to `mark`: next to nothing for the card to do (ncx_rest_ladder.inc).
 void rest_ladder_kernel(uint32_t* mark, uint32_t value, cudaStream_t st);

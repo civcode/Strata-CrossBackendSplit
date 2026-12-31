@@ -29,6 +29,7 @@
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_build_id.hpp"
 #include "strata/mixed_split/draft_link.hpp"
+#include "strata/mixed_split/setting.hpp"
 #include "strata/mixed_split/stage_chain.hpp"
 #include <poll.h>
 #include <sys/socket.h>
@@ -9422,7 +9423,7 @@ int main(int argc, char** argv) {
         g_trace.flush();
         g_mixed->finish();
         std::fflush(stderr);
-        if (std::getenv("NCX_SOFT_EXIT")) std::exit(rc);  // the profilers of the cards write their files at a normal end only
+        if (strata::mixed_split::setting_on("NCX_PROFILER_EXIT")) std::exit(rc);  // the profilers of the cards write their files at a normal end only
         ::_exit(rc);  // after a lost worker the serve loop's reader still waits for stdin, and a normal exit would wait for it
     }
     return rc;

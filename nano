@@ -19,10 +19,11 @@ Writes the run config to out/nano/NAME.json, checks it, and starts Strata's serv
 is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
 
 The cards and builds are those of the project's test machine; other PCs: mixed_split/tools/ncx_mixed_setup.py.
+Settings without an option here are variables of the shell that begin with NCX_ (mixed_split/tools/ncx_settings.py has their names). Those
+that are set are shown at the start and written into the config; an empty one counts as not set.
 Former names still work: --overlap-read, --read-ahead, --write-ahead, --vision-idle, --chats, two-128k."""
 import argparse
 import json
-import mmap
 import os
 import signal
 import socket
@@ -35,6 +36,8 @@ sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
 import after_run  # noqa: E402
 import ncx_check_launch as check  # noqa: E402
 import ncx_mixed_setup as setup  # noqa: E402
+import ncx_settings as settings  # noqa: E402
+from ncx_settings import knows  # noqa: E402
 
 BASE = ROOT / "out" / "handoff-m0001" / "nano-hip.json"  # the one-card config: model, drafter, tokenizer. Only read
 NVIDIA, AMD_1, AMD_2 = ("build-ncx-cuda-{}/ncx", "0"), ("build-ncx-hip-{}/strata-nemochonk", "0"), ("build-ncx-hip-{}/strata-nemochonk", "1")
@@ -64,12 +67,6 @@ def listing() -> str:
     return "\n".join([__doc__.split("\n")[0], "", *rows])
 
 
-def knows(exe: str, word: bytes) -> bool:
-    """Does the program contain this word?"""
-    with open(exe, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
-        return m.find(word) >= 0
-
-
 def today(args: list[str]) -> list[str]:
     """The arguments with the names of today; a former one is said once and works."""
     out = []
@@ -81,7 +78,7 @@ def today(args: list[str]) -> list[str]:
     return out
 
 
-def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "") -> tuple[dict, Path]:
+def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "", shell: dict[str, str] | None = None) -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
     if vision_on == drafter == "4070" and NVIDIA in stages and not own:
         stop("the 4070 has no room for its layers, the drafter and the picture encoder together; give another --vision or --drafter, or fewer layers there with --layers")
@@ -112,23 +109,23 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
     chats_mib = round((CHATS_GIB if chats is None else chats) * 1024) if can.get("chat_cache") else 0
     cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", str(module) if module.is_file() and can.get("images") else "", where, idle, chats_mib, (str(ROOT / PLACES[drafter][0].format(build)), PLACES[drafter][1]) if drafter else None)
     cfg["log"] = str(folder / f"{name}.log")
-    if not ahead:
-        cfg["env"]["NCX_SPLIT_AHEAD"] = "0"
+    env, shell = {"NCX_OVERLAP_PREFILL": "1" if ahead else "0", "NCX_OVERLAP_MTP": "1" if write else "0"}, shell or {}  # in the names of today
     if skip == "on" and not knows(stages[-1][0], b"NCX_W2_COLSKIP"):
         stop(f"the build build-ncx-hip-{build} cannot skip zeros (it came with Strata 0.2.45); leave out --zero-skip")
-    cfg["env"]["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"  # no second copy of experts on any card unless asked for (the Human User, 2026-12-31)
+    env["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"  # no second copy of experts on any card unless asked for (the Human User, 2026-12-31)
     if knows(stages[-1][0], b"NCX_IDX_WIN"):  # Strata 0.2.47: long prompts search their keys once and in larger blocks (report m0030: 256K in 30.5 s instead of 48.5)
-        for key, value in (("NCX_DSA_FILTER", "0"), ("NCX_IDX_TILE", "64")):
-            cfg["env"][key] = os.environ.get(key, value)
+        env |= {"NCX_DSA_FILTER": "0", "NCX_IDX_TILE": "64"}
         # the 4070 has room for a second form of its experts or not, by a few MiB; it rounds differently, so answers would depend on that
-        cfg["env"].setdefault("NCX_R4_EXPERTS", os.environ.get("NCX_R4_EXPERTS", "0"))
+        env["NCX_R4_EXPERTS"] = "0"
     if write:
         if not can.get("write_ahead"):
             stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")
-        cfg["env"]["NCX_SPLIT_WRITE_AHEAD"] = "1"
-        if knows(stages[-1][0], b"NCX_OVERLAP_DRAFTS"):  # one guess per window, started early from a chance of 15%: thinking 7% faster than with up to three (m0031, m0032)
-            for key, value in (("NCX_OVERLAP_DRAFTS", "1"), ("NCX_WRITE_AHEAD_MIN", "0.15")):
-                cfg["env"][key] = os.environ.get(key, value)
+        if knows(stages[-1][0], b"NCX_OVERLAP_DRAFTS"):  # the builds from `win` to `awake`; a newer engine does this by itself: one guess per window, started early from a chance of 15% (m0031, m0032)
+            env |= {"NCX_OVERLAP_MTP_DRAFTS": "1", "NCX_OVERLAP_MTP_MIN_CHANCE": "0.15"}
+    if cfg["env"].get("NCX_R4_EXPERTS") == "0" != shell.get("NCX_R4_EXPERTS", "0"):
+        print("nano: NCX_R4_EXPERTS from your shell is not used: the drafter or the picture encoder needs that room on the 4070", flush=True)
+        shell = {k: v for k, v in shell.items() if k != "NCX_R4_EXPERTS"}
+    cfg["env"] |= settings.for_build(env | shell, stages[-1][0])  # the shell wins
     model = Path(check.value(cfg["args"], "--model"))
     if not model.is_file():
         stop(f"the model file is not there: {model}")
@@ -146,10 +143,10 @@ def words(cfg: dict, place: str, idle: float) -> str:
     return f"text and pictures ({place}, {'loaded when needed' if '--vision-exe' in cfg['args'] and idle >= 0 else 'loaded at the start'})"
 
 
-def prefill(cfg: dict) -> str:
-    together = cfg["env"].get("NCX_SPLIT_AHEAD") != "0" and (check.split_info(cfg["exe"]).get("protocol") or 0) >= 10
+def prefill(cfg: dict, ahead: bool, write: bool) -> str:
+    together = ahead and (check.split_info(cfg["exe"]).get("protocol") or 0) >= 10
     words = "prefill on all cards at once" if together else "prefill card after card"
-    return words + (", MTP windows overlapped" if cfg["env"].get("NCX_SPLIT_WRITE_AHEAD") == "1" else "")
+    return words + (", MTP windows overlapped" if write else "")
 
 
 def drafting(cfg: dict, place: str) -> str:
@@ -185,8 +182,8 @@ def serve(cmd: list[str], console: Path) -> int:
 
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop_once)
-    # a session of its own: the terminal's Ctrl+C reaches only this script
-    p = subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "HSA_ENABLE_SDMA": "0", "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    # NCX_ settings are in the config already. A session of its own: the terminal's Ctrl+C reaches only this script
+    p = subprocess.Popen(cmd, cwd=ROOT, env={**{k: v for k, v in os.environ.items() if not k.startswith("NCX_")}, "HSA_ENABLE_SDMA": "0", "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     child.append(p)
     if told:  # it came while the server was being started
         p.send_signal(signal.SIGTERM)
@@ -229,12 +226,15 @@ def main() -> int:
         stop("triple-256k-blender is gone. The same: ./nano triple-256k --layers 12,16,12 --zero-skip off")
     if a.name not in LAYOUTS:
         stop(f"there is no {a.name!r}.\n\n{listing()}")
+    shell, say = settings.from_shell(dict(os.environ))
+    for line in say:
+        print("nano: " + line, flush=True)
     folder = ROOT / "out" / "nano"
     folder.mkdir(parents=True, exist_ok=True)
-    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "")
+    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "", shell)
     n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg)}; {drafting(cfg, a.drafter)}{'zero-skip on; ' if cfg['env'].get('NCX_W2_COLSKIP') == '1' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg, a.overlap_prefill == 'on', a.overlap_mtp == 'on')}; {drafting(cfg, a.drafter)}{'zero-skip on; ' if cfg['env'].get('NCX_W2_COLSKIP') == '1' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()

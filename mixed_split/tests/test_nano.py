@@ -1,6 +1,7 @@
 """The start script `nano`, with stand-ins for the engines and the server:  python3 mixed_split/tests/test_nano.py"""
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -114,7 +115,7 @@ class Nano(unittest.TestCase):
         self.assertIn("no build with a picture helper", self.nano("dual-128k", "--dry-run", "--vision", "r9700-1").stderr)
 
     def test_overlap_prefill(self):
-        for option, env, word in (([], None, "all cards at once"), (["--overlap-prefill", "on"], None, "all cards at once"), (["--overlap-prefill", "off"], "0", "card after card")):
+        for option, env, word in (([], "1", "all cards at once"), (["--overlap-prefill", "on"], "1", "all cards at once"), (["--overlap-prefill", "off"], "0", "card after card")):
             r = self.nano("triple-256k", "--dry-run", *option)
             self.assertIn(word, r.stdout)
             self.assertEqual(json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].get("NCX_SPLIT_AHEAD"), env)
@@ -144,7 +145,7 @@ class Nano(unittest.TestCase):
         self.assertIn("leave out --overlap-mtp", self.nano("triple-256k", "--dry-run", "--overlap-mtp", "on").stderr)
         for path, backend in (("build-ncx-cuda-v47/ncx", "cuda"), ("build-ncx-hip-v47/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "write_ahead": true')).chmod(0o755)
-        self.assertIsNone(env()[0])
+        self.assertEqual(env()[0], "0")
         self.assertNotIn("windows overlapped", env()[1])
         self.assertEqual(env("--overlap-mtp", "on")[0], "1")
         self.assertIn("MTP windows overlapped", env("--overlap-mtp", "on")[1])
@@ -179,7 +180,7 @@ class Nano(unittest.TestCase):
         self.assertIn("--fast", self.nano("triple-256k", "--dry-run", "--fast", "--build", "v47").stderr)  # the stand-in is a build without it
         for path, backend in (("build-ncx-cuda-win/ncx", "cuda"), ("build-ncx-hip-win/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "write_ahead": true, "far_drafter": true, "images": true, "picture_helper": true')).chmod(0o755)
-        self.assertEqual(config(), (None, None))
+        self.assertEqual(config(), ("0", None))
         self.assertEqual(config("--fast"), ("1", "cuda0"))
         self.assertEqual(config("--fast"), config("--overlap-mtp", "on", "--drafter", "4070", "--build", "win"))
         def layers(*args):
@@ -199,7 +200,7 @@ class Nano(unittest.TestCase):
         self.assertEqual(guesses(), (None, None))
         self.assertEqual(config("--fast", "--drafter", "r9700-1"), ("1", "hip0"))  # what is given wins, also when it is the default
         self.assertEqual(config("--drafter", "r9700-2", "--fast"), ("1", None))
-        self.assertEqual(config("--fast", "--overlap-mtp", "off"), (None, "cuda0"))
+        self.assertEqual(config("--fast", "--overlap-mtp", "off"), ("0", "cuda0"))
         self.assertIn("no room", self.nano("triple-256k", "--dry-run", "--fast", "--vision", "4070").stderr)
         self.assertEqual(config("--fast", "--vision", "4070", "--layers", "9,16,15"), ("1", "cuda0"))
         self.assertEqual(self.nano("dual-128k", "--dry-run", "--fast", "--vision", "4070").returncode, 0)
@@ -221,6 +222,48 @@ class Nano(unittest.TestCase):
         self.assertIn("prefill card after card", r.stdout)
         for part in ('"3072"', '"-1"', '"NCX_SPLIT_AHEAD": "0"', '"NCX_SPLIT_WRITE_AHEAD": "1"'):
             self.assertIn(part, made[0][1])
+
+    def test_settings_of_the_shell(self):
+        """An older and a newer build get every setting under the name they read; what the shell says is shown, wins, and is in the config."""
+        def config(shell, *args):
+            r = subprocess.run([sys.executable, str(self.root / "nano"), "triple-256k", "--dry-run", *args], capture_output=True, text=True, timeout=30, env={**os.environ, **shell})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return {k: v for k, v in json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].items() if k.startswith("NCX_") and k != "NCX_W2_COLSKIP"}, r.stdout
+        more = ', "write_ahead": true, "far_drafter": true'
+        for build, words in (("win", "# NCX_OVERLAP_DRAFTS\n"), ("names", "# NCX_OVERLAP_PREFILL NCX_OVERLAP_MTP_DRAFTS\n")):
+            for path, backend in ((f"build-ncx-cuda-{build}/ncx", "cuda"), (f"build-ncx-hip-{build}/strata-nemochonk", "hip")):
+                self.write(path, ENGINE.format(backend, more) + words).chmod(0o755)
+        old, new = ("--fast", "--build", "win"), ("--fast", "--build", "names")
+        r4 = {"NCX_R4_EXPERTS": "0"}  # the drafter is on the 4070
+        self.assertEqual(config({}, *old), ({**r4, "NCX_SPLIT_AHEAD": "1", "NCX_SPLIT_WRITE_AHEAD": "1", "NCX_OVERLAP_DRAFTS": "1", "NCX_WRITE_AHEAD_MIN": "0.15"}, config({}, *old)[1]))
+        plain = {**r4, "NCX_OVERLAP_PREFILL": "1", "NCX_OVERLAP_MTP": "1"}
+        self.assertEqual(config({}, *new)[0], plain)  # the engine knows the best values itself
+        self.assertNotIn("shell", config({}, *new)[1])
+        for name in "NCX_WRITE_AHEAD_MIN", "NCX_OVERLAP_MTP_MIN_CHANCE":
+            self.assertEqual(config({name: "0.4"}, *old)[0]["NCX_WRITE_AHEAD_MIN"], "0.4")
+            got, words = config({name: "0.4"}, *new)
+            self.assertEqual(got, {**plain, "NCX_OVERLAP_MTP_MIN_CHANCE": "0.4"})
+            self.assertIn("from your shell: NCX_OVERLAP_MTP_MIN_CHANCE=0.4", words)
+            self.assertEqual("NCX_WRITE_AHEAD_MIN is called NCX_OVERLAP_MTP_MIN_CHANCE now" in words, name == "NCX_WRITE_AHEAD_MIN")
+            got, words = config({name: ""}, *new)
+            self.assertEqual(got, plain)
+            self.assertIn(f"{name} is empty in your shell and counts as not set", words)
+            self.assertEqual(config({name: ""}, *old)[0]["NCX_WRITE_AHEAD_MIN"], "0.15")
+        self.assertEqual(config({"NCX_WRITE_AHEAD_MIN": "0.4", "NCX_OVERLAP_MTP_MIN_CHANCE": "0.2"}, *new)[0]["NCX_OVERLAP_MTP_MIN_CHANCE"], "0.2")
+        for shell, was, now in (({"NCX_IDX_MMA": "0"}, "0", "old"), ({"NCX_KEY_SEARCH": "old"}, "0", "old"), ({"NCX_IDX_MMA": "2"}, None, "new"), ({"NCX_KEY_SEARCH": "new"}, None, "new")):
+            self.assertEqual((config(shell, *old)[0].get("NCX_IDX_MMA"), config(shell, *new)[0].get("NCX_KEY_SEARCH")), (was, now))
+        got, words = config({"NCX_SPLIT_WRITE_AHEAD": "1", "NCX_W2_COLSKIP": "1", "NCX_IDX_MMA_AMD": "1", "NCX_R4_EXPERTS": "1"}, *new, "--overlap-mtp", "off")
+        self.assertEqual(got, {**plain, "NCX_OVERLAP_MTP": "0"})
+        for part in ("--overlap-mtp decides", "--zero-skip decides", "NCX_IDX_MMA_AMD is gone", "NCX_R4_EXPERTS from your shell is not used"):
+            self.assertIn(part, words)
+
+    def test_every_setting_has_one_name(self):
+        """What the engine reads is what ncx_settings.py says, and no name is one of Strata's own."""
+        sys.path.insert(0, str(REPO / "mixed_split" / "tools"))
+        from ncx_settings import FORMER
+        code = "".join(p.read_text(encoding="utf-8") for p in sorted((REPO / "engine/src/nemochonk/ncx").iterdir()) if p.is_file())
+        self.assertEqual(sorted(set(re.findall(r'(?:setting(?:_on)?\(|ByPhase \w+\{)"(NCX_\w+)"', code))), sorted(FORMER.values()))
+        self.assertEqual(sorted(set(re.findall(r'getenv\("(NCX_\w+)"', code)) & {*FORMER, *FORMER.values()}), [])
 
     def test_long_prompts(self):
         """Builds with Strata 0.2.47 get the settings of report m0030, older ones do not; the shell's own values win."""

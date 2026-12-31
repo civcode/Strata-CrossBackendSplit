@@ -237,7 +237,7 @@ ROCP_TOOL_LIBRARIES=/x/librocprofiler-sdk-tool.so ROCPROF_KERNEL_TRACE=1 exec "$
                 (t / "nsys-calls").unlink(missing_ok=True)
                 got = prun.make(cfg, t / "run", lib, tool, info)
                 self.assertEqual(cfg["args"][1], real, "the original is not changed")
-                self.assertEqual((got["env"]["NCX_SOFT_EXIT"], got["env"]["HSA_ENABLE_SDMA"]), ("1", "0"))
+                self.assertEqual((got["env"]["NCX_PROFILER_EXIT"], got["env"]["HSA_ENABLE_SDMA"]), ("1", "0"))
                 self.assertEqual(got["env"].get("ROCPROF_KERNEL_TRACE"), "1" if lib else None)
                 self.assertEqual([got["args"][5], got["args"][9]], [cfg["args"][5], cfg["args"][9]], "AMD programs stay")
                 r, w = os.pipe()

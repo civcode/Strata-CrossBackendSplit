@@ -14,7 +14,7 @@ most memory on its tightest card instead. `--keep-gib` leaves room for other pro
 `config` writes OUT for the default cut, or for --layers (the workers' layer counts, separated by commas).
 
 The times are milliseconds per layer. Without more they are those of an RTX 4070 Ti SUPER and a Radeon AI PRO R9700 (report m0005). For
-other cards give --layer-ms, or --measured with the engine log of a split of the same stages that ran with NCX_SPLIT_TIME=1."""
+other cards give --layer-ms, or --measured with the engine log of a split of the same stages that ran with NCX_STAGE_TIMES=1."""
 import argparse
 import itertools
 import json
@@ -68,7 +68,7 @@ def stage_times(layers: list[int], layer_ms: list[float], host_ms: float) -> lis
 
 
 def measured_layer_ms(log: str, stages: int, host_ms: float = HOST_MS) -> list[float]:
-    """Milliseconds per layer of every stage, from the last start in an engine log written with NCX_SPLIT_TIME=1."""
+    """Milliseconds per layer of every stage, from the last start in an engine log written with NCX_STAGE_TIMES=1."""
     starts = [m.start() for m in re.finditer(r"mixed split: stage 0/\d+ started ", log)]
     log = log[starts[-1]:] if starts else log
     layers = {int(s): int(n) for s, n in re.findall(r"mixed split: stage (\d+)/\d+ started \(PID \d+, card [^,]*, (\d+) layers\)", log)}
@@ -84,7 +84,7 @@ def measured_layer_ms(log: str, stages: int, host_ms: float = HOST_MS) -> list[f
         total[-1] += int(n) * float(own)
         windows += int(n)
     if windows < 100:
-        raise ValueError(f"only {windows} drafting windows in the log's last start; run it with NCX_SPLIT_TIME=1 and a longer answer")
+        raise ValueError(f"only {windows} drafting windows in the log's last start; run it with NCX_STAGE_TIMES=1 and a longer answer")
     per = [(t / windows - (host_ms if s == stages - 1 else 0.0)) / layers[s] for s, t in enumerate(total)]
     if min(per) <= 0:
         raise ValueError("a stage's time in the log is not longer than the host's fixed share")

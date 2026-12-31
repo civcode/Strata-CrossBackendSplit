@@ -1,4 +1,4 @@
-// ncx_trace.inc - when does each card work, and what does it wait for?  (STRATA_MIXED_SPLIT, NCX_SPLIT_TRACE=DIRECTORY)
+// ncx_trace.inc - when does each card work, and what does it wait for?  (STRATA_MIXED_SPLIT, NCX_TRACE_DIR=DIRECTORY)
 //
 // Every process of a split (host, workers, drafter) writes DIRECTORY/ROLE-PID.csv: one line per window, prompt chunk, draft and
 // request, with times of the machine's monotonic clock, which all processes share.  mixed_split/tools/ncx_profile.py reads them.
@@ -14,8 +14,8 @@
 
 struct SplitTrace {
     struct Line { const char* kind; int pos, rows, a, b, c; double t[6]; };
-    const char* dir = std::getenv("NCX_SPLIT_TRACE");
-    const bool on = dir && *dir;
+    const char* dir = strata::mixed_split::setting("NCX_TRACE_DIR");
+    const bool on = dir != nullptr;
     std::string role = "host";
     std::vector<Line> lines;
     std::mutex mu;

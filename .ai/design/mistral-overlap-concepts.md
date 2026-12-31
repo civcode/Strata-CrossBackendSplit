@@ -56,7 +56,7 @@ With overlap, the first card starts the next window before that answer is there.
 | Two windows under way | Done: `--overlap-mtp on` (M7) |
 | Drafter on the 4070 | Done: `--drafter 4070` (M8) |
 | **Short windows with overlap** | **Missing.** `NCX_MTP_DEPTH` limits the current window to three drafts, but not the early one (`ncx_pipe.inc`). Other depths were tested only without overlap (report m0019) |
-| No early start on a weak guess | Done, `NCX_WRITE_AHEAD_MIN` 0.3. Lower and higher values were tested on two short requests only (report m0018) |
+| No early start on a weak guess | Done, `NCX_OVERLAP_MTP_MIN_CHANCE`, 0.3 at first, 0.15 since report m0032. Lower and higher values were tested on two short requests only (report m0018) |
 | Windows before drafts on the 4070 | Done in another way: a draft step waits until the card has finished its part |
 | Long copied windows | Up to 32 tokens with Strata 0.2.47, but only without overlap (`kPipeRows` is 8) |
 

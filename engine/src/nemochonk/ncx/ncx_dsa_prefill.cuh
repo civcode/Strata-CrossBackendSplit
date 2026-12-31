@@ -9,6 +9,11 @@
 // Copyright (c) 2026 Niko1221 and the Strata contributors, SPDX-License-Identifier: MIT.
 #pragma once
 #include <cstdlib>
+#if defined(STRATA_MIXED_SPLIT)
+#include <cstdio>
+#include <cstring>
+#include "strata/mixed_split/setting.hpp"
+#endif
 
 namespace ncx {
 namespace dsapp {
@@ -2038,14 +2043,15 @@ static bool launch_dsa_indexer_topk_filtered_impl(
 #include "ncx_idx_ladder.cuh"
 
 // ---- mixed split: the same with the cards' matrix units (ncx_idx_window.cuh) ----
-// NVIDIA: on.  AMD: way 2, which reads the keys as fast as the memory gives them (report m0034); NCX_IDX_MMA_AMD is for the AMD cards alone.
+// NCX_KEY_SEARCH=old: the kernel of before.  `new` (as without it): on AMD way 2, which reads the keys as fast as the memory gives them (report m0034).
 static int g_idx_mma = [] {
-    const char* v = std::getenv("NCX_IDX_MMA");
+    const char* v = strata::mixed_split::setting("NCX_KEY_SEARCH");
+    if (v && std::strcmp(v, "old") == 0) return 0;
+    if (v && std::strcmp(v, "new") != 0) std::fprintf(stderr, "[ncx] NCX_KEY_SEARCH is `new` or `old`, not `%s`: new\n", v);
 #if defined(STRATA_USE_HIP)
-    if (const char* amd = std::getenv("NCX_IDX_MMA_AMD")) v = amd;
-    return v ? std::atoi(v) : 2;
+    return 2;
 #else
-    return v ? std::atoi(v) : 1;
+    return 1;
 #endif
 }();
 

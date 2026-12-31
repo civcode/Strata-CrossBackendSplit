@@ -2,7 +2,7 @@
 """Start a config of `./nano` so that it can be profiled; Ctrl+C or SIGTERM ends it like `./nano`.
 
   ./nano triple-256k --build prof --dry-run            writes out/nano/triple-256k.json, starts nothing
-  ncx_profile_run.py out/nano/triple-256k.json DIR     the timeline of all processes (NCX_SPLIT_TRACE), next to no cost
+  ncx_profile_run.py out/nano/triple-256k.json DIR     the timeline of all processes (NCX_TRACE_DIR), next to no cost
        --amd        also every kernel of every AMD process, with rocprofv3 (ROCPROFV3=/path/to/it when it is not in PATH)
        --nvidia     also every kernel of the 4070's stage, with nsys (NSYS=/path/to/it)
        --port 8090
@@ -64,7 +64,7 @@ def make(cfg: dict, folder: Path, amd: dict[str, str] | None, nsys: str, info=ch
     cfg = json.loads(json.dumps(cfg))
     (folder / "trace").mkdir(parents=True, exist_ok=True)
     cfg["log"] = str(folder / "engine.log")
-    cfg["env"].update({"NCX_SPLIT_TRACE": str(folder / "trace"), "NCX_SOFT_EXIT": "1"})
+    cfg["env"].update({"NCX_TRACE_DIR": str(folder / "trace"), "NCX_PROFILER_EXIT": "1", "NCX_SPLIT_TRACE": str(folder / "trace"), "NCX_SOFT_EXIT": "1"})  # and as builds up to `awake` call them
     args, stage = cfg["args"], -1
     if amd:
         cfg["env"].update(amd)
