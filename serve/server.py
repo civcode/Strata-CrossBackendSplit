@@ -9542,6 +9542,25 @@ def mixed_split_arena(cfg: dict) -> dict:
     return {**cfg, "args": args + ["--shared-expert-arena", path]}
 
 
+def mixed_split_stop_once(cfg: dict) -> bool:
+    """MIXED_SPLIT (this fork): once a cross-backend split config (`--front-exe`) stops, a second Ctrl+C, SIGTERM or closed terminal
+    only says so. In vanilla a second Ctrl+C ends the engine with SIGKILL; in the middle of a step on the cards that can leave
+    the graphics driver in a bad state. Any other config, or a caller off the main thread: unchanged (False)."""
+    if "--front-exe" not in [str(a) for a in cfg.get("args") or []]:
+        return False
+
+    def already(_signum, _frame):
+        os.write(1, b"\n[strata] already stopping: the cards finish their step first\n")   # (print is not safe in a signal handler)
+    try:
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            sig = getattr(signal, name, None)
+            if sig is not None and signal.getsignal(sig) != signal.SIG_IGN:
+                signal.signal(sig, already)
+    except (ValueError, OSError):                       # not the main thread
+        return False
+    return True
+
+
 def start_engine_or_fallback(cfg: dict, exe: str, effort_end: list[str] | None, env: dict, lazy: bool, tok, *, offline: bool = False,
                              batch_telemetry=None):
     """Start the run config's engine. A config written for the all-cards split engine (strata_control/split_engine.py) carries the
@@ -10547,8 +10566,10 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
             time.sleep(1)                               # Windows never delivers Ctrl+C to an untimed Event.wait()
     except KeyboardInterrupt:
         interrupted = True
+        stop_once = mixed_split_stop_once(cfg)          # MIXED_SPLIT (this fork)
         notify_lifecycle("stopping", {"reason": termination, "instance_id": svc.instance_id})
-        print("\n[strata] stopping (Ctrl+C again to end the engine at once) ...", flush=True)
+        print("\n[strata] stopping: the cards finish their step first ..." if stop_once else
+              "\n[strata] stopping (Ctrl+C again to end the engine at once) ...", flush=True)
     finally:
         cancelled = 0
         if a.shutdown_timeout is not None:
