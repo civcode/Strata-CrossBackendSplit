@@ -272,7 +272,7 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=5)
     ap.add_argument("--rounds", type=int, default=1, help="2: the second round in reverse order, against the influence of the order")
     ap.add_argument("--room", type=float, help="room temperature in C, for the report")
-    ap.add_argument("--exe", default=str(ROOT / "build-ncx-hip-pictures" / "strata-nemochonk"))
+    ap.add_argument("--exe", default=str(ROOT / "build-ncx-hip-daily" / "strata-nemochonk"))
     ap.add_argument("--vision", default="~/data/models/nemochonk/NemoChonk-Nano-95B-A7B-Vision.strata")
     ap.add_argument("--cool-below", type=float, default=45, help="hotspot of all cards before a load starts")
     ap.add_argument("--cool-minutes", type=float, default=2, help="how long the cooling down is recorded")
