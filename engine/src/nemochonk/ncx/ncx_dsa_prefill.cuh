@@ -2035,6 +2035,7 @@ static bool launch_dsa_indexer_topk_filtered_impl(
 #endif
 #if defined(STRATA_MIXED_SPLIT)
 #include "ncx_idx_window.cuh"
+#include "ncx_idx_ladder.cuh"
 
 // ---- mixed split: the same with the cards' matrix units (ncx_idx_window.cuh) ----
 // NVIDIA: on (faster at every size, report m0033).  AMD: off until one of its ways is; NCX_IDX_MMA_AMD is for the AMD cards alone.

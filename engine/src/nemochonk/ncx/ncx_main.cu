@@ -8064,6 +8064,7 @@ void Engine::logits_argmax(int row0, int n, int* out) {
 #include "ncx_pipe.inc"
 #include "ncx_ident_wide.inc"
 #include "ncx_idx_bench.inc"
+#include "ncx_idx_ladder.inc"
 #endif
 #include "ncx_spec2_cmd.inc"
 #if defined(STRATA_MIXED_SPLIT)
@@ -8259,6 +8260,7 @@ int main(int argc, char** argv) {
 #endif
         return 0;
     }
+    if (cmd == "idxladder") return cmd_idxladder(argc > 2 ? std::atoi(argv[2]) : 182000);  // where that search loses its time (no model)
     if (cmd == "idxbench") return cmd_idxbench(argc > 2 ? std::atoi(argv[2]) : 182000);  // the key search of a decode window (no model)
 #endif
     if (cmd == "pptest") return cmd_pptest();  // sp-pp-trunk: INT8 MMA trunk prefill GEMM unit test (no model)

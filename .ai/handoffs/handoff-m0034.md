@@ -1,49 +1,47 @@
-# Handoff m0034: the key search on the R9700s, read the keys in another way
+# Handoff m0034: where does the key search lose its time on an R9700?
 
-**Created by Claude Opus 5.6** (as Chat AI), 2026-12-31.
+**Created by Claude Opus 5.6** (as Chat AI), 2026-12-31. **Replaces the earlier m0034** (trying two more kernels); the Human User: "back to the drawing board for the R9700".
 
 ## Tier
 2
 
 ## Objective
-Report m0033: the new kernel is right and much faster on the 4070, but on the R9700s it is no faster for windows of 1 and 2 rows, and `--fast` has mostly those. The likely reason is how it reads the keys. This build has two more ways to read. Find the fastest, and measure it in `--fast`.
+Find the cause before anybody writes another kernel. No model, no replay, no choice of a kernel: one diagnostic on each card.
 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
 - Branch `mistral/m9-strata-0.2.47`: `git fetch origin`, a clean `git status` (the Human User's untracked folder in `docs/bench-results/` does not count), `git pull --ff-only`. No new worktree.
-- `ncx_idx_window.cuh`, first comment and the one of `k_idx_window_gfx12`: way 1 is the kernel of m0033, 2 reads whole keys into shared memory first, 3 does so only with the questions. **All compute the same sums, so all must give the same bits.** `idxbench` compares them.
-- **Settings:** without any, the 4070 uses the new kernel and the R9700s the old one. `NCX_IDX_MMA=0`: the old one everywhere. `NCX_IDX_MMA_AMD=0..3`: for the R9700s alone.
-- The setting under test is `./nano triple-256k --fast` (13,14,13, drafter on the 4070, one guess).
+- **What report m0033 says on a second look:** the time divided by the bytes read is constant on the R9700s, about 450 GB/s with the old kernel and 310 with the new one, of 640 GB/s the card is rated for. On the 4070 the new kernel seemed to read 1,660 GB/s, which its memory cannot do: `idxbench` reads the same keys again and again, and they stayed in the cache. **Its times for the 4070 are too good for the real work.**
+- **New:** `ncx idxladder [KEYS]` (`ncx_idx_ladder.inc`, read its first comment). It times every step alone: an empty kernel, reading in seven ways, the matrix steps without reading, the whole kernels, the choice of the best keys. Each with the same keys, with six sets in turn, and after 15 ms of rest.
 
 ## Tasks
-1. **Builds** as in handoff m0025, into the new folders `build-ncx-hip-keys2` and `build-ncx-cuda-keys2`. The same `build` in both, protocol 12. Then `check_off_is_upstream.py`, `test_nano.py`, `test_ncx_tools.py`, the stand-in groups `exact` and `server`.
-2. **`ncx idxbench`** on each R9700 at 20000, 100000, 182000 and 250000, twice each, and on the 4070 at 182000 once. The last line must be `ok`, "the same bits as new 1" `yes`. Otherwise stop and report.
-3. **Choose the way for the R9700s:** the lowest sum of "with the choice of the best keys" over 1, 2 and 4 rows at 182,000 keys, mean of both cards. It counts only if it is not slower than the old kernel by more than 2% at 2 rows, at 100,000 and at 182,000. **If none does, the choice is 0** (old on the R9700s, new on the 4070). At equal results (2%) take the lower LDS use: 3 before 2.
-4. **Correctness of the choice,** `--fast --build keys2`, temperature 0, identical in each pair, otherwise stop: `--fast` against `--fast --overlap-mtp off`, and drafting on and off; the coding request, and 800 tokens behind the 200,000-token prompt of m0033.
-5. **Agent work:** the C++ replay (`--start 110 --limit 40`) with timeline and `system_probe.py`, two minutes of cooling before each:
-   - `--fast`: all old (`NCX_IDX_MMA=0`), choice, choice, all old, choice, all old
-   - one R9700 alone, all old, twice (see task 6)
-6. **Without a card: why was one R9700 so fast in m0033?** Thinking 165.6 tok/s against 108.8 in m0031, the same setup but for the kernel. From the logs of both runs: tokens per window and accepted guesses (thinking, tool calls), number of thinking tokens, windows that copied text, and whether an answer repeated itself for long. Which of the two is the usual case? Task 5's two runs decide.
+1. **Builds** as in handoff m0025, into the new folders `build-ncx-hip-keys2` and `build-ncx-cuda-keys2`. The same `build` in both, protocol 12. Then `check_off_is_upstream.py`, `test_ncx_tools.py`.
+2. **How the AMD code is built,** without a card: the full compiler command for `ncx_kernels.cu` in the HIP build (optimization level, `-mcumode` or not, wave size, every `-mllvm`), ROCm, compiler and kernel driver version.
+3. **State of the cards,** read only: memory error correction (ECC) on or off on the R9700s, power profile and performance level, the highest core and memory clock the driver lists.
+4. **`ncx idxladder`** on each R9700 and on the 4070, at 20000, 100000, 182000 and 250000 keys, twice each. While it runs, sample core and memory clock and power of that card at least 10 times a second (sysfs, only reading) and note the clocks for "again", "other" and "rested" if they differ.
+5. **Once more on the first R9700** at 182000 with `GPU_MAX_HW_QUEUES=1`, and once with `HIP_FORCE_DEV_KERNARG=1`. Only if a variable is known to this ROCm; otherwise leave it out and say so.
 
 ## Constraints
 - One GPU job at a time; never SIGKILL a GPU process. **The handoff text from the Human User releases the GPUs: do not ask before a run** (`.ai/PROJECT.md`, GPU use). If his server is running all the same, do not stop it, tell him.
-- Temperature limit of `.ai/PROJECT.md`, with a script that acts by itself (the second R9700 reached 108 C in this setting). Kernel log after every task.
-- Stop at the first amdgpu or NVRM message. Exception, allowed by the Human User: `... hogged CPU for >10000us N times`. Report count and time, and go on.
-- No sudo, no change of power limits, clocks or fan curves.
-- No other build is changed, rebuilt or deleted; `nano`'s defaults stay. No repair of the kernel by the agent.
+- Kernel log after every task; stop at the first amdgpu or NVRM message. Temperature limit of `.ai/PROJECT.md`.
+- No sudo. Nothing is configured: no clocks, no ECC, no power profile, no driver option.
+- No other build is changed, rebuilt or deleted. No engine change, no new kernel, no tuning.
 
 ## Hardware Test Budget
-90 minutes. If time runs short, leave out the third pair of `--fast`.
+30 minutes.
 
 ## Completion Criteria
-Tasks 1 to 6, or a stop named above, or a kernel message.
+Tasks 1 to 5, or a stop named above, or a kernel message.
 
 ## Reporting
-1. **First sentence:** which way should the R9700s use (0 to 3), and what does the whole new setting bring with `--fast`.
-2. `idxbench` as one table: old and every way, 1, 2, 3, 4, 5 and 8 rows, each length.
-3. Task 5: thinking and tool calls in tok/s, tokens and ms per window, the fit at 2 and 4 rows and 180,000 tokens as in m0033, J/tok, power per card, highest hotspots, RAM and CPU. The spread of the equal runs. A gain within the spread of tok/s may still show in the fit; say which of both it is.
-4. One R9700: what the yardstick really is, with task 6.
-5. Task 4 as a table. The abnormal-state check with the kernel log.
-
-No prompts, answers, home paths, host or user names in the report.
+1. **First: the ladder at 182,000 keys as one table,** first R9700 and 4070 side by side, all rungs, "other" and "rested".
+2. The full output of every run in `.ai/runs/m0034/` (it holds numbers only).
+3. In a few lines, what the numbers say to these questions, each with the rung that shows it:
+   - What is the most an R9700 reads per second, and in which way? How far is the old kernel's reading below that, how far the new one's?
+   - Do the matrix steps alone cost anything worth mentioning?
+   - Is a whole kernel slower than its reading alone?
+   - Does the first launch after a rest cost more, and do the clocks explain it?
+   - Why does "then the choice" cost about 100 us after the new kernel and 50 after the old one (m0033)?
+4. Tasks 2 and 3 as a list. Anything unusual there first.
+5. The abnormal-state check with the kernel log.

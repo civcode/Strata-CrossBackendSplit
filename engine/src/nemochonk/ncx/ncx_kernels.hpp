@@ -184,6 +184,8 @@ struct BlockCopy { uint32_t* dst; const uint32_t* src; uint32_t words, pad; };
 void launch_block_copy(const BlockCopy* d_descs, int n, cudaStream_t st);
 // The key search of a decode window: 0 the kernel of before, 1 and more the matrix units (NCX_IDX_MMA); returns how many ways this card has (ncx_idx_window.cuh).
 int idx_window_mma(int on);
+// One step of that search alone (ncx_idx_ladder.cuh): its name, nullptr after the last.
+const char* idx_ladder(int rung, const void* keys, int n_keys, uint32_t* out, size_t* read, cudaStream_t st);
 #endif
 // Fused wide-residual write + 0/1/2 wide-read+RMSNorm in one PDL-overlapped launch (R=3, H%4==0, bit-exact with nc_wide_write + nc_wide_read_rmsnorm)
 void launch_wide_step(float* streams,
