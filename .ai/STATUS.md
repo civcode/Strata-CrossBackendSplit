@@ -92,6 +92,8 @@ works (8.5 and 10.3 ms). The split frees about 30 GiB of RAM. IQ2_XS, which fits
 
 **Gate 1** stays the Human User's: his own agent tasks on Nano and on Qwen, each on one R9700. Under way.
 
+**The branches below are history:** on 2026-12-31 the Human User kept three for Mistral: `mistral/m9-strata-0.2.47` (work), `feat/mistral-split` (the last tested state) and `mistral/m9-pinned-0.2.47` (upstream for comparison). The others were removed from GitHub, list in `.ai/removed-branches.md`.
+
 | Branch, each built on the one before | Content | Handoff |
 | --- | --- | --- |
 | `mistral/m0-pinned-checkpoints` | upstream 0.2.44 with pinned copies of saved state on AMD | m0001: model check, builds, first tests |
