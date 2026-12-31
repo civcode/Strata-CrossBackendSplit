@@ -2037,12 +2037,22 @@ static bool launch_dsa_indexer_topk_filtered_impl(
 #include "ncx_idx_window.cuh"
 
 // ---- mixed split: the same with the cards' matrix units (ncx_idx_window.cuh) ----
-static int g_idx_mma = std::getenv("NCX_IDX_MMA") ? std::atoi(std::getenv("NCX_IDX_MMA")) : 1;
+// NVIDIA: on (faster at every size, report m0033).  AMD: off until one of its ways is; NCX_IDX_MMA_AMD is for the AMD cards alone.
+static int g_idx_mma = [] {
+    const char* v = std::getenv("NCX_IDX_MMA");
+#if defined(STRATA_USE_HIP)
+    if (const char* amd = std::getenv("NCX_IDX_MMA_AMD")) v = amd;
+    return v ? std::atoi(v) : 0;
+#else
+    return v ? std::atoi(v) : 1;
+#endif
+}();
 
-static bool idx_window_mma(int on) {
+/// Returns how many ways of the new kernel this card has.
+static int idx_window_mma(int on) {
     g_idx_mma = on;
 #if defined(STRATA_USE_HIP)
-    return dsa_hip_arch_gen() == 12;
+    return dsa_hip_arch_gen() == 12 ? 3 : 0;
 #else
     int dev = 0, major = 0;
     return cudaGetDevice(&dev) == cudaSuccess && cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess && major >= 8;
@@ -2057,8 +2067,10 @@ static bool launch_idx_window_mma(const __nv_bfloat16* q_idx, const __nv_bfloat1
 #if defined(STRATA_USE_HIP)
     (void)sm_ver;
     if (dsa_hip_arch_gen() != 12) return false;
-    if (T <= 4) k_idx_window_gfx12<1><<<(max_kv + 127) / 128, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale);
-    else        k_idx_window_gfx12<2><<<(max_kv + 127) / 128, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale);
+    auto go = [&](auto kernel, int keys) { kernel<<<(max_kv + keys - 1) / keys, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale); };
+    if (g_idx_mma == 2)      go(T <= 4 ? k_idx_window_gfx12<1, 2> : k_idx_window_gfx12<2, 2>, 64);
+    else if (g_idx_mma == 3) go(T <= 4 ? k_idx_window_gfx12<1, 3> : k_idx_window_gfx12<2, 3>, 128);
+    else                     go(T <= 4 ? k_idx_window_gfx12<1, 1> : k_idx_window_gfx12<2, 1>, 128);
 #else
     if (sm_ver < 80) return false;
     k_idx_window_mma<<<(max_kv + 63) / 64, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale);

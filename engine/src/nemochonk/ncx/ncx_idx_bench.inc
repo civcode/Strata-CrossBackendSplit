@@ -44,11 +44,11 @@ static int cmd_idxbench(int keys) {
         CK(cudaMemcpy(v.data(), s, v.size() * 4, cudaMemcpyDeviceToHost));
         return v;
     };
-    const bool has_new = ncx::idx_window_mma(1);
+    const int ways = ncx::idx_window_mma(1);
     bool good = true;
-    std::vector<std::vector<float>> before;
-    std::printf("%d keys, %s\n", keys, has_new ? "this card has the new kernel" : "**this card does not have the new kernel**");
-    for (int which = 0; which <= (has_new ? 1 : 0); ++which) {
+    std::vector<std::vector<float>> before, first_new;
+    std::printf("%d keys, %s\n", keys, ways ? "this card has the new kernel" : "**this card does not have the new kernel**");
+    for (int which = 0; which <= ways; ++which) {
         ncx::idx_window_mma(which);
         std::vector<std::vector<float>> one;
         for (int r = 0; r < ROWS; ++r) one.push_back(scores(r, 1));
@@ -74,9 +74,16 @@ static int cmd_idxbench(int keys) {
             }
         const bool ok = other == 0 && worst < 1e-3;
         good &= ok || which == 0;
-        std::printf("%s kernel: %zu windows, rows with other bits than alone: %zu; error against double precision: mean %.2e, largest %.2e  %s\n", which ? "new" : "old", windows, other, sum / n, worst, ok ? "ok" : "NOT OK");
+        std::printf("%s kernel: %zu windows, rows with other bits than alone: %zu; error against double precision: mean %.2e, largest %.2e  %s\n", which ? ("new " + std::to_string(which)).c_str() : "old", windows, other, sum / n, worst, ok ? "ok" : "NOT OK");
         if (which == 0) before = one;
-        else {  // would another key be chosen?
+        else if (which == 1) first_new = one;
+        else {
+            bool same = true;
+            for (int r = 0; r < ROWS; ++r) same &= std::memcmp(one[r].data(), first_new[r].data(), one[r].size() * 4) == 0;
+            std::printf("the same bits as new 1: %s\n", same ? "yes" : "NO");
+            good &= same;
+        }
+        if (which == 1) {  // would another key be chosen?
             size_t gone = 0;
             for (int r = 0; r < ROWS; ++r) {
                 auto best = [&](const std::vector<float>& v) {
@@ -95,10 +102,14 @@ static int cmd_idxbench(int keys) {
             std::printf("of the best %d keys of %d rows, chosen otherwise than before: %zu\n", TOP, ROWS, gone);
         }
     }
-    std::printf("\n| rows | old, us | new, us | old with the choice, us | new with the choice, us |\n| ---: | ---: | ---: | ---: | ---: |\n");
-    for (int T : {1, 2, 4, 5, 8}) {
-        double us[2][2] = {};
-        for (int which = 0; which <= (has_new ? 1 : 0); ++which)
+    std::printf("\nMicroseconds: the scores alone; with the choice of the best keys\n\n| rows | old |");
+    for (int which = 1; which <= ways; ++which) std::printf(" new %d |", which);
+    std::printf("\n| ---: | ---: |");
+    for (int which = 1; which <= ways; ++which) std::printf(" ---: |");
+    for (int T : {1, 2, 3, 4, 5, 8}) {
+        std::printf("\n| %d |", T);
+        for (int which = 0; which <= ways; ++which) {
+            double us[2] = {};
             for (int choice = 0; choice < 2; ++choice) {
                 ncx::idx_window_mma(which);
                 std::vector<double> runs;
@@ -112,10 +123,12 @@ static int cmd_idxbench(int keys) {
                     if (run) runs.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count() / 100);
                 }
                 std::sort(runs.begin(), runs.end());
-                us[which][choice] = runs[runs.size() / 2];
+                us[choice] = runs[runs.size() / 2];
             }
-        std::printf("| %d | %.0f | %.0f | %.0f | %.0f |\n", T, us[0][0], us[1][0], us[0][1], us[1][1]);
+            std::printf(" %.0f; %.0f |", us[0], us[1]);
+        }
     }
-    std::printf("\nidxbench: %s\n", !has_new ? "old kernel only" : good ? "ok" : "FAILED");
-    return good && has_new ? 0 : 1;
+    std::printf("\n");
+    std::printf("\nidxbench: %s\n", !ways ? "old kernel only" : good ? "ok" : "FAILED");
+    return good && ways ? 0 : 1;
 }

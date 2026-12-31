@@ -9,12 +9,18 @@
 // Rows and keys that do not exist are zeros in the matrices and are not written.  `ncx idxbench` proves it on a card,
 // mixed_split/tests/idx_window_test.cpp without one.
 //
-// Included from ncx_dsa_prefill.cuh (namespace ncx::dsapp).  NCX_IDX_MMA=0: the kernel of before.
+// Included from ncx_dsa_prefill.cuh (namespace ncx::dsapp).  NCX_IDX_MMA=0: the kernel of before; on an R9700 1 to 3
+// are three ways to read the keys (below).
 #pragma once
 
 #if defined(STRATA_USE_HIP)
-/// 128 keys per block, 32 per warp.  G groups of 4 rows: 4 rows x 4 heads are the 16 rows of a matrix step.
-template <int G>
+/// G groups of 4 rows: 4 rows x 4 heads are the 16 rows of a matrix step.  READ says how the operands come to the matrix units, the sums are the
+/// same (same bits):
+///   1  every lane reads its pieces from the card's memory: 128 keys per block.  A load then touches 16 keys at once, which costs an R9700 about
+///      0.15 ms for 182,000 keys, however few the rows (report m0033); one row after the other with whole keys per load needs 0.10
+///   2  the block reads whole keys and questions into its shared memory, 512 bytes in a row per load, and the lanes take their pieces there: 64 keys
+///   3  the questions from shared memory, the keys as in 1
+template <int G, int READ>
 __global__ void __launch_bounds__(128, 4) k_idx_window_gfx12(
     const __nv_bfloat16* __restrict__ q_idx,
     const __nv_bfloat16* __restrict__ w_idx,
@@ -22,36 +28,56 @@ __global__ void __launch_bounds__(128, 4) k_idx_window_gfx12(
     float* __restrict__ scores,
     int pos_start, int T, int score_stride, float w_scale) {
 #if defined(__GFX12__)
+    constexpr int KSTR = 136;                            // 128 dims and room against two lanes in one bank
+    constexpr int KEYS = READ == 2 ? 64 : 128;           // of a block
+    constexpr int NK = KEYS / 64;                        // matrices of 16 keys per warp
     const int tid = threadIdx.x;
     const int lane = tid & 31;
     const int row = lane & 15;  // a lane loads row `row` of a matrix, dims hi*8 to hi*8+7 ...
     const int hi = lane >> 4;   // ... and gets the results of the matrix rows hi*8 to hi*8+7 for key `row`
     const int max_kv = pos_start + T;
-    const int j0 = static_cast<int>(blockIdx.x) * 128 + (tid >> 5) * 32;
-    if (j0 >= max_kv) return;
-    const int col0 = j0 + row, col1 = col0 + 16;
+    const int jb = static_cast<int>(blockIdx.x) * KEYS;
+    const int kb = (tid >> 5) * (16 * NK) + row;         // this lane's first key in the block
+
+    __shared__ __align__(16) __nv_bfloat16 sK[READ == 2 ? 64 : 1][KSTR];
+    __shared__ __align__(16) __nv_bfloat16 sQ[READ >= 2 ? G * 16 : 1][KSTR];
+    if constexpr (READ >= 2) {
+        #pragma unroll
+        for (int it = 0; it < 2 * G; ++it) {
+            const int i = tid + it * 128, th = i >> 4, d = (i & 15) << 3;
+            *reinterpret_cast<uint4*>(&sQ[th][d]) = th < T * 4 ? *reinterpret_cast<const uint4*>(q_idx + (size_t)th * 128 + d) : make_uint4(0u, 0u, 0u, 0u);
+        }
+        if constexpr (READ == 2) {
+            #pragma unroll
+            for (int it = 0; it < 8; ++it) {
+                const int i = tid + it * 128, j = i >> 4, d = (i & 15) << 3;
+                *reinterpret_cast<uint4*>(&sK[j][d]) = jb + j < max_kv ? *reinterpret_cast<const uint4*>(idx_k_cache + (size_t)(jb + j) * 128 + d) : make_uint4(0u, 0u, 0u, 0u);
+            }
+        }
+        __syncthreads();
+    }
 
     const dsa_bf16x8_t zero_bf = __builtin_bit_cast(dsa_bf16x8_t, uint4{0u, 0u, 0u, 0u});
-    const __nv_bfloat16* k0 = col0 < max_kv ? idx_k_cache + (size_t)col0 * 128 + hi * 8 : nullptr;
-    const __nv_bfloat16* k1 = col1 < max_kv ? idx_k_cache + (size_t)col1 * 128 + hi * 8 : nullptr;
-    const __nv_bfloat16* q[G];
-    dsa_f32x8_t dot0[G], dot1[G];
+    dsa_f32x8_t dot[NK][G];
     #pragma unroll
-    for (int g = 0; g < G; ++g) {
-        const int t = g * 4 + (row >> 2);
-        q[g] = t < T ? q_idx + ((size_t)t * 4 + (row & 3)) * 128 + hi * 8 : nullptr;
-        dot0[g] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-        dot1[g] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-    }
+    for (int n = 0; n < NK; ++n)
+        #pragma unroll
+        for (int g = 0; g < G; ++g) dot[n][g] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
     #pragma unroll
-    for (int d = 0; d < 128; d += 16) {
-        const dsa_bf16x8_t b0 = k0 ? dsa_ld_bf16x8(k0 + d) : zero_bf;
-        const dsa_bf16x8_t b1 = k1 ? dsa_ld_bf16x8(k1 + d) : zero_bf;
+    for (int d = hi * 8, step = 0; step < 8; ++step, d += 16) {
+        dsa_bf16x8_t a[G];
         #pragma unroll
         for (int g = 0; g < G; ++g) {
-            const dsa_bf16x8_t a = q[g] ? dsa_ld_bf16x8(q[g] + d) : zero_bf;
-            dot0[g] = dsa_gfx12_wmma_bf16(a, b0, dot0[g]);
-            dot1[g] = dsa_gfx12_wmma_bf16(a, b1, dot1[g]);
+            if constexpr (READ >= 2) a[g] = dsa_ld_bf16x8(&sQ[g * 16 + row][d]);
+            else a[g] = g * 4 + (row >> 2) < T ? dsa_ld_bf16x8(q_idx + (size_t)(g * 16 + row) * 128 + d) : zero_bf;
+        }
+        #pragma unroll
+        for (int n = 0; n < NK; ++n) {
+            dsa_bf16x8_t b;
+            if constexpr (READ == 2) b = dsa_ld_bf16x8(&sK[kb + n * 16][d]);
+            else b = jb + kb + n * 16 < max_kv ? dsa_ld_bf16x8(idx_k_cache + (size_t)(jb + kb + n * 16) * 128 + d) : zero_bf;
+            #pragma unroll
+            for (int g = 0; g < G; ++g) dot[n][g] = dsa_gfx12_wmma_bf16(a[g], b, dot[n][g]);
         }
     }
     #pragma unroll
@@ -60,15 +86,17 @@ __global__ void __launch_bounds__(128, 4) k_idx_window_gfx12(
         for (int i = 0; i < 2; ++i) {
             const int t = g * 4 + hi * 2 + i;
             if (t >= T) continue;
-            float s0 = 0.0f, s1 = 0.0f;
+            float w[4];
             #pragma unroll
-            for (int h = 0; h < 4; ++h) {
-                const float w = __bfloat162float(w_idx[(size_t)t * 4 + h]) * w_scale;
-                s0 = fmaf(w, fmaxf(0.0f, dot0[g][i * 4 + h]), s0);
-                s1 = fmaf(w, fmaxf(0.0f, dot1[g][i * 4 + h]), s1);
+            for (int h = 0; h < 4; ++h) w[h] = __bfloat162float(w_idx[(size_t)t * 4 + h]) * w_scale;
+            #pragma unroll
+            for (int n = 0; n < NK; ++n) {
+                const int col = jb + kb + n * 16;
+                float s = 0.0f;
+                #pragma unroll
+                for (int h = 0; h < 4; ++h) s = fmaf(w[h], fmaxf(0.0f, dot[n][g][i * 4 + h]), s);
+                if (col <= pos_start + t) scores[(size_t)t * score_stride + col] = s;
             }
-            if (col0 <= pos_start + t) scores[(size_t)t * score_stride + col0] = s0;
-            if (col1 <= pos_start + t) scores[(size_t)t * score_stride + col1] = s1;
         }
     }
 #else

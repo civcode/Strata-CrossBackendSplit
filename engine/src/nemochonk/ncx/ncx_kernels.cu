@@ -1933,7 +1933,7 @@ __global__ void block_copy_kernel(const BlockCopy* d) {
 void launch_block_copy(const BlockCopy* d_descs, int n, cudaStream_t st) {
     if (n > 0) block_copy_kernel<<<n, 256, 0, st>>>(d_descs);
 }
-bool idx_window_mma(int on) { return dsapp::idx_window_mma(on); }
+int idx_window_mma(int on) { return dsapp::idx_window_mma(on); }
 #endif
 
 // ------------------------------------------------------------------------------------------------

@@ -308,7 +308,7 @@ class KeySearch(unittest.TestCase):
     def test_kernels_on_the_processor(self):
         """The decode key search of both makes, lane by lane: right scores, the same bits for every size of the window, no access outside."""
         with tempfile.TemporaryDirectory() as t:
-            for name, flags in (("nvidia", []), ("amd", ["-DSTRATA_USE_HIP=1", "-D__GFX12__=1"])):
+            for name, flags in (("nvidia", []), *((f"amd{n}", ["-DSTRATA_USE_HIP=1", "-D__GFX12__=1", f"-DWAY={n}"]) for n in (1, 2, 3))):
                 exe = Path(t) / name
                 subprocess.run(["g++", "-std=c++20", "-O1", "-w", "-pthread", *flags, str(Path(__file__).with_name("idx_window_test.cpp")), "-o", str(exe)], check=True)
                 r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=300)

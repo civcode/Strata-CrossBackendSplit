@@ -1,6 +1,6 @@
 // The key search kernels of engine/src/nemochonk/ncx/ncx_idx_window.cuh on the processor: every lane is a thread, the matrix units are written out.
 //   clang++ -std=c++20 -O1 -pthread mixed_split/tests/idx_window_test.cpp -o /tmp/t && /tmp/t           (the NVIDIA kernel)
-//   the same with -DSTRATA_USE_HIP=1 -D__GFX12__=1                                                       (the AMD kernel)
+//   the same with -DSTRATA_USE_HIP=1 -D__GFX12__=1 -DWAY=1, 2 or 3                                       (the AMD kernel)
 // Proves: right scores, the same bits for every size of the window and place of the row, nothing written past a row's own key, nothing read
 // outside.  It cannot prove what the real matrix units round: that is `ncx idxbench` on the card.
 #include <algorithm>
@@ -77,6 +77,9 @@ static void mqa_mma_bf16(float* x, const uint32_t* a, uint32_t b0, uint32_t b1) 
 }
 #endif
 #include "../../engine/src/nemochonk/ncx/ncx_idx_window.cuh"
+#ifndef WAY
+#define WAY 1
+#endif
 
 static int g_bad = 0;
 static void check(bool ok, const char* what) {
@@ -115,10 +118,9 @@ static std::vector<float> window(const std::vector<__nv_bfloat16>& q, const std:
     std::vector<float> out((size_t)T * max_kv, NOTHING);
     const float scale = 1.0f / std::sqrt(512.0f);
 #if defined(STRATA_USE_HIP)
-    launch((max_kv + 127) / 128, [&] {
-        if (T <= 4) k_idx_window_gfx12<1>(qp.get(), wp.data(), kp.get(), out.data(), start, T, max_kv, scale);
-        else k_idx_window_gfx12<2>(qp.get(), wp.data(), kp.get(), out.data(), start, T, max_kv, scale);
-    });
+    auto kernel = T <= 4 ? k_idx_window_gfx12<1, WAY> : k_idx_window_gfx12<2, WAY>;
+    const int keys = WAY == 2 ? 64 : 128;
+    launch((max_kv + keys - 1) / keys, [&] { kernel(qp.get(), wp.data(), kp.get(), out.data(), start, T, max_kv, scale); });
 #else
     launch((max_kv + 63) / 64, [&] { k_idx_window_mma(qp.get(), wp.data(), kp.get(), out.data(), start, T, max_kv, scale); });
 #endif
