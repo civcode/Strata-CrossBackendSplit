@@ -108,6 +108,9 @@ The ranges below are the observed scatter, not a confidence interval. A layout c
 | Sample | Seconds | Median dB(A) | L90 | Peak 10s | Readings |
 | --- | --- | --- | --- | --- | --- |
 | B-idle | 600 | 35.0 | 34.7 | 54.5 | 601 |
+| G-idle | 299 | 35.2 | 34.8 | 56.1 | 300 |
+
+Idle median changed by +0.2 dB(A) between the start and end. The meter records room sound; it cannot assign a change to an individual card.
 
 ## Per-card measurements
 
@@ -242,6 +245,9 @@ The ranges below are the observed scatter, not a confidence interval. A layout c
 | B-idle | idle | 4070 | 7.5 | 0.5 / 30.1 | 16.7 / 1001.5 | 45.0 | 0.0 | — |
 | B-idle | idle | R9700-1 | 12.4 | 24.7 / 24.7 | 1199.9 / 1211.8 | 69.0 | 1.1 | — |
 | B-idle | idle | R9700-2 | 13.5 | 24.7 / 24.7 | 1118.1 / 1127.1 | 61.0 | 0.9 | — |
+| G-idle | idle | 4070 | 7.2 | 2.1 / 32.0 | 64.4 / 1020.8 | 45.0 | 0.0 | — |
+| G-idle | idle | R9700-1 | 12.6 | 28.4 / 55.3 | 1392.6 / 2806.9 | 66.0 | 1.1 | — |
+| G-idle | idle | R9700-2 | 13.6 | 29.6 / 60.3 | 1370.4 / 2948.8 | 56.0 | 0.9 | — |
 
 ## Decisions and omissions
 
