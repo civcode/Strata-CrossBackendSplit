@@ -2033,6 +2033,39 @@ static bool launch_dsa_indexer_topk_filtered_impl(
 #if defined(STRATA_USE_HIP)
 #include "ncx_hip_dsa_wmma.cuh"
 #endif
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_idx_window.cuh"
+
+// ---- mixed split: the same with the cards' matrix units (ncx_idx_window.cuh) ----
+static int g_idx_mma = std::getenv("NCX_IDX_MMA") ? std::atoi(std::getenv("NCX_IDX_MMA")) : 1;
+
+static bool idx_window_mma(int on) {
+    g_idx_mma = on;
+#if defined(STRATA_USE_HIP)
+    return dsa_hip_arch_gen() == 12;
+#else
+    int dev = 0, major = 0;
+    return cudaGetDevice(&dev) == cudaSuccess && cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess && major >= 8;
+#endif
+}
+
+static bool launch_idx_window_mma(const __nv_bfloat16* q_idx, const __nv_bfloat16* w_idx, const __nv_bfloat16* idx_k_cache, float* scores,
+                                  int pos_start, int T, int idx_heads, int idx_dim, int sm_ver, cudaStream_t st) {
+    if (!g_idx_mma || T < 1 || T > 8 || idx_dim != 128 || idx_heads != 4) return false;
+    const int max_kv = pos_start + T;
+    const float w_scale = 1.0f / sqrtf((float)(idx_dim * idx_heads));
+#if defined(STRATA_USE_HIP)
+    (void)sm_ver;
+    if (dsa_hip_arch_gen() != 12) return false;
+    if (T <= 4) k_idx_window_gfx12<1><<<(max_kv + 127) / 128, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale);
+    else        k_idx_window_gfx12<2><<<(max_kv + 127) / 128, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale);
+#else
+    if (sm_ver < 80) return false;
+    k_idx_window_mma<<<(max_kv + 63) / 64, 128, 0, st>>>(q_idx, w_idx, idx_k_cache, scores, pos_start, T, max_kv, w_scale);
+#endif
+    return true;
+}
+#endif
 
 static bool launch_dsa_indexer_scores_fast_impl(const __nv_bfloat16* q_idx, const __nv_bfloat16* w_idx,
                                                 const __nv_bfloat16* idx_k_cache, float* scores,
@@ -2040,6 +2073,7 @@ static bool launch_dsa_indexer_scores_fast_impl(const __nv_bfloat16* q_idx, cons
     // Shared-key window scorer for T = 2..8 verify windows (CUDA + HIP, #11642): reads idx_k_cache ONCE!
     static const bool win_on = !std::getenv("NCX_IDX_WIN") || std::atoi(std::getenv("NCX_IDX_WIN")) != 0;
 #if defined(STRATA_MIXED_SPLIT)
+    if (win_on && launch_idx_window_mma(q_idx, w_idx, idx_k_cache, scores, pos_start, T, idx_heads, idx_dim, sm_ver, st)) return true;
     // One row as well: this kernel adds the products in another order than k_dsa_indexer_scores_vec, which upstream keeps for one row. The last
     // bits of a score then depend on the window's size, now and then another key becomes the 2,048th, and drafting changes the answer.
     if (win_on && T >= 1 && T <= 8 && idx_dim == 128 && idx_heads == 4) {

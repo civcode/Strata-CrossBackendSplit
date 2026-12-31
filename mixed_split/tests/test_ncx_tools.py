@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import shutil
 import sqlite3
 import struct
 import subprocess
@@ -300,6 +301,18 @@ ROCP_TOOL_LIBRARIES=/x/librocprofiler-sdk-tool.so ROCPROF_KERNEL_TRACE=1 exec "$
             self.assertAlmostEqual(k["groups_ms"]["experts"], 1.79, 2)
             self.assertAlmostEqual(k["edges"], 0.1, 2)
             self.assertIn("# Kernels of stage-0", text)
+
+
+class KeySearch(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("g++"), "needs g++")
+    def test_kernels_on_the_processor(self):
+        """The decode key search of both makes, lane by lane: right scores, the same bits for every size of the window, no access outside."""
+        with tempfile.TemporaryDirectory() as t:
+            for name, flags in (("nvidia", []), ("amd", ["-DSTRATA_USE_HIP=1", "-D__GFX12__=1"])):
+                exe = Path(t) / name
+                subprocess.run(["g++", "-std=c++20", "-O1", "-w", "-pthread", *flags, str(Path(__file__).with_name("idx_window_test.cpp")), "-o", str(exe)], check=True)
+                r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=300)
+                self.assertEqual(r.returncode, 0, name + r.stdout[-800:] + r.stderr[-300:])
 
 
 class WritingSpeed(unittest.TestCase):

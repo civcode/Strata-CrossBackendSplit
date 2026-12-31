@@ -166,6 +166,7 @@ void launch_gdp_commit(const GdpCommitDesc* ds, int n, int keep, int, float, cud
         }
     });
 }
+bool idx_window_mma(int) { return false; }
 void launch_block_copy(const BlockCopy* d, int n, cudaStream_t) {
     fake::enqueue([=] { for (int i = 0; i < n; ++i) std::memcpy(d[i].dst, d[i].src, (size_t)d[i].words * 4); });
 }
