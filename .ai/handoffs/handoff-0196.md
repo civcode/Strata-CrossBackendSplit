@@ -39,6 +39,7 @@
    - **A problem with the build itself (configuring, generator, paths, a missing tool that is installed elsewhere) is yours to solve,** as long as the options above and the source stay as they are: `out/handoff-0191/hip/CMakeCache.txt` shows what worked. Rename a folder that is in the way (`hip-try-2`, ...); that is not deleting. Say in the report what you did. Install nothing and change no system setting.
    - A compile error in the new lines may be fixed if the fix does not change what the code does; name it. Another compile error: stop and report.
    - The CUDA engine stays report 0190's (`out/handoff-0190/cuda`); nothing in the front stage changed.
+- **State on 2027-01-01, 01:10:** tasks 1 and 2 are done and stay valid; the engine in `out/handoff-0196/hip` is used as it is, **do not build again**. The first `ab-12` is not valid for `code`: without thinking the server adds the model card's `presence_penalty` 1.5, and a request with a penalty is decoded in the serial loop. A fault of the test, not of the engine; the scripts now send `presence_penalty` 0. **Go on here:** `mv out/handoff-0196/replay-ab-12 out/handoff-0196/first-ab-12` (kept for the report), then task 3. `ab-12` runs again in full, decided before its new result.
 3. `python3 .ai/runs/0196-runner.py configs`. Exit 3: stop and report.
 4. **The runs,** detached in a transient user service with the user's `PATH`: `python3 .ai/runs/0196-runner.py series` (`touch out/handoff-0196/stop` ends it after the current run; never `systemctl stop`). An idle minute without a model, then in this order:
 
@@ -50,7 +51,7 @@
 | `stop-12-ctrlc`, `stop-12-close`, `stop-11-ctrlc`, `stop-11-close` | 1+2 and 1+1 at 32 GB: Ctrl+C twice, or the terminal closed, 5 s after an answer began | 8 min |
 
 5. `python3 .ai/runs/0196-runner.py tables > out/handoff-0196/tables.md`, then the report.
-- **A run that fails** ends the series: report. Exit 4 in an `ab` run means that the switch did not work or the engine's lines are missing. Nothing is repeated or added because of a result. No waits between the runs.
+- **A run that fails** ends the series: report. Exit 4 in an `ab` run means that at least one text cannot be used (the switch did not work, or the engine's lines are missing): the script says which and why, the other texts are still measured, and the series goes on if the after-run check is normal. Nothing is repeated or added because of a result. No waits between the runs.
 - **A stop test in which the server wanted to kill the engine is a result,** not a failed run; the series goes on. If an engine or server is still running after a stop test, the series ends: report, and kill nothing.
 
 ## Constraints
@@ -64,7 +65,7 @@
 - The engine built, the twelve runs done and the tables made; or where it stopped and why.
 
 ## Reporting
-- **Replace the text of `report-0196.md`** (the blocked tries) and mention them in one sentence.
+- **Replace the text of `report-0196.md`** and mention the blocked tries in one sentence. The complete thinking text of the first `ab-12` (`python3 .ai/runs/0196-ab.py show out/handoff-0196/first-ab-12/results/ab-12/ab.json`) goes beside the new one, as a second measurement of the same text on another start; it does not count for the rule.
 - **First the verdict of `ab-12`,** as the script prints it, with the table: ms per window off and on, the difference with its range, in how many rounds it was shorter.
 - **Then the rule, point by point.** It was fixed before the runs: the option is recommended as the default for 1+2 only if all four hold.
 

@@ -11,7 +11,7 @@ Twelve runs, fixed in advance.
   off-1 ... on-3       1+2, a replay each of session-0156b from its start, 54 requests, as in reports 0192 to 0195
   stop-SETUP-HOW       0196-stop.py: Ctrl+C twice, or the terminal closed, in the middle of an answer; 1+2 and 1+1 at 32 GB
 
-A series stops at the first run that fails or whose after-run check is not normal.  To stop after the current run: touch out/handoff-0196/stop
+A series stops at the first run that fails or whose after-run check is not normal; an ab run with an unusable text (exit 4) is noted and the series goes on.  To stop after the current run: touch out/handoff-0196/stop
 The rule, fixed before the runs: turning the option on by default for 1+2 is recommended only if ab-12 says it helps, neither thinking nor tool calls of the replays are
 more than 3% slower with it (means), J/tok is at most 2% higher, and there are no new errors."""
 import copy, importlib.util, json, os, re, runpy, statistics as S, subprocess, sys, time
@@ -36,6 +36,11 @@ setup = lambda name: '12' if name in REPLAYS else name.split('-')[1]
 def done(name):
     if name in STOPS: return (O / f'stops/{name}.done').is_file()
     return m.done(name)
+
+def invalid(name):
+    """an ab run that came to its end with at least one text that cannot be used, and nothing wrong with the cards"""
+    s = m.read(m.folder(name) / 'summary.md') if name in AB else ''
+    return f'| {name} | 4 |' in s and '| normal |' in s
 
 def configs():
     c89, options = load('0189-configs'), load('0175-configs').options
@@ -122,10 +127,12 @@ def series():
     for name in PLAN:
         if (O / 'stop').exists(): print('stop: found the file; nothing more is started', flush=True); return
         if done(name): print(f'{name}: done, skipped', flush=True); continue
+        if invalid(name): print(f'{name}: ran, measurement not valid, skipped', flush=True); continue
         if m.folder(name).is_dir() or (O / f'stops/{name}.json').is_file(): print(f'{name}: failed before; look at its results', flush=True); sys.exit(1)
         t = time.time()
         rc = subprocess.run([sys.executable, str(here), 'run', name], cwd=R).returncode
         ok = rc == 0 and done(name)
+        if not ok and invalid(name): print(f'{name}: measurement not valid (exit 4), after-run check normal; the series goes on', flush=True); continue
         print(f"{time.strftime('%H:%M')} {name}: exit {rc}, {'done' if ok else 'NOT DONE'}, {(time.time() - t) / 60:.1f} min", flush=True)
         if not ok: sys.exit(1)
     print('all done', flush=True)
@@ -160,6 +167,7 @@ def ab_power(name):
     """W while the counted requests wrote, off against on"""
     w = load('0190-runner'); w.O = O
     rows = [r for r in json.loads((m.folder(name) / f'results/{name}/ab.json').read_text()) if r['round'] > 0]
+    if not rows: return
     print('\n| W while writing, all counted requests | ' + 'cards in use and CPU | J per 1,000 tokens written | by card (busy %) |\n|---|---:|---:|---|')
     for way in ('off', 'on'):
         mine = [r for r in rows if r['way'] == way]
@@ -175,7 +183,8 @@ def tables():
     cell = lambda x: '-' if x is None else x if isinstance(x, str) else f'{x:,}' if isinstance(x, int) else f'{x:,.{0 if x >= 500 else 1 if x >= 20 else 2}f}'
     ab = load("0196-ab")
     def ab_table(name, title):
-        if not done(name): return
+        if not done(name) and not invalid(name): return
+        if invalid(name): title += ': NOT VALID for every text'
         print(f'\n## {title}\n', flush=True); ab.show(m.folder(name) / f'results/{name}/ab.json'); ab_power(name)
     ab_table('ab-12', '1+2 (`c3df14-32`), the same request off and on in turn')
     names = sorted((n for n in REPLAYS if done(n)), key=lambda n: (not n.startswith('off'), n))

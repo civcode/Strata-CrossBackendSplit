@@ -68,7 +68,7 @@ def run(cfg, out, how):
             time.sleep(.05)
         return e, None
     def ask():
-        body = {'model': 'strata', 'messages': [{'role': 'user', 'content': 'Write a story of at least 6,000 words about a lighthouse.'}], 'max_tokens': 8000, 'temperature': 0, 'stream': True,
+        body = {'model': 'strata', 'messages': [{'role': 'user', 'content': 'Write a story of at least 6,000 words about a lighthouse.'}], 'max_tokens': 8000, 'temperature': 0, 'presence_penalty': 0, 'stream': True,
                 'chat_template_kwargs': {'enable_thinking': False}}
         try:
             with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{PORT}/v1/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'}), timeout=600) as r:

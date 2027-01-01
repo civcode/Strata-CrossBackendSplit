@@ -7,6 +7,7 @@
 The engine reads FILE at every request (STRATA_PIPELINE_SWITCH, "awake=<ms>") and writes how long its decode windows took (STRATA_DECODE_TIMING).  Three texts, one
 after the other: thinking, code, and a story behind a register of about 180,000 tokens.  Per text one uncounted request each way, then 10 rounds of one request each
 way; which way comes first changes from round to round.  Greedy, 1,000 tokens at most, so both ways write the same text if the answers do not differ.
+presence_penalty 0: without thinking the server else takes the model card's 1.5, and a request with a penalty is decoded in the serial loop (the first try, 2027-01-01).
 
 The verdict, fixed before the run: the option helps if in all three texts the median over the rounds of (ms per window on / off) is at least 1% below 1."""
 import argparse, json, random, re, statistics as S, sys, time, urllib.request
@@ -38,10 +39,12 @@ def block(text):
 def show(path):
     rows = [r for r in json.loads(Path(path).read_text()) if r['round'] > 0]
     names = list(dict.fromkeys(r['text'] for r in rows))
-    out, means = {}, []
-    for t in names:
+    out, means, full = {}, [], 0
+    for t in list(names):
         v = {w: {r['round']: r for r in rows if r['text'] == t and r['way'] == w} for w in WAYS}
         both = sorted(set(v['off']) & set(v['on']))
+        if not both: names.remove(t); continue
+        full += len(both) >= 10
         ratio = [100 * (v['on'][k]['ms_window'] / v['off'][k]['ms_window'] - 1) for k in both]
         med = lambda w, f: S.median(v[w][k][f] for k in both)
         tok = lambda w: S.median(1000 * v[w][k]['n'] / v[w][k]['ms'] for k in both)
@@ -57,9 +60,10 @@ def show(path):
                   'empty kernels per window, on': f"{sum(v['on'][k]['kernels'] for k in both) / max(1, sum(v['on'][k]['windows'] for k in both)):.1f}",
                   'different answers among 10, off / on': f"{len(answers['off'])} / {len(answers['on'])}", 'answers that came with both': len(answers['off'] & answers['on']),
                   'prompt tokens, tokens written': f"{v['off'][both[0]]['prompt']:,}, {S.median(v['off'][k]['n'] for k in both):,.0f}"}
+    if not names: print('no counted pair'); return
     print('| | ' + ' | '.join(names) + ' |\n|---|' + '---:|' * len(names))
     for k in out[names[0]]: print(f'| {k} | ' + ' | '.join(str(out[t][k]) for t in names) + ' |')
-    print('\nVerdict by the fixed rule: ' + ('the option helps (at least 1% shorter in all three texts)' if len(names) == 3 and all(m <= -1 for m in means) else 'the option does not help enough (not at least 1% shorter in all three texts)'))
+    print('\nVerdict by the fixed rule: ' + ('none, not all three texts have their 10 rounds' if full < 3 else 'the option helps (at least 1% shorter in all three texts)' if all(m <= -1 for m in means) else 'the option does not help enough (not at least 1% shorter in all three texts)'))
 
 def main():
     ap = argparse.ArgumentParser()
@@ -67,9 +71,11 @@ def main():
     ap.add_argument('--rounds', type=int, default=10); ap.add_argument('--long-entries', type=int, default=LONG)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    rows, bad = [], []
+    rows, invalid = [], []
+    (a.out / 'ab.json').write_text('[]\n')
     for name, (think, text) in texts(a.long_entries).items():
-        body = {'model': 'strata', 'messages': [{'role': 'user', 'content': text}], 'temperature': 0, 'max_tokens': 1000, 'chat_template_kwargs': {'enable_thinking': think}}
+        bad = []                                         # an invalid text ends here; the next one is measured all the same
+        body = {'model': 'strata', 'messages': [{'role': 'user', 'content': text}], 'temperature': 0, 'presence_penalty': 0, 'max_tokens': 1000, 'chat_template_kwargs': {'enable_thinking': think}}
         for rnd in range(a.rounds + 1):
             for way in ('off', 'on') if rnd % 2 else ('on', 'off'):
                 a.switch_file.write_text(WAYS[way] + '\n')
@@ -88,10 +94,10 @@ def main():
                 print(f"{name:8} round {rnd:2} {way:3} {t['predicted_n']:5} tokens, {b['windows']} windows, {b['ms_window']:.2f} ms each, rest {b['rest_ms']:.2f} ms, {b['kernels']} empty kernels", flush=True)
                 (a.out / 'ab.json').write_text(json.dumps(rows) + '\n')
             if bad: break
-        if bad: break
+        invalid += bad
     a.switch_file.write_text(WAYS['off'] + '\n')
-    if bad: print('the measurement is not valid: ' + '; '.join(bad), flush=True)
-    return 4 if bad else 0
+    if invalid: print('the measurement is not valid: ' + '; '.join(invalid), flush=True)
+    return 4 if invalid else 0
 
 if __name__ == '__main__':
     if sys.argv[1:2] == ['show']: show(sys.argv[2])
