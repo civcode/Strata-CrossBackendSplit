@@ -53,6 +53,37 @@ def generated(gpu):
     return {**c, "layer_split": "auto"} if isinstance(gpu, list) else c
 
 
+class Stop(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "a terminal of its own is needed")
+    def test_ctrl_c_lets_the_server_finish_its_stop(self):
+        """Report 0198: setup started the server as a child, and Ctrl+C in the terminal killed it 0.25 s later."""
+        import os
+        import pty
+        import signal
+        import time
+        server = ("import signal, sys, time\nsignal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                  "try:\n    open(sys.argv[1], 'w').write('ready'); time.sleep(30)\n"
+                  "except KeyboardInterrupt:\n    time.sleep(1); open(sys.argv[1], 'w').write('stopped in order')\n")
+        with tempfile.TemporaryDirectory() as d:
+            note = Path(d) / "note"
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import setup; "
+                    "sys.exit(setup.run_server([sys.executable, '-c', sys.argv[2], sys.argv[3]], {'args': ['--front-exe', '/x', '--front-layers', '14']}))")
+            pid, tty = pty.fork()
+            if pid == 0:
+                signal.signal(signal.SIGINT, signal.default_int_handler)
+                os.execv(sys.executable, [sys.executable, "-c", code, str(ROOT), server, str(note)])
+            try:
+                end = time.time() + 20
+                while time.time() < end and not (note.is_file() and note.read_text() == "ready"):
+                    time.sleep(0.05)
+                time.sleep(0.2)
+                os.write(tty, b"\x03")
+                os.waitpid(pid, 0)
+                self.assertEqual(note.read_text(), "stopped in order")
+            finally:
+                os.close(tty)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, setup, "MIXED_KV_STREAM", setup.MIXED_KV_STREAM)
