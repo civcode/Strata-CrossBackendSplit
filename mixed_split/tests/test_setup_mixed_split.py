@@ -321,6 +321,19 @@ class Config(Base):
         self.assertIsNone(env([0, 1], windows="0"))                    # no overlapped windows: nothing to keep awake
         self.assertIsNone(env(0))                                      # one AMD card waits in a kernel
 
+    def test_other_cards_leave_no_settings_of_the_earlier_ones(self):
+        def env(first, then, own=None):
+            cfg = {**generated(first), "env": dict(own or {})}
+            for cards in (first, then):
+                self.pick(display=False, **({} if isinstance(cards, list) else {"gpu": cards}))
+                cfg = {**generated(cards), "env": cfg["env"]}
+                setup.mixed_split_config(cfg)
+            return cfg["env"]
+        self.assertEqual(env([0, 1], 0), env(0, 0))
+        self.assertEqual(env(0, [0, 1]), env([0, 1], [0, 1]))
+        own = {"STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS": "0", "STRATA_MIXED_RESIDENCY_PATCH": "0", "STRATA_SPLIT_TIMING": "1"}
+        self.assertLessEqual(own.items(), env([0, 1], 0, own).items())                # a person's own values stay
+
     def test_the_tested_settings_of_1_plus_2(self):                   # report 0174's 12
         self.pick(display=False)
         cfg = generated([0, 1])
