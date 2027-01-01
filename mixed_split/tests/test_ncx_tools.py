@@ -28,7 +28,7 @@ import ncx_decode_speed as ws  # noqa: E402
 
 INFO = {"/hip": {"protocol": 9, "build": "a", "backend": "hip"}, "/cuda": {"protocol": 9, "build": "a", "backend": "cuda"}, "/old": {"protocol": 9, "build": "b", "backend": "cuda"}}
 GOOD = {"exe": "/hip", "gpu": 0, "env": {"HSA_ENABLE_SDMA": "0"},
-        "args": ["--model", "m", "--conversation-cache-mib", "0", "--front-exe", "/cuda", "--front-layers", "9", "--front-gpu", "0",
+        "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf", "--conversation-cache-mib", "0", "--front-exe", "/cuda", "--front-layers", "9", "--front-gpu", "0",
                  "--front-exe", "/hip", "--front-layers", "14", "--front-gpu", "1", "--front-arg", "--vram-gib", "--front-arg", "30"]}
 
 
@@ -49,7 +49,7 @@ class Layers(unittest.TestCase):
 
 class ServerKeepsTheWorkers(unittest.TestCase):
     """The base config setup wrote has "args_written"; the server then sorts every changed option by name."""
-    BASE = {"arch": "nemochonk", "exe": "/x", "args": ["--model", "m", "--ctx", "131072"], "args_written": ["--model", "m", "--ctx", "131072"], "user_args": ["--ctx", "8192"]}
+    BASE = {"arch": "nemochonk", "exe": "/x", "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf", "--ctx", "131072"], "args_written": ["--model", "/m/NemoChonk-GSQ-RCO.gguf", "--ctx", "131072"], "user_args": ["--ctx", "8192"]}
 
     def started(self, cfg):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "terminal"))
@@ -81,6 +81,15 @@ class CheckLaunch(unittest.TestCase):
     def test_good(self):
         self.assertEqual(self.bad(lambda c: None), [])
         self.assertEqual([(w["layers"], w["gpu"], w["args"]) for w in chk.workers(GOOD["args"])], [(9, "0", []), (14, "1", ["--vram-gib", "30"])])
+
+    def test_a_file_the_server_does_not_complete(self):
+        """Unsloth's: without --dmtp5 and --vision in "args" the engine would start without drafter and pictures."""
+        other = self.arg("--model", "/m/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf")
+        drafter = lambda c: c.update(nemochonk_dmtp5="/d.strata")  # noqa: E731
+        self.assertEqual(self.bad(other), [])
+        self.assertEqual(self.bad(drafter), [])
+        self.assertEqual(len(self.bad(lambda c: (other(c), drafter(c)))), 1)
+        self.assertEqual(self.bad(lambda c: (other(c), drafter(c), c["args"].extend(["--dmtp5", "/d.strata"]))), [])
 
     def test_each_problem_is_found(self):
         for change, words in [
@@ -152,24 +161,24 @@ class Setup(unittest.TestCase):
 
     def test_pictures(self):
         with tempfile.NamedTemporaryFile() as f:
-            cfg = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name)
+            cfg = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name)
             can = {k: {**v, "images": True} for k, v in INFO.items()}
             self.assertEqual(chk.problems(cfg, lambda e: can.get(e, {})), [])
             self.assertTrue(any("reads no pictures" in b for b in chk.problems(cfg, lambda e: INFO.get(e, {}))))
             self.assertTrue(any("must be" in b for b in chk.problems({**cfg, "nemochonk_vision_device": "tpu"}, lambda e: can.get(e, {}))))
             self.addCleanup(setattr, mk, "split_info", mk.split_info)
             mk.split_info = lambda exe: {"backend": exe.strip("/")}
-            own = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/cuda:0", 30)
+            own = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/cuda:0", 30)
             self.assertEqual(own["args"][-6:], ["--vision-exe", "/cuda", "--vision-gpu", "0", "--vision-idle", "30"])
             self.assertEqual(own["nemochonk_vision_device"], "cpu")  # nothing of it on the host's card
             self.assertEqual(own["env"]["NCX_R4_EXPERTS"], "0")  # the helper shares the card of the NVIDIA stage
             self.assertNotIn("NCX_R4_EXPERTS", cfg["env"])
-            beside_amd = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/hip:0")
+            beside_amd = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/hip:0")
             self.assertNotIn("NCX_R4_EXPERTS", beside_amd["env"])
             self.assertTrue(any("picture helper" in b for b in chk.problems(own, lambda e: can.get(e, {}))))
             can = {k: {**v, "picture_helper": True} for k, v in can.items()}
             self.assertEqual(chk.problems(own, lambda e: can.get(e, {})), [])
-            on_cpu = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/hip:cpu")
+            on_cpu = mk.make_config({"arch": "nemochonk", "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf"]}, [("/cuda", "0"), ("/hip", "0")], [9], 131072, 2048, "bf16", "hip", f.name, "/hip:cpu")
             self.assertEqual(on_cpu["args"][-6:], ["--vision-exe", "/hip", "--vision-gpu", "cpu", "--vision-idle", "60"])
             self.assertEqual((on_cpu["nemochonk_vision_ram_gib"], "NCX_R4_EXPERTS" in on_cpu["env"]), (2.0, False))
             self.assertTrue(any("picture helper" in b for b in chk.problems(on_cpu, lambda e: can.get(e, {}))))  # the build of report m0009 cannot
@@ -184,12 +193,12 @@ class Setup(unittest.TestCase):
 
     def test_config(self):
         base = {"arch": "nemochonk", "exe": "component:strata-nemochonk", "gpu": [0, 1], "nemochonk_dmtp5": "/d", "nemochonk_vision": "/v", "nemochonk_vision_device": "gpu", "env": {"A": "1"},
-                "args": ["--model", "/m", "--ctx", "8192", "--peer-auto", "--vision", "/v", "--kv", "q8_0", "--ram-gib", "20", "--spec", "1"]}
+                "args": ["--model", "/m/NemoChonk-GSQ-RCO.gguf", "--ctx", "8192", "--peer-auto", "--vision", "/v", "--kv", "q8_0", "--ram-gib", "20", "--spec", "1"]}
         kept = copy.deepcopy(base)
         cfg = mk.make_config(base, [("/cuda", "0"), ("/hip", "1")], [9], 131072, 2048, "bf16", "hip")
         self.assertEqual(base, kept)
         self.assertEqual(chk.problems(cfg, lambda e: INFO.get(e, {})), [])
-        self.assertEqual(cfg["args"], ["--model", "/m", "--spec", "1", "--ctx", "131072", "--tmax", "2048", "--kv", "bf16", "--conversation-cache-mib", "0",
+        self.assertEqual(cfg["args"], ["--model", "/m/NemoChonk-GSQ-RCO.gguf", "--spec", "1", "--ctx", "131072", "--tmax", "2048", "--kv", "bf16", "--conversation-cache-mib", "0",
                                        "--front-exe", "/cuda", "--front-layers", "9", "--front-gpu", "0"])
         self.assertEqual((cfg["exe"], cfg["gpu"], cfg["backend"], cfg["env"]), ("/hip", 1, "hip", {"A": "1", "HSA_ENABLE_SDMA": "0"}))
         self.assertIn("nemochonk_dmtp5", cfg)

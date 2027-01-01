@@ -160,11 +160,6 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
                 guests[card] = guests.get(card, 0.0) + ENCODER_GIB
             layers = plan(model, stages, ctx, guests, str(base.get("nemochonk_dmtp5") or "") if far in (None, stages[-1]) else "")
     cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", pictures, where, idle, chats_mib, far)
-    if not check.server_completes(model):  # Strata's server would leave both out
-        for key, flag in ("nemochonk_dmtp5", "--dmtp5"), ("nemochonk_vision", "--vision"):
-            if cfg.get(key):
-                args = setup.without(cfg["args"], flag)
-                cfg["args"] = [*args, flag, str(cfg[key]), *(["--vision-mode", cfg["nemochonk_vision_device"]] if flag == "--vision" else [])]
     cfg["log"] = str(folder / f"{name}.log")
     env, shell = {"NCX_OVERLAP_PREFILL": "1" if ahead else "0", "NCX_OVERLAP_MTP": "1" if write else "0"}, shell or {}  # in the names of today
     if skip == "on" and not knows(stages[-1][0], b"NCX_W2_COLSKIP"):

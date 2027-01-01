@@ -24,7 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ncx_check_launch import problems, split_info, value
+from ncx_check_launch import problems, server_completes, split_info, value
 
 DRAFT_HOLD_GIB = 0.35  # Strata's server starts a drafting engine with --vram-gib = card less this (nemochonk_family.DRAFT_HOLD_DMTP5_GIB)
 HELPER_HOLD_GIB = 4.4  # the same in a helper process, with the process's own share of the card
@@ -136,6 +136,12 @@ def make_config(base: dict, stages: list[tuple[str, str]], layers: list[int], ct
         args += ["--draft-exe", drafter[0], "--draft-gpu", drafter[1]]
         if drafter in stages and split_info(drafter[0]).get("backend") == "cuda":  # as above: 2 GiB must stay free
             cfg["env"]["NCX_R4_EXPERTS"] = "0"
+    if not server_completes(value(args, "--model")):  # the server would leave both out (Unsloth's files)
+        for key, flag in ("nemochonk_dmtp5", "--dmtp5"), ("nemochonk_vision", "--vision"):
+            if cfg.get(key):
+                args[:] = [*without(args, flag), flag, str(cfg[key])]
+        if cfg.get("nemochonk_vision"):
+            args += ["--vision-mode", cfg["nemochonk_vision_device"]]
     return cfg
 
 
