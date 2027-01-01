@@ -818,6 +818,8 @@ def narrate_start(log_path: str, offset: int, args: list, done: threading.Event,
                     say("cache", f"[strata] filling the GPU's expert cache ({n}) ...")
                 elif "session is up" in line:
                     say("up", "[strata] almost ready ...")
+                elif "unknown setting STRATA_MIXED_" in line:       # MIXED_SPLIT (this fork): a typo or an older version's name
+                    say(line, "[strata] " + line.split("strata serve: ", 1)[-1].strip())
         if time.time() - last > heartbeat:
             last = time.time()
             print(f"[strata] still starting ({time.time() - t0:.0f} s) - please wait ...", flush=True)

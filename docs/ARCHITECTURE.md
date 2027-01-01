@@ -209,7 +209,7 @@ before each launch, and on a wrong guess restores it and replays the commit with
 rollback logic is vanilla's.
 
 Setup turns the overlap on with two or more AMD cards. The NVIDIA card is then a pipeline stage of its own in front of
-the AMD stages (`STRATA_MIXED_C3=1`). With one AMD card setup writes `--pipeline-windows 0`: the next window starts after
+the AMD stages (`STRATA_MIXED_FRONT_OWN_STAGE=1`). With one AMD card setup writes `--pipeline-windows 0`: the next window starts after
 the check. The overlap is a preview option there; see [MIXED_SPLIT.md](MIXED_SPLIT.md).
 
 ```mermaid

@@ -19,7 +19,7 @@ def load(name):
     return m
 options = load('0175').options
 SETUPS = ('nv', 'r9700', '11-16', '11-32', '12')
-SWAPS = {'STRATA_HIP_ADAPT_KERNEL_COPY': '1', 'STRATA_MIXED_RES_PATCH': '1'}
+SWAPS = {'STRATA_HIP_ADAPT_KERNEL_COPY': '1', 'STRATA_MIXED_RESIDENCY_PATCH': '1'}
 SAME = {'--max-context': '262144', '--kv': 'int8', '--spec-min-p': '0.5'}
 ONE = {**SAME, '--front-layers': '14', '--pipeline-windows': '0', '--prefill': 'auto:16384', '--spec': '4', '--kv-resident': None, '--mmap-experts': None,
        'front:--expert-cache': '7168', 'front:--vram-reserve-mib': '300'}
@@ -31,7 +31,8 @@ WANT = {'nv':    ({**SAME, '--kv-resident': '32768', '--front-exe': None}, {}, {
         '11-32': ({**ONE, '--vram-reserve-mib': None}, {**SWAPS, 'STRATA_MIXED_FRONT_DRAFTER': '1'}, {'gpu': 0}),
         '12':    ({**SAME, '--front-layers': '14', '--pipeline-windows': '2', '--prefill': 'auto', '--spec': '5', '--mtp-max-t': '2', '--mtp-window': '16384', '--kv-resident': None,
                    '--mmap-experts': '', '--vram-reserve-mib': '700', 'front:--expert-cache': '7168', 'front:--vram-reserve-mib': '300'},
-                  {'STRATA_MTP_STAGE0': '0', 'STRATA_MIXED_FRONT_DRAFTER': '1', 'STRATA_MIXED_C3': '1', 'STRATA_MIXED_CHAIN_GATE': '1', 'STRATA_MIXED_FRONT_PRIO': '1',
+                  {'STRATA_MTP_STAGE0': '0', 'STRATA_MIXED_FRONT_DRAFTER': '1', 'STRATA_MIXED_FRONT_OWN_STAGE': '1', 'STRATA_MIXED_DRAFT_GATE': '1', 'STRATA_MIXED_FRONT_WINDOW_PRIORITY': '1',
+                   'STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS': '1',
                    **dict.fromkeys(SWAPS)}, {'gpu': [0, 1], 'layer_split': '32'})}
 
 def without_front(args):
@@ -49,20 +50,20 @@ def make(name, src):
     if name == '11-16':
         i = a.index('--front-exe')
         a[i:i] = ['--vram-reserve-mib', '16950']                     # 700 (the engine's default) + 16,250
-        c['env'].pop('STRATA_MIXED_PF_PLAN', None)                   # setup writes it for a 32 GB card, not for a 16 GB one
+        c['env'].pop('STRATA_MIXED_PREFILL_CHUNK_COST', None)        # setup writes it for a 32 GB card, not for a 16 GB one
     if name == 'r9700':
         a = c['args'] = without_front(a)
         a[a.index('--prefill') + 1] = 'auto'                         # auto:16384 is for reading beside a 4070
         a += ['--kv-resident', '32768']
-        c['env'].pop('STRATA_MIXED_FRONT_DRAFTER'); c['env'].pop('STRATA_MIXED_PF_PLAN', None)
+        c['env'].pop('STRATA_MIXED_FRONT_DRAFTER'); c['env'].pop('STRATA_MIXED_PREFILL_CHUNK_COST', None)
     if name == 'nv':
-        c['env'].pop('STRATA_MIXED_CKPT_AHEAD', None)
+        c['env'].pop('STRATA_MIXED_CKPT_AHEAD', None)               # its name when report 0180 wrote this configuration
     return c
 
 def wrong(name, c):
     o, e, (args, env, keys) = options(c['args']), c['env'], WANT[name]
     bad = [f'{k}: {o.get(k)}, agreed {v}' for k, v in args.items() if o.get(k) != v]
-    bad += [f'{k}: {e.get(k)}, agreed {v}' for k, v in {**env, 'HSA_ENABLE_SDMA': '0', 'STRATA_MIXED_PF_PLAN': '700' if name in ('11-32', '12') else None}.items() if e.get(k) != v]
+    bad += [f'{k}: {e.get(k)}, agreed {v}' for k, v in {**env, 'HSA_ENABLE_SDMA': '0', 'STRATA_MIXED_PREFILL_CHUNK_COST': '700' if name in ('11-32', '12') else None}.items() if e.get(k) != v]
     bad += [f'{k}: {c.get(k)}, agreed {v}' for k, v in {**keys, 'drafting': 'mtp'}.items() if c.get(k) != v]
     if (c.get('parallel') or 1) != 1: bad.append(f"parallel: {c['parallel']}")
     return bad

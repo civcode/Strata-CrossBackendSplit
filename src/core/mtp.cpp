@@ -2241,7 +2241,7 @@ bool MtpDrafter::chain_extend(int n_out, std::string& err) {
     }
     std::atomic_thread_fence(std::memory_order_seq_cst);
     cudaStream_t s = cs_;   // behind the chain (on the front stage at the default priority: below its windows with
-                            // STRATA_MIXED_FRONT_PRIO=1)
+                            // STRATA_MIXED_FRONT_WINDOW_PRIORITY=1)
     bool ok = true;
     auto publish = [&](int j) {   // the front stage: output j to the host, once its step has run
         if (!ok || publish_ == nullptr) return;

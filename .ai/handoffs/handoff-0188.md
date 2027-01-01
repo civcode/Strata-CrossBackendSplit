@@ -11,7 +11,7 @@ The figures for the publication: a fresh installation, the quick benchmark with 
 **First rule: `HSA_ENABLE_SDMA=0` in every GPU run.**
 
 ## Context
-- **The installation comes first:** if it has a fault, the benchmarks would measure a version that is not published. New since report 0176's build: report 0189's cheaper checkpoints and the second try for the shared expert memory after a failed start; prompts read in smaller pieces (`STRATA_MIXED_PF_PLAN=700`, report 0190), **which setup now writes for 1+2 and for 1+1 with 32 GB** (the Human User, 2026-12-26), so `12` and `11-32` run with it and `11-16`, `r9700` and `nv` without (`0188-configs.py` checks it); a check that speaks up only after non-finite logits (report 0191); and setup's `"layer_split": "32"` for the tested 1+2, tested without GPUs only. Figures of earlier reports come from the engines before these changes.
+- **The installation comes first:** if it has a fault, the benchmarks would measure a version that is not published. New since report 0176's build: report 0189's cheaper checkpoints and the second try for the shared expert memory after a failed start; prompts read in smaller pieces (`STRATA_MIXED_PREFILL_CHUNK_COST=700`, report 0190), **which setup now writes for 1+2 and for 1+1 with 32 GB** (the Human User, 2026-12-26), so `12` and `11-32` run with it and `11-16`, `r9700` and `nv` without (`0188-configs.py` checks it); a check that speaks up only after non-finite logits (report 0191); and setup's `"layer_split": "32"` for the tested 1+2, tested without GPUs only. Figures of earlier reports come from the engines before these changes.
 - **The five setups** (`0188-configs.py` makes them from what setup writes in the clone, prints every option and exits with 3 if one is not as agreed):
 
   | Name | Setup | From |
@@ -61,7 +61,7 @@ Installation 15 minutes (the build not counted), quick benchmarks 90, the two re
 - **1+2 against its live sessions:** are thinking, tool calls and reading within 5%? This is the first check of the replay method on documents, Python and web.
 - Expert slots held of slots needed and VRAM free per card, per setup, from one start; the K/V window the log names for `nv` and `r9700`.
 - J/tok with its footnote; sound (median, L90, loudest), power, fans, temperatures. The distance of the sound level meter, if the Human User gives it.
-- **Non-finite events: how many per setup,** each with its request's new tokens, whether that read was cut ("mixed split: N prompt tokens in C-token chunks") and the "finite check" lines that follow it. The Human User decides after round 1 whether `STRATA_MIXED_PF_PLAN` stays on. A run with such an event is kept and marked; its reading figures contain a second reading of the prompt.
+- **Non-finite events: how many per setup,** each with its request's new tokens, whether that read was cut ("mixed split: N prompt tokens in C-token chunks") and the "finite check" lines that follow it. The Human User decides after round 1 whether `STRATA_MIXED_PREFILL_CHUNK_COST` stays on. A run with such an event is kept and marked; its reading figures contain a second reading of the prompt.
 - The number of cut reads per run of `12` and `11-32`.
 - Prompt mismatches, failed requests, pauses, window failures, link errors, MemAvailable, after-run checks, skipped runs.
 - Numbers only; recordings stay in `out/`. No home paths, host or user names.

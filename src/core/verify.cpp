@@ -595,10 +595,10 @@ std::string released_note(bool drained) {
 // #267: how long the host waits for a window's next layer, or for its graph to finish, before it declares the window
 // dead and releases its GPU waits (vanilla: 20 s).
 // MIXED SPLIT (report 0129): the AMD driver can pause a process's GPU for 17-34 s while Linux moves memory it maps, and
-// such a pause ended two agent sessions with "the window never finished".  STRATA_WINDOW_WAIT_MS sets the limit
+// such a pause ended two agent sessions with "the window never finished".  STRATA_MIXED_WINDOW_TIMEOUT_MS sets the limit
 // (milliseconds, at least 1000); unset: 20 s, as vanilla.
 const double g_window_limit_ms = [] {
-    const char* e = std::getenv("STRATA_WINDOW_WAIT_MS");
+    const char* e = std::getenv("STRATA_MIXED_WINDOW_TIMEOUT_MS");
     const long long v = e != nullptr ? std::atoll(e) : 0;
     return v >= 1000 ? (double) v : 20000.0;
 }();

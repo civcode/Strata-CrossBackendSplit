@@ -47,7 +47,7 @@ for these cards; the development reports call it **`c3df14-32`**.
 | Second R9700 | layers 32 to 47 with all their 8,192 experts, and the output head |
 | Layer split | `"layer_split": "32"`, `--front-layers 14` |
 | Decode | `--pipeline-windows 2 --spec 5 --mtp-max-t 2 --mtp-window 16384 --spec-min-p 0.5` |
-| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_C3=1`, `STRATA_MIXED_CHAIN_GATE=1`, `STRATA_MIXED_FRONT_PRIO=1`, `STRATA_MIXED_KEEP_AWAKE_MS=1`, `STRATA_MIXED_PF_PLAN=700` |
+| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_FRONT_OWN_STAGE=1`, `STRATA_MIXED_DRAFT_GATE=1`, `STRATA_MIXED_FRONT_WINDOW_PRIORITY=1`, `STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS=1`, `STRATA_MIXED_PREFILL_CHUNK_COST=700` |
 | VRAM left after loading, 256K context | 0.5 / 9.4 / 10.1 GiB |
 
 The whole file with placeholders for the paths: [`iq3_xxs-c3df14-32.example.json`](../mixed_split/configs/iq3_xxs-c3df14-32.example.json).
@@ -257,10 +257,10 @@ given to the host. Useful ones:
 | `"parallel"` | `1` | One request at a time. |
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose the cross-backend split; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose it again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
-| `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
-| `STRATA_MIXED_KEEP_AWAKE_MS` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: while the last card waits for its next window it gets an empty task every millisecond, so that it doesn't fall asleep between two windows. Measured on 1+2: slightly faster writing, slightly more power, the same answers ([report 0196](../.ai/reports/report-0196.md)). Setup writes it since 2027-01-01, unless you set it; a config from before gets it when you run `./setup.sh --setup` and choose the split again. `"0"` turns it off. |
-| `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster (reports [0168](../.ai/reports/report-0168.md) and [0169](../.ai/reports/report-0169.md)). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
-| `STRATA_MIXED_PF_PLAN` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)). It shortens the reading of medium-sized prompts (about 2,000 to 8,000 new tokens with two AMD cards, 4,000 to 13,000 with one 32 GB AMD card); in a coding-agent session the effect is small, because most reads there are shorter. Setup writes it for one NVIDIA card with two AMD cards or with one 32 GB AMD card (this model in IQ3_XXS). Do not use it with a 16 GB AMD card, where it makes reading slower. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
+| `STRATA_MIXED_FRONT_OWN_STAGE`, `STRATA_MIXED_DRAFT_GATE`, `STRATA_MIXED_FRONT_WINDOW_PRIORITY` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
+| `STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: while the last card waits for its next window it gets an empty task every millisecond, so that it doesn't fall asleep between two windows. Measured on 1+2: slightly faster writing, slightly more power, the same answers ([report 0196](../.ai/reports/report-0196.md)). Setup writes it since 2027-01-01, unless you set it; a config from before gets it when you run `./setup.sh --setup` and choose the split again. `"0"` turns it off. |
+| `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RESIDENCY_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster (reports [0168](../.ai/reports/report-0168.md) and [0169](../.ai/reports/report-0169.md)). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
+| `STRATA_MIXED_PREFILL_CHUNK_COST` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)). It shortens the reading of medium-sized prompts (about 2,000 to 8,000 new tokens with two AMD cards, 4,000 to 13,000 with one 32 GB AMD card); in a coding-agent session the effect is small, because most reads there are shorter. Setup writes it for one NVIDIA card with two AMD cards or with one 32 GB AMD card (this model in IQ3_XXS). Do not use it with a 16 GB AMD card, where it makes reading slower. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
 | `--mmap-experts` | in `"args"`, only when the cards hold every expert | Setup writes it for an NVIDIA card with 16 GB and AMD cards with 64 GB together (this model in IQ3_XXS): no copy of the experts in RAM then, which leaves about 45 GB free on a 64 GB PC, for example for parked conversations. |
 | (none) | | Otherwise the server adds `--shared-expert-arena` itself: one copy of the experts in RAM for both engines. Setup does not write `--mmap-experts` there (it did until 2026-12-18; a rerun of setup removes it), because reading through the file cache made prompts much slower on a card that holds only part of the experts ([report 0118](../.ai/reports/report-0118.md)). |
 | `--pipeline-windows` | in `"args"` | Setup adds `2` with two or more AMD cards and `0` (serial) with one, unless you pick another value. This follows vanilla Strata's own rule: two stages overlap only when the drafter sits on the first card, and with one AMD card the engine's pipeline showed no benefit even with the drafter on the NVIDIA card ([report 0166](../.ai/reports/report-0166.md)). With one AMD card, `0` also keeps all the AMD layers in one stage. |
@@ -269,9 +269,11 @@ Refused beside the mixed split (the engine stops with a message): `--split-skip-
 `--peer-device`, `--expert-cache-remote`, the DFlash2 drafter. Do not set `--front-stage`: the host passes it to the
 front stage itself.
 
-**Environment variables** (in `"env"`, optional): `STRATA_MIXED_PF_AHEAD=0` turns off pipelined prefill (each prompt
-chunk waits for the previous one); `STRATA_MIXED_CKPT_AHEAD=0` stops the NVIDIA card from reading ahead past a checkpoint (every 16K
+**Environment variables** (in `"env"`, optional): `STRATA_MIXED_PREFILL_AHEAD=0` turns off pipelined prefill (each prompt
+chunk waits for the previous one); `STRATA_MIXED_PREFILL_AHEAD_PAST_CHECKPOINT=0` stops the NVIDIA card from reading ahead past a checkpoint (every 16K
 tokens; reading ahead makes long prompts faster, [report 0173](../.ai/reports/report-0173.md)); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
+`STRATA_MIXED_WINDOW_TIMEOUT_MS=60000` lets the engine wait up to 60 seconds for a window before it gives up (default 20; the AMD driver can
+pause a card for longer than that). At the start, the engine names every `STRATA_MIXED_` variable it does not know and ignores it.
 
 A shortened example of what setup writes for two AMD cards, `c3df14-32` (paths abbreviated; the developer's earlier config, with the drafter on the last
 AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json)):
@@ -288,9 +290,9 @@ AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/c
  "gpu": [0, 1],
  "layer_split": "32",
  "parallel": 1,
- "env": {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
-         "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1", "STRATA_MIXED_KEEP_AWAKE_MS": "1",
-         "STRATA_MIXED_PF_PLAN": "700"}
+ "env": {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_FRONT_OWN_STAGE": "1",
+         "STRATA_MIXED_DRAFT_GATE": "1", "STRATA_MIXED_FRONT_WINDOW_PRIORITY": "1", "STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS": "1",
+         "STRATA_MIXED_PREFILL_CHUNK_COST": "700"}
 }
 ```
 
@@ -338,19 +340,19 @@ options when it runs again.
   ([report 0103](../.ai/reports/report-0103.md)); with one AMD card and the shared expert arena, 16K chunks read
   long prompts faster than 8K chunks ([report 0118](../.ai/reports/report-0118.md)).
 - `--pipeline-windows 2` lets NVIDIA work on the next decode window while AMD verifies the current one. Setup turns it
-  on with two or more AMD cards. **A preview option on one AMD card** (off by default: setup writes `0` there): it costs a second set of
-  window buffers and splits the AMD expert cache in two, which can mean smaller prompt chunks and slower prompt
-  reading. Whether it helps depends on the task ([report 0100](../.ai/reports/report-0100.md)). Prompt chunks overlap across NVIDIA and AMD either way.
-- **A preview option on one AMD card, with `--pipeline-windows 2`:** Add `"STRATA_MIXED_SHARED_PREFILL": "1"` to the run config's `"env"` to use one
-  loan from the larger cache for both AMD prompt paths with `--mmap-experts`. It restores the prompt
-  speed that the second set of buffers costs, but generation can still be slower than with serial windows. It is off by
-  default. See [report 0101](../.ai/reports/report-0101.md).
+  on with two or more AMD cards. With one AMD card it is off by default
+  (setup writes `0`): it costs a second set of window buffers, and in our tests it brought nothing there
+  ([report 0166](../.ai/reports/report-0166.md)). Prompt chunks overlap across NVIDIA and AMD either way.
+- `--pipeline-windows 1` overlaps the reading of short prompts only. With one AMD card it splits that card into two stages.
+  `"STRATA_MIXED_SHARED_PREFILL_MEMORY": "1"` in `"env"` then lets both borrow their prompt memory from the larger
+  expert cache (with `--mmap-experts` only). Both are off by default and were last measured with an older version
+  ([report 0101](../.ai/reports/report-0101.md)).
 - **Quiet mode for one NVIDIA and two AMD cards.** With the drafter on the NVIDIA card, turning the decode pipeline off
   lowers the speed, but also considerably lowers power consumption and noise ([report 0170](../.ai/reports/report-0170.md)):
 
   | | Fast mode | Quiet mode |
   |---|---:|---:|
-  | Settings | `--pipeline-windows 2 --mtp-max-t 2`, `"STRATA_MIXED_C3": "1"` | `--pipeline-windows 0 --mtp-max-t 4` |
+  | Settings | `--pipeline-windows 2 --mtp-max-t 2`, `"STRATA_MIXED_FRONT_OWN_STAGE": "1"` | `--pipeline-windows 0 --mtp-max-t 4` |
 
   Setup writes the fast mode. For the quiet mode change the two options in `"args"`; the other settings are the same (`--front-layers 14`, the
   drafter on the NVIDIA card), and the pipeline's entries in `"env"` have no effect then and can stay. Prompts still run the cards at full load

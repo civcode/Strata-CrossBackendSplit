@@ -5292,12 +5292,12 @@ MIXED_KV_HOST_GB = 15.5                # one AMD card from here on keeps the who
 FRONT_EXPERTS_PER_LAYER = 512          # this model's: what the front stage's expert cache needs for each of its layers
 # the drafter on the NVIDIA card (the front stage's process), report 0174's settings: "env" entries setup writes
 MIXED_ENV_PIPELINED = {"STRATA_MIXED_FRONT_DRAFTER": "1",      # two or more AMD cards, --pipeline-windows 2
-                       "STRATA_MIXED_C3": "1",                 # the NVIDIA card a pipeline stage of its own
-                       "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1",
-                       "STRATA_MIXED_KEEP_AWAKE_MS": "1"}      # the last AMD card kept awake between its windows: 2% shorter (report 0196)
+                       "STRATA_MIXED_FRONT_OWN_STAGE": "1",    # the NVIDIA card a pipeline stage of its own
+                       "STRATA_MIXED_DRAFT_GATE": "1", "STRATA_MIXED_FRONT_WINDOW_PRIORITY": "1",
+                       "STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS": "1"}      # the last AMD card kept awake between its windows: 2% shorter (report 0196)
 MIXED_ENV_SERIAL = {"STRATA_MIXED_FRONT_DRAFTER": "1"}
-MIXED_ENV_ONE_AMD = {"STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"}      # expert swaps: reports 0168, 0169
-MIXED_ENV_PLAN = {"STRATA_MIXED_PF_PLAN": "700"}      # prompts of one chunk in smaller ones, so the cards read at the same time (report 0190)
+MIXED_ENV_ONE_AMD = {"STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RESIDENCY_PATCH": "1"}      # expert swaps: reports 0168, 0169
+MIXED_ENV_PLAN = {"STRATA_MIXED_PREFILL_CHUNK_COST": "700"}      # prompts of one chunk in smaller ones, so the cards read at the same time (report 0190)
 MIXED_PLAN_HOST_GB = 30                # one AMD card from here on: a simulated 16 GB card read up to 27% slower with it
 MIXED_ENV = {**MIXED_ENV_PIPELINED, **MIXED_ENV_ONE_AMD, **MIXED_ENV_PLAN, "STRATA_MTP_STAGE0": "0"}      # all of it, to take out again
 
