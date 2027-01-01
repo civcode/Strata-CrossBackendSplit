@@ -31,6 +31,7 @@ HELPER_HOLD_GIB = 4.4  # the same in a helper process, with the process's own sh
 VISION_HOLD_GIB = 4.1  # the encoder on the host's card: 2.2 GiB at rest, 4.0 at the peak (report m0007)
 LAYER_MS = {"cuda": 0.26, "hip": 0.40}  # per layer and drafting window of about 4 rows, report m0005
 HOST_MS = 2.0  # head, sampling and drafter, on the last stage
+HEAD_MS = 0.6  # the same with the drafter on another card (assumed; report m0038: counted as 2.0, the last card got too few layers)
 DROP = {"--serve": 0, "--vision": 1, "--vision-mode": 1, "--gpus": 1, "--gpu-ids": 1, "--peer-device": 1, "--peer-share0": 1, "--vram-gib": 1, "--vram-gib1": 1, "--ram-gib": 1,
         "--peer-auto": 0, "--peer-pool": 0, "--peer-staged": 0, "--conversation-cache-mib": 1, "--draft-exe": 1, "--draft-gpu": 1, "--conversation-cache-slots": 1, "--conversation-cache-min-tokens": 1, "--ctx": 1, "--tmax": 1, "--kv": 1, "--front-exe": 1, "--front-layers": 1,
         "--front-gpu": 1, "--front-arg": 1}

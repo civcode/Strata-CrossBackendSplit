@@ -109,7 +109,7 @@ def plan(model: str, stages: list[tuple[str, str]], ctx: int, guests: dict[tuple
     kinds = [check.split_info(exe)["backend"] for exe, _ in stages]
     tables = [setup.stage_table(exe, card, model, ctx, 2048, "bf16", drafter if s == len(stages) - 1 else "") for s, (exe, card) in enumerate(stages)]
     keep = [KEEP_GIB[k] + guests.get(s, 0.0) for k, s in zip(kinds, stages)]
-    fits = setup.cuts(tables, setup.DRAFT_HOLD_GIB if drafter else 0.0, [setup.LAYER_MS[k] for k in kinds], keep=keep)
+    fits = setup.cuts(tables, setup.DRAFT_HOLD_GIB if drafter else 0.0, [setup.LAYER_MS[k] for k in kinds], setup.HOST_MS if drafter else setup.HEAD_MS, keep)
     if not fits:
         stop("no placement of the layers fits into the memory that is free now (" + ", ".join(f"{t['budget_gib']:.1f} GiB" for t in tables) + "). Close other programs on the cards, or give --layers")
     print(f"nano: planned layers {','.join(map(str, fits[0]['layers']))}, free after that: " + ", ".join(f"{x:.1f} GiB" for x in fits[0]["spare_gib"]), flush=True)

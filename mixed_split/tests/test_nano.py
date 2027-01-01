@@ -304,7 +304,7 @@ else:
         self.write(folder.format(2), "")
         sys.path.insert(0, str(REPO / "terminal"))
         from serve import nemochonk_kind
-        for more, layers in ((), ["9", "18"]), (("--fast",), ["7", "19"]), (("--layers", "6,17,17"), ["6", "17"]), (("--vision", "4070"), ["5", "20"]):
+        for more, layers in ((), ["9", "18"]), (("--fast",), ["8", "17"]), (("--layers", "6,17,17"), ["6", "17"]), (("--vision", "4070"), ["5", "20"]):
             r, cfg = run("--model", "UD-Q4_K_XL", *more)
             self.assertEqual(r.returncode, 0, r.stderr)
             args = cfg["args"]
