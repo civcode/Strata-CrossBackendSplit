@@ -78,7 +78,8 @@
   "STRATA_MIXED_C3": "1",
   "STRATA_MIXED_PF_PLAN": "700",
   "STRATA_MIXED_CHAIN_GATE": "1",
-  "STRATA_MIXED_FRONT_PRIO": "1"
+  "STRATA_MIXED_FRONT_PRIO": "1",
+  "STRATA_MIXED_KEEP_AWAKE_MS": "1"
  },
  "parallel": 1,
  "layer_split": "32",

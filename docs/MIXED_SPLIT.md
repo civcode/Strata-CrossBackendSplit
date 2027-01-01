@@ -47,7 +47,7 @@ for these cards; the development reports call it **`c3df14-32`**.
 | Second R9700 | layers 32 to 47 with all their 8,192 experts, and the output head |
 | Layer split | `"layer_split": "32"`, `--front-layers 14` |
 | Decode | `--pipeline-windows 2 --spec 5 --mtp-max-t 2 --mtp-window 16384 --spec-min-p 0.5` |
-| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_C3=1`, `STRATA_MIXED_CHAIN_GATE=1`, `STRATA_MIXED_FRONT_PRIO=1`, `STRATA_MIXED_PF_PLAN=700` |
+| `"env"` | `HSA_ENABLE_SDMA=0`, `STRATA_MTP_STAGE0=0`, `STRATA_MIXED_FRONT_DRAFTER=1`, `STRATA_MIXED_C3=1`, `STRATA_MIXED_CHAIN_GATE=1`, `STRATA_MIXED_FRONT_PRIO=1`, `STRATA_MIXED_KEEP_AWAKE_MS=1`, `STRATA_MIXED_PF_PLAN=700` |
 | VRAM left after loading, 256K context | 0.5 / 9.4 / 10.1 GiB |
 
 The whole file with placeholders for the paths: [`iq3_xxs-c3df14-32.example.json`](../mixed_split/configs/iq3_xxs-c3df14-32.example.json).
@@ -258,7 +258,7 @@ given to the host. Useful ones:
 | `"env"` | `{"HSA_ENABLE_SDMA": "0"}` | Required (safety rule above). |
 | `STRATA_MIXED_FRONT_DRAFTER` | `"1"` in `"env"` | The draft layer runs on the NVIDIA card (about 1.3 GB there). Setup writes it since 2026-12-24 when you choose the cross-backend split; a config from before keeps its drafter on the last AMD card until you run `./setup.sh --setup` and choose it again. If the NVIDIA card cannot load it, the last AMD card does. `"0"` keeps it there. |
 | `STRATA_MIXED_C3`, `STRATA_MIXED_CHAIN_GATE`, `STRATA_MIXED_FRONT_PRIO` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: the NVIDIA card is a pipeline stage of its own, stops drafting on a weak guess, and runs its decode windows before the drafter. Setup writes them. |
-| `STRATA_MIXED_KEEP_AWAKE_MS` | `"1"` in `"env"`, optional | Two or more AMD cards with `--pipeline-windows 2`: while the last card waits for its next window it gets an empty task every millisecond, so that it doesn't fall asleep between two windows. Off when not set. Measured on 1+2: slightly faster writing, slightly more power, the same answers ([report 0196](../.ai/reports/report-0196.md)). |
+| `STRATA_MIXED_KEEP_AWAKE_MS` | `"1"` in `"env"` | Two or more AMD cards with `--pipeline-windows 2`: while the last card waits for its next window it gets an empty task every millisecond, so that it doesn't fall asleep between two windows. Measured on 1+2: slightly faster writing, slightly more power, the same answers ([report 0196](../.ai/reports/report-0196.md)). Setup writes it since 2027-01-01, unless you set it; a config from before gets it when you run `./setup.sh --setup` and choose the split again. `"0"` turns it off. |
 | `STRATA_HIP_ADAPT_KERNEL_COPY`, `STRATA_MIXED_RES_PATCH` | `"1"` in `"env"` | One AMD card: it holds only part of its experts, and these make the swaps from RAM faster (reports [0168](../.ai/reports/report-0168.md) and [0169](../.ai/reports/report-0169.md)). Setup writes them, unless you set them. With two or more AMD cards that hold every expert they do nothing. |
 | `STRATA_MIXED_PF_PLAN` | `"700"` in `"env"` | Prompts of up to one chunk are read in smaller ones, so the cards read at the same time instead of one after the other ([report 0190](../.ai/reports/report-0190.md)). It shortens the reading of medium-sized prompts (about 2,000 to 8,000 new tokens with two AMD cards, 4,000 to 13,000 with one 32 GB AMD card); in a coding-agent session the effect is small, because most reads there are shorter. Setup writes it for one NVIDIA card with two AMD cards or with one 32 GB AMD card (this model in IQ3_XXS). Do not use it with a 16 GB AMD card, where it makes reading slower. `"0"`, or no entry, turns it off. One read with it ended in non-finite logits, which the engine caught; 800 more did not ([report 0191](../.ai/reports/report-0191.md)), and the same rare error is known from before. |
 | `--mmap-experts` | in `"args"`, only when the cards hold every expert | Setup writes it for an NVIDIA card with 16 GB and AMD cards with 64 GB together (this model in IQ3_XXS): no copy of the experts in RAM then, which leaves about 45 GB free on a 64 GB PC, for example for parked conversations. |
@@ -289,7 +289,8 @@ AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/c
  "layer_split": "32",
  "parallel": 1,
  "env": {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
-         "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1", "STRATA_MIXED_PF_PLAN": "700"}
+         "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1", "STRATA_MIXED_KEEP_AWAKE_MS": "1",
+         "STRATA_MIXED_PF_PLAN": "700"}
 }
 ```
 

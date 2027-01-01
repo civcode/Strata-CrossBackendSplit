@@ -37,7 +37,7 @@ def production_cfg():
 
 
 PIPELINED_ENV = {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
-                 "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1"}
+                 "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1", "STRATA_MIXED_KEEP_AWAKE_MS": "1"}
 PLAN = "STRATA_MIXED_PF_PLAN"          # only on the tested cards
 
 
@@ -308,6 +308,18 @@ class Config(Base):
         cfg["args"] = cfg["args"] + ["--pipeline-windows", "2", "--front-exe", "/f/strata", "--front-layers", "14"]
         setup.mixed_split_config(cfg)
         self.assertNotIn(PLAN, cfg["env"])
+
+    def test_the_last_amd_card_is_kept_awake_with_two_or_more(self):  # report 0196
+        self.pick(display=False)
+        def env(cards, windows=None, own=None):
+            cfg = {**generated(cards), "env": dict(own or {})}
+            if windows: cfg["args"] += ["--pipeline-windows", windows]
+            setup.mixed_split_config(cfg)
+            return cfg["env"].get("STRATA_MIXED_KEEP_AWAKE_MS")
+        self.assertEqual(env([0, 1]), "1")
+        self.assertEqual(env([0, 1], own={"STRATA_MIXED_KEEP_AWAKE_MS": "0"}), "0")    # turned off by hand: stays off
+        self.assertIsNone(env([0, 1], windows="0"))                    # no overlapped windows: nothing to keep awake
+        self.assertIsNone(env(0))                                      # one AMD card waits in a kernel
 
     def test_the_tested_settings_of_1_plus_2(self):                   # report 0174's 12
         self.pick(display=False)
