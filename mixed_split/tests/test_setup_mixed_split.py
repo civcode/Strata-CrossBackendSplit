@@ -84,6 +84,25 @@ class Stop(unittest.TestCase):
                 os.close(tty)
 
 
+class UpdateNote(unittest.TestCase):
+    def notes(self, mixed, parts):
+        said = []
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / setup.EXE).write_bytes(b"")
+            (Path(d) / "BUILD.json").write_text(json.dumps({"source": "compiled", "backend": "hip", "version": "0.1.61", "src": setup.source_hash(parts),
+                                                            **({"mixed_split": True} if mixed else {})}))
+            with mock.patch.object(setup, "engine_dir", lambda toolkit=13: Path(d) if toolkit == 13 else Path(d) / "none"), \
+                    mock.patch.object(setup, "stale_binary", return_value=False), mock.patch.object(setup, "warn", said.append):
+                setup.engine_update_note()
+        return said
+
+    def test_a_start_does_not_call_a_fresh_engine_old(self):
+        both = setup.ENGINE_SOURCES + setup.MIXED_SOURCES
+        self.assertEqual(self.notes(True, both), [])
+        self.assertEqual(self.notes(False, setup.ENGINE_SOURCES), [])
+        self.assertEqual(len(self.notes(True, setup.ENGINE_SOURCES)), 1)      # built from other sources: said
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, setup, "MIXED_KV_STREAM", setup.MIXED_KV_STREAM)
