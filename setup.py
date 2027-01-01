@@ -5689,6 +5689,10 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
              "(docs/MIXED_SPLIT.md, Tuning)")
     cfg["env"] = {**(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}), "HSA_ENABLE_SDMA": "0"}
     env, pipelined = cfg["env"], out[out.index("--pipeline-windows") + 1] != "0"
+    if MIXED_CHOICE is True:                           # the cards are chosen now: what setup wrote for others goes, a person's own values stay
+        for k, v in MIXED_ENV.items():
+            if env.get(k) == v:
+                env.pop(k)
     # the drafter on the NVIDIA card: 1+1 at 16 GB decodes on par with the NVIDIA card alone (before: 7% behind) and 1+2 reads and
     # writes fastest (reports 0157, 0174).  The front stage says at its start if it cannot load it; the last AMD card has it then.  A
     # run that did not ask changes nothing here: an earlier config's layer count was chosen without the drafter's 1.3 GB.  A person who
@@ -5712,10 +5716,6 @@ def mixed_split_config(cfg: dict, old: dict | None = None) -> None:
     if mixed_plans_prompts(cfg.get("model_name"), n_amd) and (n_amd == 1 or pipelined):
         for k, v in MIXED_ENV_PLAN.items():            # on by default (the Human User, 2026-12-26); "0", or another value, stays
             env.setdefault(k, v)
-    elif MIXED_CHOICE is True:                         # other cards now: setup's own value goes, a person's stays
-        for k, v in MIXED_ENV_PLAN.items():
-            if env.get(k) == v:
-                env.pop(k)
     if MIXED_CHOICE is True and n_amd == 1 and isinstance(cfg.get("vision"), dict) and cfg["vision"].get("gpu") is False:
         # the CPU reader starts with the first picture and stops after 120 s without one (vanilla's key): about 1 GB of RAM the rest
         # of the time, where 1+1 had 4 to 7 GB free (reports 0177, 0178).  A value the person set stays
