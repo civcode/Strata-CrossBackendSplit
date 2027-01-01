@@ -6345,6 +6345,12 @@ def update_engine_gpu(toolkit=13):
     return {**g, "count": len(found)}
 
 
+def hip_source_hash(meta: dict) -> str:
+    """The source's hash as build_engine_hip stamps it.  MIXED_SPLIT (this fork): with the split built in, its sources count too; without
+    them here every start called the engine that setup had just built older than this Strata (report 0198)."""
+    return source_hash(ENGINE_SOURCES + (MIXED_SOURCES if meta.get("mixed_split") else ()))
+
+
 def engine_update_note() -> None:
     """A start looks at the installed engine(s) and says when UPDATE would replace one; it changes nothing and reaches
     no network (the engine that is installed starts as it is).  update_installed_engine, below, is what UPDATE.bat /
@@ -6363,7 +6369,7 @@ def engine_update_note() -> None:
         if meta.get("source") == "local":
             old = meta.get("src") != source_hash(ENGINE_SOURCES) or stale_binary(eng / EXE)
         elif meta.get("backend") == "hip" and not WIN:
-            old = meta.get("src") != source_hash(ENGINE_SOURCES) or stale_binary(eng / EXE)
+            old = meta.get("src") != hip_source_hash(meta) or stale_binary(eng / EXE)
         else:
             old = ver < need
         if old:
@@ -6404,7 +6410,7 @@ def update_installed_engine(url_base, toolkit=None) -> None:
                      "starting the installed one")
         return
     if meta.get("backend") == "hip":                   # AMD: compiled here, again when its source changed
-        if meta.get("src") != source_hash(ENGINE_SOURCES) or stale_binary(eng / EXE):
+        if meta.get("src") != hip_source_hash(meta) or stale_binary(eng / EXE):
             try:
                 usable = [x for x in amd_gpus() if amd_problem(x) is None]
                 g = next((x for x in usable if x["arch"] in arch_names(meta.get("archs"))), usable[0] if usable else None)
