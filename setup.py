@@ -8298,7 +8298,15 @@ def _start(cfg_path: Path, port: int | None, gpu: int | list | None = None, open
     for n, line in enumerate(textwrap.wrap(f"Settings ({cfg_path.name}): {settings_summary(cfg, port)}", 100,
                                            break_on_hyphens=False)):   # #564: what this start uses
         say(("  " if n == 0 else "    ") + line)
-    if not WIN and os.environ.get("STRATA_EXECV"):
+    return run_server(cmd, cfg)
+
+
+def run_server(cmd: list, cfg: dict) -> int:
+    """The server of a start: in this process's place, or as a child."""
+    # MIXED_SPLIT (this fork): a cross-backend split's server always takes this process's place, as run-<model>.sh does.  As a child, Ctrl+C
+    # reaches both, and subprocess.call kills the server with SIGKILL 0.25 s later, in the middle of its stop: nobody is left to end
+    # the two engines in order, and one that is writing an answer then ends in the middle of its work on the cards (report 0198)
+    if not WIN and (os.environ.get("STRATA_EXECV") or front_options(cfg.get("args"))):
         # Replace this process instead of spawning a child. The Docker image sets STRATA_EXECV=1,
         # so there the server is PID 1 and docker stop's SIGTERM reaches the process that can
         # answer the engine with QUIT. Normal Linux starts keep spawning the server as a child.
