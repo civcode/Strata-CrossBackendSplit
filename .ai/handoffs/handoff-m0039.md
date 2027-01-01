@@ -17,7 +17,8 @@ In m0038 the first R9700 had 18 layers and drew 160 W with `--fast`, the second 
 
 ## Tasks
 1. `test_nano.py` and `test_ncx_tools.py`.
-2. **The sweep.** Each run: a fresh start, the C++ replay of m0038 (`--start 110 --limit 40`, same sampling and cache) with the timeline and `system_probe.py`, then in the same server one prompt of about 196,000 tokens with one token of answer, nothing of it reused. In this order:
+2. **How long is enough?** From the telemetry of m0038 (`system_probe.py` of its six replays, no card needed): after how many seconds of load does the 20-second mean of every card's power and fan speed stay within 5% of its mean over the last minute of that replay? The slowest card of all runs gives the settling time. **T = settling time + 60 seconds of measuring, at least 2 and at most 4 minutes.** If nothing settles within 3 minutes, T = 4 minutes. One line per run in the report.
+3. **The sweep.** Each run: a fresh start, then the C++ replay of m0038 from `--start 110` (same sampling and cache), cut to the smallest `--limit` that gives at least T of load by the times of m0038, the same `--limit` for all runs; with the timeline and `system_probe.py`. Then in the same server one prompt of about 196,000 tokens with one token of answer, nothing of it reused. Power, fans and sound count from the settling time on. One run directly after the other, so that the cards stay warm. In this order:
 
    | Run | Setting | Layers | Drafter |
    | --- | --- | --- | --- |
@@ -28,9 +29,9 @@ In m0038 the first R9700 had 18 layers and drew 160 W with `--fast`, the second 
    | Q1 | quiet | 10,17,13 | second R9700 |
    | Q2 | quiet | 10,16,14 | second R9700 |
 
-   The quiet reference is m0038 (9,18,13, two runs); it has no 196K prompt after the replay, take its separate one.
+   The quiet reference is m0038 (9,18,13, two runs), evaluated over the same requests and the same span.
    - A layout that does not fit: one layer less on the 4070 and one more on the R9700 with fewer layers, once. Then leave it out.
-3. **Choose** one layout for `--fast` and one for quiet by the rule below, and run each of the two once more.
+4. **Choose** one layout for `--fast` and one for quiet by the rule below. Only if the two best of a setting are within 1 dB(A), 1% of the window time and 100 RPM of each other: run both once more. Otherwise no repetition.
 
 **Rule.** Out: a window (fit at 3 rows and 180,000 tokens, thinking and tool calls averaged) more than 3% longer than the shortest of its setting; a hotspot of 108 C or more. Of the rest the lowest median sound level during decode. Within 1 dB(A): the smaller difference between the fans of the two R9700s in RPM. If the meter does not run: the fans decide.
 
@@ -41,14 +42,14 @@ In m0038 the first R9700 had 18 layers and drew 160 W with `--fast`, the second 
 - No sudo, no changed settings of cards, fans or driver. Model files are neither changed nor deleted. `nano`'s defaults stay.
 
 ## Hardware Test Budget
-55 minutes on the cards. **This replaces the 30 minutes of the project file for this handoff.** If time runs short, leave out F3, then the second quiet run of task 3.
+30 minutes on the cards. If time runs short, leave out the repetitions of task 4, then F3.
 
 ## Completion Criteria
-Tasks 1 to 3, or a stop named above.
+Tasks 1 to 4, or a stop named above.
 
 ## Reporting
 1. **First sentence:** the layers for `--fast` and for quiet, and what they change against 9,18,13 in speed, in the power of the three cards and in sound.
-2. One table, a line per run, the two quiet runs of m0038 included: layers, drafter, thinking and tool calls in tok/s, ms per window (the fit of the rule), prefill at 196K, J/tok, and per card power, fan in RPM and percent, highest temperature; sound during decode and during the long prompt. Power, fans and sound **during decode only,** the long prompt apart.
+2. T and the settling times of task 2. One table, a line per run, the two quiet runs of m0038 included: layers, drafter, thinking and tool calls in tok/s, ms per window (the fit of the rule), prefill at 196K, J/tok, and per card power, fan in RPM and percent, highest temperature; sound during decode and during the long prompt. Power, fans and sound **during decode only,** the long prompt apart.
 3. From the timeline per card: milliseconds of work per window and its share, thinking and tool calls apart. This shows which card the others wait for.
 4. Memory free on the 4070 at the end of every run. The abnormal-state check with the kernel log.
 
