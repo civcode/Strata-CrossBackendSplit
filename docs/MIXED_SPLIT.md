@@ -118,6 +118,8 @@ numbered as setup lists them ("Your AMD GPUs: GPU 0: ..."):
 ./setup.sh --setup --gpus 0,1     # the NVIDIA card + AMD cards 0 and 1 (what answer 3 takes with two AMD cards)
 ```
 
+These options only choose the AMD cards. When setup asks which cards to use, still select Cross-backend split.
+
 With one AMD card, setup writes `"gpu": 0` (one number) and no layer split, and `--pipeline-windows 0`; with two or
 more, a list, a layer split (`"32"` for the tested cards, model and 14 layers, otherwise `"auto"`) and `--pipeline-windows 2` (see Tuning). If the AMD cards sit in slots of
 different speed, take the faster one for a single card: the hand-off and expert loading go through its link.

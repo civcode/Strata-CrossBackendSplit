@@ -117,6 +117,9 @@ systems where something did not work are equally valuable.
 
 **Installation**
 
+If you already have Strata or the model files on this computer, see "Using existing files" below first. Without these
+options, setup may move model files it finds in other Strata folders on the same drive.
+
 ```sh
 git clone https://github.com/civcode/Strata-CrossBackendSplit.git
 cd Strata-CrossBackendSplit
@@ -125,6 +128,12 @@ cd Strata-CrossBackendSplit
 
 When setup asks which cards to use, select **Cross-backend split**. Setup then builds both engines, downloads the model
 and writes the configuration. To start the server again later, run `./setup.sh`.
+
+If ROCm is not in `/opt/rocm`, name its folder:
+
+```sh
+ROCM_PATH=/path/to/rocm ./setup.sh --setup
+```
 
 **Using existing files**
 
@@ -140,7 +149,6 @@ If you already have a Strata installation or the model files, setup can use them
 | --- | --- |
 | `--data-dir` | The `Strata-data` folder of an existing installation |
 | `--gguf-dir` | The folder with the model's GGUF files, under their original names |
-| `ROCM_PATH=/path/to/rocm` | Set before `./setup.sh` if ROCm is not in `/opt/rocm` |
 
 See [Use model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have) for details.
 
