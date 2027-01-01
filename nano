@@ -15,7 +15,8 @@
 --conversation-cache-gib: RAM for conversations you have left, so that going back does not read them again; 0: none.
 --layers: another placement of the 40 layers, in the order of the cards (4070, first R9700, second R9700).
 --model: the quantization. iq3_xxs (default) is ISTA-DASLab's; ud-q4_k_xl and ud-q8_k_xl are Unsloth's with Mistral's own 4-bit experts (53 and
-58 GB, no one R9700 holds them). Their layers are placed by the engine's own plan for the memory that is free now.
+58 GB, no one R9700 holds them). Their layers are placed as measured in report m0039 if that fits into the memory that is free now, else by the
+engine's own plan.
 
 Writes the run config to out/nano/NAME.json, checks it, and starts Strata's server with it. Ctrl+C stops it. What the server prints
 is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
@@ -59,6 +60,7 @@ LAYOUTS = {
 MODELS = ("iq3_xxs", "ud-q4_k_xl", "ud-q8_k_xl")
 UNSLOTH = "NemoChonk-Nano-95B-A7B-Preview-GGUF"  # its folder, beside the one of ISTA-DASLab's files
 KEEP_GIB = {"cuda": 0.5, "hip": 2.0}  # what a plan leaves free per card: the 4070 also draws the desktop
+EVEN = {"fast": [9, 15, 16], "quiet": [10, 16, 14]}  # Unsloth's files over three cards, with the drafter on the 4070 and on the last card (report m0039)
 DRAFTER_GIB, ENCODER_GIB = 2.4, 4.4  # in a process of their own beside the layers
 
 FORMER = {"--read-ahead": "--overlap-prefill", "--overlap-read": "--overlap-prefill", "--write-ahead": "--overlap-mtp", "--vision-idle": "--vision-unload-after", "--chats": "--conversation-cache-gib", "two-128k": "dual-128k"}
@@ -100,9 +102,9 @@ def find_model(name: str, default: str) -> str:
     return str(found[0])
 
 
-def plan(model: str, stages: list[tuple[str, str]], ctx: int, guests: dict[tuple[str, str], float], drafter: str) -> list[int]:
+def plan(model: str, stages: list[tuple[str, str]], ctx: int, guests: dict[tuple[str, str], float], drafter: str, even: list[int]) -> list[int]:
     """The workers' layers, from the engine's plan: what fits into the memory that is free now, then the evenest load. `guests`: GiB for the drafter's
-    or the encoder's own process on a card. `drafter`: its file when it is in the host's process."""
+    or the encoder's own process on a card. `drafter`: its file when it is in the host's process. `even`: a measured placement, taken when it fits."""
     for exe, card in stages:
         if not check.split_info(exe).get("backend"):
             stop(f"{exe} does not say what it is")
@@ -112,8 +114,9 @@ def plan(model: str, stages: list[tuple[str, str]], ctx: int, guests: dict[tuple
     fits = setup.cuts(tables, setup.DRAFT_HOLD_GIB if drafter else 0.0, [setup.LAYER_MS[k] for k in kinds], setup.HOST_MS if drafter else setup.HEAD_MS, keep)
     if not fits:
         stop("no placement of the layers fits into the memory that is free now (" + ", ".join(f"{t['budget_gib']:.1f} GiB" for t in tables) + "). Close other programs on the cards, or give --layers")
-    print(f"nano: planned layers {','.join(map(str, fits[0]['layers']))}, free after that: " + ", ".join(f"{x:.1f} GiB" for x in fits[0]["spare_gib"]), flush=True)
-    return fits[0]["layers"][:-1]
+    best = next((c for c in fits if c["layers"] == even), fits[0])
+    print(f"nano: {'measured' if best['layers'] == even else 'planned'} layers {','.join(map(str, best['layers']))}, free after that: " + ", ".join(f"{x:.1f} GiB" for x in best["spare_gib"]), flush=True)
+    return best["layers"][:-1]
 
 
 def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "", shell: dict[str, str] | None = None, quant: str = MODELS[0]) -> tuple[dict, Path]:
@@ -158,7 +161,7 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
             if pictures and vision_on != "cpu":
                 card = (str(ROOT / PLACES[vision_on][0].format(build)), PLACES[vision_on][1])
                 guests[card] = guests.get(card, 0.0) + ENCODER_GIB
-            layers = plan(model, stages, ctx, guests, str(base.get("nemochonk_dmtp5") or "") if far in (None, stages[-1]) else "")
+            layers = plan(model, stages, ctx, guests, str(base.get("nemochonk_dmtp5") or "") if far in (None, stages[-1]) else "", EVEN["fast" if drafter == "4070" else "quiet"])
     cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", pictures, where, idle, chats_mib, far)
     cfg["log"] = str(folder / f"{name}.log")
     env, shell = {"NCX_OVERLAP_PREFILL": "1" if ahead else "0", "NCX_OVERLAP_MTP": "1" if write else "0"}, shell or {}  # in the names of today

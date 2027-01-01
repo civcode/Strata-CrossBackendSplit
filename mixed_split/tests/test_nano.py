@@ -269,7 +269,7 @@ class Nano(unittest.TestCase):
 
     def test_unsloths_files(self):
         """--model: the first of the two files, the layers from the engines' plan, and the options Strata's server would leave out for such a file."""
-        plans = {"cuda": (16.0, 15.0), "hip": (32.0, 31.0)}
+        plans = {"cuda": (17.0, 16.2), "hip": (32.0, 31.0)}
         for path, backend in (("build-ncx-cuda-daily/ncx", "cuda"), ("build-ncx-hip-daily/strata-nemochonk", "hip")):
             card, free = plans[backend]
             code = f"""#!{sys.executable}
@@ -304,7 +304,7 @@ else:
         self.write(folder.format(2), "")
         sys.path.insert(0, str(REPO / "terminal"))
         from serve import nemochonk_kind
-        for more, layers in ((), ["9", "18"]), (("--fast",), ["8", "17"]), (("--layers", "6,17,17"), ["6", "17"]), (("--vision", "4070"), ["5", "20"]):
+        for more, layers in ((), ["10", "16"]), (("--fast",), ["9", "15"]), (("--layers", "6,17,17"), ["6", "17"]), (("--vision", "4070"), ["7", "19"]):
             r, cfg = run("--model", "UD-Q4_K_XL", *more)
             self.assertEqual(r.returncode, 0, r.stderr)
             args = cfg["args"]
@@ -312,7 +312,8 @@ else:
             self.assertEqual(got, layers, more)
             self.assertEqual((args[args.index("--model") + 1], cfg["model_name"]), (str(first), "nemochonk-ud-q4_k_xl"))
             self.assertIn("UD-Q4_K_XL", r.stdout)
-            self.assertEqual("planned layers" in r.stdout, "--layers" not in more)
+            self.assertEqual("measured layers" in r.stdout, more in ((), ("--fast",)))
+            self.assertEqual("planned layers" in r.stdout, "--vision" in more)  # no room for the measured ones
             started = nemochonk_kind.engine_args(cfg, announce=False)  # what Strata's server really starts
             for flag, file in ("--dmtp5", drafter), ("--vision", pictures):
                 self.assertEqual([started[i + 1] for i, x in enumerate(started) if x == flag], [str(file)], (flag, more))
