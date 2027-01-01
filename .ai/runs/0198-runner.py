@@ -8,7 +8,8 @@
 
   s12         `./setup.sh --setup` in a (pseudo) terminal, the questions answered by hand: the 4070 and both R9700s.  Setup starts the server by itself; then a short
               chat, a long prompt with a question about it, a second question, a picture, `mixed_info.py --hardware`, and Ctrl+C
-  s12-again   `./setup.sh` starts it once more, with an old setting name in the environment: the terminal has to say that it is unknown
+  s12-again   `./setup.sh` starts it once more, with an old setting name in the environment: the terminal has to say that it is unknown; Ctrl+C in the middle of a
+              long answer
   s11         as s12 in the same folder: setup again, now the 4070 and one R9700
   s11-again   the `run-<model>.sh` script that setup wrote
   r12, r11    a replay on the configuration setup wrote: 1+2 as in reports 0196 and 0197 (session-0156b, 54 requests), 1+1 as in report 0190 (live-1)
@@ -133,11 +134,10 @@ def end(t, res):
     t0, e, s = time.time(), None, None
     try: t.send('\x03')
     except OSError: pass
-    while time.time() - t0 < WAIT_STOP:
+    while time.time() - t0 < WAIT_STOP and (e is None or s is None):
         if e is None and not engines(): e = time.time() - t0
-        if t.poll() is not None: s = time.time() - t0; break
+        if s is None and t.poll() is not None: s = time.time() - t0      # the command in the terminal; an engine may still be there (the first try)
         time.sleep(.05)
-    if s is not None and e is None and not engines(): e = s
     res['stop'] = {'engine_s': None if e is None else round(e, 2), 'server_s': None if s is None else round(s, 2), 'exit': t.poll()}
     return e is not None and s is not None
 
@@ -260,6 +260,23 @@ def use(name, res, full):
         return r.returncode == 0 and not private and not missing, f'exit {r.returncode}' + (', names: ' + ', '.join(private) if private else '') + (', missing: ' + ', '.join(missing) if missing else '')
     note('mixed_info.py --hardware', hardware)
 
+def answering(res):
+    """a long answer, left running: returns 3 seconds after its fifth token"""
+    seen = []
+    def go():
+        body = {'model': 'strata', 'messages': [{'role': 'user', 'content': 'Write a story of at least 6,000 words about a lighthouse.'}], 'max_tokens': 8000, 'temperature': 0, 'presence_penalty': 0, 'stream': True,
+                'chat_template_kwargs': {'enable_thinking': False}}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(URL + '/v1/chat/completions', json.dumps(body).encode(), {'Content-Type': 'application/json'}), timeout=600) as r:
+                for line in r:
+                    if line.startswith(b'data: {') and b'"content"' in line: seen.append(1)
+        except Exception: pass                           # the server goes away: that is the test
+    threading.Thread(target=go, daemon=True).start()
+    t = time.time()
+    while len(seen) < 5 and time.time() - t < 120: time.sleep(.05)
+    time.sleep(3)
+    res['tokens_before_stop'] = len(seen)
+
 def session(name):
     import after_run
     S.mkdir(parents=True, exist_ok=True)
@@ -284,11 +301,13 @@ def session(name):
         res['checks'] += [['the drafter is on the 4070', "the MTP drafter is on the front stage's card" in said, ''],
                           [f'an old setting name ({OLD_NAME}) is called unknown in the terminal' if extra else 'no unknown settings', (f'unknown setting {OLD_NAME}' in t.text) if extra else 'unknown setting STRATA_MIXED_' not in said, ''],
                           ['no non-finite, window or link errors', not re.search('(?i)non-finite logits|window never finished|link error', said), '']]
+        if extra: answering(res)
     over = 'stop' in res or t.poll() is not None
     clean = end(t, res) if not over else not engines() and t.poll() is not None
     if ready:
         x = res['stop']
-        res['checks'].append(['Ctrl+C: the engine ended by itself', clean and x['engine_s'] is not None and x['engine_s'] < 20, f"engine after {x['engine_s']} s, server after {x['server_s']} s"])
+        res['checks'].append(['Ctrl+C' + (' in the middle of an answer' if 'tokens_before_stop' in res else '') + ': both engines ended by themselves, then the server', clean and x['engine_s'] < 20 and x['engine_s'] <= x['server_s'] + .1 and res.get('tokens_before_stop', 9) >= 5,
+                              f"engines after {x['engine_s']} s, server after {x['server_s']} s" + (f", {res['tokens_before_stop']} tokens before" if 'tokens_before_stop' in res else '')])
     res['file_changes'] = changed(before, files())
     bad_files = [x for x in res['file_changes'] if model_file(x)]
     if ready: res['checks'].append(['no model, pack or drafter file touched', not bad_files, '; '.join(res['file_changes']) or 'nothing changed'])
