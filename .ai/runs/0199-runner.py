@@ -212,6 +212,11 @@ def tables():
     print('\nThe models differ, so the answers and the number of tokens do too: compare tok/s and J/tok, not total times.')
 
 if __name__ == '__main__':
+    # The server and replay inherit sys.executable; the system Python need not
+    # have the checkout's dependencies even when the runner itself starts.
+    venv = R / '.venv/bin/python'
+    if sys.argv[1:2] in (['series'], ['run']) and sys.prefix == sys.base_prefix and venv.is_file():
+        os.execv(str(venv), [str(venv), str(here), *sys.argv[1:]])
     a = sys.argv[1:]
     if a[:1] == ['prepare'] and len(a) in (2, 3) and a[2:] in ([], ['--hashed']): prepare(a[1], len(a) == 3)
     elif a == ['series']: series()
