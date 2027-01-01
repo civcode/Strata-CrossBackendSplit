@@ -26,11 +26,11 @@
 - `STRATA_DECODE_TIMING=1` is on, to see where a slow window loses its time.
 
 ## Before the start
-- **The Human User has downloaded the model** into `~/data/models/Qwen3.8-Flash-Next-GGUF/UD-Q4_K_XL` (four files, 111.3 GB, revision `38bb39ee`). If the folder is another one, use the path he names. Do not download anything.
+- **The model is already there:** `~/data/models/unsloth/UD-Q4_K_XL` (four files, 111.3 GB). The script accepts both published versions: they hold the same tensors, cut into files differently. If it says the copy is not complete, stop and report. Do not download anything.
 - The Mistral project uses the same cards: start only when nothing runs there.
 
 ## Tasks
-1. `python3 .ai/runs/0199-runner.py prepare ~/data/models/Qwen3.8-Flash-Next-GGUF/UD-Q4_K_XL` (add `--hashed` if the Human User has checked the SHA-256 sums; otherwise it does, which takes a few minutes). It packs the small tensors into `out/handoff-0199/pack` (1.4 GB) and writes the three configurations. Exit 3: stop and report.
+1. `python3 .ai/runs/0199-runner.py prepare ~/data/models/unsloth/UD-Q4_K_XL` (add `--hashed` if the Human User has checked the SHA-256 sums; otherwise it does, which takes a few minutes). It packs the small tensors into `out/handoff-0199/pack` (1.4 GB) and writes the three configurations. Exit 3: stop and report.
 2. **The runs,** detached in a transient user service with the user's `PATH`: `python3 .ai/runs/0199-runner.py series` (`touch out/handoff-0199/stop` ends it after the current run; never `systemctl stop`).
 
 | Run | What | About |

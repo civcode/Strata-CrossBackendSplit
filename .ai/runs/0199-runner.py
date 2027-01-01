@@ -26,10 +26,12 @@ b = load('0198-runner')
 m = b.m
 b.O, b.S, m.O = O, O / 'sessions', O
 PLAN = ('chat', 'overlap', 'serial')
-FILES = {'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf': (10946624, '4448186216b3af4cc558bbce2c3213f01608f8f8b2e5267a9767971dd3ec8082'),
-         'Qwen3.8-Flash-Next-UD-Q4_K_XL-00002-of-00004.gguf': (49859583136, '3f342f1c1580473f1ee94ddd5b28206e8c07a70fa1a366f59d1d6c922919a6c9'),
-         'Qwen3.8-Flash-Next-UD-Q4_K_XL-00003-of-00004.gguf': (49376141504, '56758f40269cad5cd9b0d3d6fbae0f40f6d5be6de49e4ab392dbe83157d9cbd3'),
-         'Qwen3.8-Flash-Next-UD-Q4_K_XL-00004-of-00004.gguf': (12087983520, '753bda48b98ba4f1636134a90a967de1b2d3908a236c026e464777342e53510a')}
+NAME = 'Qwen3.8-Flash-Next-UD-Q4_K_XL-0000{}-of-00004.gguf'
+# the two published forms of the file, the same tensors cut differently (setup.py: UNSLOTH_SHARDS, UNSLOTH_Q4_V31_SHARDS); never mixed
+SETS = {'38bb39ee (2026-09-30)': [(10946624, '4448186216b3af4cc558bbce2c3213f01608f8f8b2e5267a9767971dd3ec8082'), (49859583136, '3f342f1c1580473f1ee94ddd5b28206e8c07a70fa1a366f59d1d6c922919a6c9'),
+                                   (49376141504, '56758f40269cad5cd9b0d3d6fbae0f40f6d5be6de49e4ab392dbe83157d9cbd3'), (12087983520, '753bda48b98ba4f1636134a90a967de1b2d3908a236c026e464777342e53510a')],
+        'd9620119 (2026-11-04)': [(10946618, 'acc44040f74d0e55fb89c3967056cce5dbda1bcc52e909c3ba6fc72b5e9c0858'), (49720539552, '45792ae869072d8229384c51c7c73dd959e191505252b41dd71852d9746f5ce4'),
+                                   (32803030176, '8c76e79d444b16a663d9c8db54e585ed3b1da13eebd2619c37b0c355da803c82'), (28800138432, '5de8b5dbf89409acc39468decafd4a4a95b13c29d88a14b0356107897829ec36')]}
 FRONT, SPLIT, RAM_GIB = 6, '27', 30                      # layers 0-5 on the 4070 (all 3,072 experts), 6-26 and 27-47 on the R9700s, at most 30 GiB of experts in RAM
 KEEP = re.compile(r'RAM budget|resident RAM mode|lend region|expert cache|ranked pairs|pipeline|VRAM free|layer split|WARNING|page-locked|MTP drafter|prefill|prompt chunk|file tier|front stage', re.I)
 
@@ -51,8 +53,12 @@ def cut(a, k, n):
 
 def prepare(d, hashed):
     d = Path(d).expanduser().resolve()
-    bad = [f'{n}: ' + ('missing' if not (d / n).is_file() else 'wrong size') for n, (size, _) in FILES.items() if not (d / n).is_file() or (d / n).stat().st_size != size]
-    if bad: m.stop('the download is not complete: ' + '; '.join(bad))
+    names = [NAME.format(i) for i in range(1, 5)]
+    sizes = [(d / n).stat().st_size if (d / n).is_file() else None for n in names]
+    which = next((k for k, v in SETS.items() if [x for x, _ in v] == sizes), None)
+    if which is None: m.stop('not a complete copy of either published version: ' + '; '.join(f'file {i + 1}: ' + ('missing' if x is None else f'{x:,} bytes') for i, x in enumerate(sizes)))
+    FILES = dict(zip(names, SETS[which]))
+    print(f'the files of version {which}')
     src = OLD / 'setup/12.json'
     clone = OLD / 'clone'
     for x in (src, clone / 'tools/iq_pack.py', m.REC):
