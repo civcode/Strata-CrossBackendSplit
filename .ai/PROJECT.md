@@ -50,7 +50,9 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 - Default build: ISTA-DASLab `GSQ-RCO-IQ3_XXS`, with Strata's DMTP5 drafter.
 - Files: `~/data/models/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF/<build>/`, Strata's own extras (drafter, tokenizer) in
   `~/data/models/nemochonk/`. **The disk is short of space:** no download beyond what a handoff names.
-- Other makers' GGUFs (Unsloth, for example) do not load in `ncx`.
+- Unsloth's `UD-Q4_K_XL` and `UD-Q8_K_XL` (MXFP4 experts) load since Strata 0.2.47, in `~/data/models/NemoChonk-Nano-95B-A7B-Preview-GGUF/<build>/`,
+  downloaded by the Human User; `./nano --model`. Strata's server does not pass the drafter and the pictures on for them, `./nano` does (handoff m0038).
+  Other community GGUFs (Q5_K, Q6_K, mixed experts) do not load in `ncx`.
 
 ## Implementation contract (applies once split code starts)
 

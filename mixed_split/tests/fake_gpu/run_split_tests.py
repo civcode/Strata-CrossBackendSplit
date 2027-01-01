@@ -21,7 +21,9 @@ from ncx_session import Engine  # noqa: E402
 OUT = Path(sys.argv[1]).resolve()
 NCX = OUT / "ncx"
 W = OUT / "work"
-BASE = ["--model", str(W / "toy.gguf"), "--prompts", str(W / "prompts.json"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16"]
+KIND = os.environ.get("TOY", "gsq")  # the model file's formats: gsq (ISTA-DASLab), ud-q4 or ud-q8 (Unsloth, in two files)
+TOY = W / ("toy.gguf" if KIND == "gsq" else f"toy-{KIND}-00001-of-00002.gguf")
+BASE = ["--model", str(TOY), "--prompts", str(W / "prompts.json"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16"]
 ENV = {**os.environ, "HSA_ENABLE_SDMA": "0"}
 failed = 0
 
@@ -97,7 +99,7 @@ def test_refusals() -> None:
 class Serve(Engine):
     def __init__(self, *args: str, env: dict | None = None) -> None:
         self.log = open(W / "serve.log", "w+", encoding="utf-8")
-        cmd = [str(NCX), "serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", "--conversation-cache-mib", "0", *args]
+        cmd = [str(NCX), "serve", "--model", str(TOY), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", "--conversation-cache-mib", "0", *args]
         super().__init__(cmd, {**ENV, **(env or {})}, self.log)
 
     def end(self) -> int:
@@ -610,11 +612,11 @@ def test_drafter() -> None:
         check(s.end() == 0 and "[fake card]" not in s.err and "written without it" not in s.err and got[0] == want and got[2] == after and "512/512 experts" in s.err and (not place or "[split] drafter: " in s.err), f"the real loader and draft steps, {'by itself' if place else 'on the host'}", s.err[-300:])
     # it cannot start: said, and nothing runs
     for words, args, more in (("it could not be loaded", ("--dmtp5", "/nowhere"), {}), ("GiB free on its card", ("--dmtp5", "toy"), {"NCX_DRAFTER_MIN_FREE_GIB": "900"})):
-        r = ncx("serve", "--model", str(W / "toy.gguf"), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", *args, *far, *front(2, 3), env=more)
+        r = ncx("serve", "--model", str(TOY), "--ctx", "8192", "--tmax", "512", "--kv", "bf16", *args, *far, *front(2, 3), env=more)
         check(r.returncode == 1 and words in r.stderr and "drafter on card 0" in r.stderr and not workers() and not workers("draft-worker"), f"no start: {words}", f"{r.returncode} {r.stderr[-300:]}")
-    r = ncx("serve", "--model", str(W / "toy.gguf"), *far)
+    r = ncx("serve", "--model", str(TOY), *far)
     check(r.returncode == 2 and "--draft-exe goes with" in r.stderr, "the options without a drafter are refused", r.stderr[-200:])
-    r = ncx("draft-worker", "--model", str(W / "toy.gguf"), "--dmtp5", "toy")
+    r = ncx("draft-worker", "--model", str(TOY), "--dmtp5", "toy")
     check(r.returncode == 2 and "not by hand" in r.stderr, "it is not started by hand", r.stderr[-200:])
 
 
@@ -630,7 +632,7 @@ def test_pictures() -> None:
     """Pictures: encoded by the host, put into the prompt by the first stage."""
     cat, dog, wide = picture("cat", 84, 84, 1), picture("dog", 84, 84, 2), picture("wide", 28 * 40, 28 * 30, 3)  # 9, 9 and 1,200 cells
     text = [t for t in prompts()[3] if t > 100]
-    split_enc = ("--vision", str(W / "toy.gguf"))  # a split picks the processor by itself
+    split_enc = ("--vision", str(TOY))  # a split picks the processor by itself
     enc = (*split_enc, "--vision-mode", "cpu")
 
     def talk_pictures(s: Serve) -> tuple[list, list]:
@@ -770,7 +772,7 @@ def test_pictures() -> None:
             break
         time.sleep(0.1)
     check(not helpers(), "no helper is left", str(helpers()))
-    r = ncx("vision-worker", "--vision", str(W / "toy.gguf"))
+    r = ncx("vision-worker", "--vision", str(TOY))
     check(r.returncode == 2 and "not by hand" in r.stderr, "a helper by hand is refused")
 
 
@@ -867,7 +869,7 @@ def test_placement() -> None:
         w.chmod(0o755)
         r = ncx("gen", *BASE, "--gen", "5", *front(3, exe=w))
         check((r.returncode == 0) == fits and ("GiB are missing" in r.stderr) != fits, "and the worker " + ("loads" if fits else "refuses"), r.stderr[-300:])
-    base = {"arch": "nemochonk", "exe": "component:strata-nemochonk", "args": ["--model", str(W / "toy.gguf"), "--ctx", "8192"]}
+    base = {"arch": "nemochonk", "exe": "component:strata-nemochonk", "args": ["--model", str(TOY), "--ctx", "8192"]}
     (W / "base.json").write_text(json.dumps(base))
     tool = [sys.executable, str(HERE.parent.parent / "tools" / "ncx_mixed_setup.py")]
     r = subprocess.run([*tool, "config", str(W / "base.json"), str(W / "made.json"), "--stage", f"{NCX}:0", "--stage", f"{NCX}:1", "--stage", f"{NCX}:2", "--tmax", "512"],
@@ -880,8 +882,8 @@ def test_placement() -> None:
 
 def main() -> int:
     W.mkdir(exist_ok=True)
-    if not (W / "toy.gguf").exists():
-        subprocess.run([sys.executable, str(HERE / "make_toy_gguf.py"), str(W / "toy.gguf")], check=True)
+    if not TOY.exists():
+        subprocess.run([sys.executable, str(HERE / "make_toy_gguf.py"), str(TOY), KIND], check=True)
     subprocess.run([sys.executable, str(HERE.parent.parent / "tools" / "ncx_prompts.py"), str(W / "prompts.json")], check=True)
     only = sys.argv[2:]
     for name, f in list(globals().items()):

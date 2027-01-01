@@ -267,6 +267,58 @@ class Nano(unittest.TestCase):
         for part in ("--overlap-mtp decides", "--zero-skip decides", "NCX_IDX_MMA_AMD is gone", "NCX_R4_EXPERTS from your shell is not used"):
             self.assertIn(part, words)
 
+    def test_unsloths_files(self):
+        """--model: the first of the two files, the layers from the engines' plan, and the options Strata's server would leave out for such a file."""
+        plans = {"cuda": (16.0, 15.0), "hip": (32.0, 31.0)}
+        for path, backend in (("build-ncx-cuda-daily/ncx", "cuda"), ("build-ncx-hip-daily/strata-nemochonk", "hip")):
+            card, free = plans[backend]
+            code = f"""#!{sys.executable}
+import json, sys
+if sys.argv[1] == "plan-stages":
+    open({str(self.root / 'asked')!r}, "a").write(" ".join(sys.argv[2:]) + "\\n")
+    print(json.dumps({{"layers": 40, "card_gib": {card}, "budget_gib": {free}, "ranges": [[b, e, e - b, 0, {free} - 2 - 1.25 * (e - b) - 2 * ("--dmtp5" in sys.argv)] for b in range(40) for e in range(b + 1, 41)]}}))
+else:
+    print(json.dumps({{"protocol": 12, "build": "x", "backend": "{backend}", "images": True, "picture_helper": True, "picture_helper_cpu": True, "write_ahead": True, "far_drafter": True}}))
+"""
+            self.write(path, code).chmod(0o755)
+        ista = self.write("models/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF/IQ3_XXS/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf", "")
+        base = self.root / "out/handoff-m0001/nano-hip.json"
+        cfg = json.loads(base.read_text())
+        drafter, pictures = self.write("x/d", ""), self.write("x/NemoChonk-Nano-95B-A7B-Vision.strata", "")
+        base.write_text(json.dumps({**cfg, "args": ["--model", str(ista), "--ctx", "131072"], "model_name": "nemochonk-gsq-rco-iq3_xxs", "nemochonk_dmtp5": str(drafter)}))
+
+        def run(*args):
+            r = self.nano("triple-256k", "--dry-run", *args)
+            return r, json.loads((self.root / "out/nano/triple-256k.json").read_text()) if r.returncode == 0 else {}
+        r, cfg = run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([x for x in cfg["args"] if x in ("--dmtp5", "--vision")], [])  # the server adds them for this file
+        self.assertFalse((self.root / "asked").exists())
+
+        r, _ = run("--model", "ud-q4_k_xl")
+        self.assertIn("no first file", r.stderr)
+        folder = "models/NemoChonk-Nano-95B-A7B-Preview-GGUF/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-0000{}-of-00002.gguf"
+        first = self.write(folder.format(1), "")
+        r, _ = run("--model", "ud-q4_k_xl")
+        self.assertIn("missing: 00002", r.stderr)
+        self.write(folder.format(2), "")
+        sys.path.insert(0, str(REPO / "terminal"))
+        from serve import nemochonk_kind
+        for more, layers in ((), ["9", "18"]), (("--fast",), ["7", "19"]), (("--layers", "6,17,17"), ["6", "17"]), (("--vision", "4070"), ["5", "20"]):
+            r, cfg = run("--model", "UD-Q4_K_XL", *more)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            args = cfg["args"]
+            got = [args[i + 1] for i, x in enumerate(args) if x == "--front-layers"]
+            self.assertEqual(got, layers, more)
+            self.assertEqual((args[args.index("--model") + 1], cfg["model_name"]), (str(first), "nemochonk-ud-q4_k_xl"))
+            self.assertIn("UD-Q4_K_XL", r.stdout)
+            self.assertEqual("planned layers" in r.stdout, "--layers" not in more)
+            started = nemochonk_kind.engine_args(cfg, announce=False)  # what Strata's server really starts
+            for flag, file in ("--dmtp5", drafter), ("--vision", pictures):
+                self.assertEqual([started[i + 1] for i, x in enumerate(started) if x == flag], [str(file)], (flag, more))
+            self.assertEqual(started[:len(args)], args)
+        self.assertIn(str(first), (self.root / "asked").read_text())
+
     def test_every_setting_has_one_name(self):
         """What the engine reads is what ncx_settings.py says, and no name is one of Strata's own."""
         sys.path.insert(0, str(REPO / "mixed_split" / "tools"))

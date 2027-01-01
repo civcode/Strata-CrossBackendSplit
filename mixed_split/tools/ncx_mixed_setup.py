@@ -52,6 +52,11 @@ def kept_args(args: list[str]) -> list[str]:
     return out
 
 
+def without(args: list[str], flag: str) -> list[str]:
+    """`args` without this option and its value."""
+    return [a for i, a in enumerate(args) if a != flag and (i == 0 or args[i - 1] != flag)]
+
+
 def stage_table(exe: str, card: str, model: str, ctx: int, tmax: int, kv: str, drafter: str) -> dict:
     cmd = [exe, "plan-stages", "--model", model, "--ctx", str(ctx), "--tmax", str(tmax), "--kv", kv, *(["--dmtp5", drafter] if drafter else [])]
     env = {**os.environ, "HSA_ENABLE_SDMA": "0", "CUDA_VISIBLE_DEVICES": card, "HIP_VISIBLE_DEVICES": card}

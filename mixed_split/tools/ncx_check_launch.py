@@ -40,6 +40,13 @@ def split_info(exe: str) -> dict:
         return {}
 
 
+def server_completes(model: str) -> bool:
+    """Strata's server adds the drafter and the picture module for Strata's and ISTA-DASLab's files only (nemochonk_kind._is_ncx_model).
+    For any other file, Unsloth's for example, it starts the engine without them and says nothing: they have to be in "args"."""
+    name = model.rsplit("/", 1)[-1].lower()
+    return name.endswith(".strata") or (name.startswith("nemochonk") and "gsq-rco" in name and name.endswith(".gguf"))
+
+
 def problems(cfg: dict, info=split_info) -> list[str]:
     bad: list[str] = []
     args = [str(a) for a in cfg.get("args", [])]
@@ -99,7 +106,11 @@ def problems(cfg: dict, info=split_info) -> list[str]:
             bad.append(f"the drafter: built from {i['build']}, the host from {host['build']}")
         if not cfg.get("nemochonk_dmtp5") and "--dmtp5" not in args:
             bad.append("--draft-exe without a drafter: the config names no nemochonk_dmtp5")
-    if "--vision" in args:
+    if not server_completes(value(args, "--model")):
+        for key, flag in ("nemochonk_dmtp5", "--dmtp5"), ("nemochonk_vision", "--vision"):
+            if cfg.get(key) and value(args, flag) != str(cfg[key]):
+                bad.append(f'for this model file Strata\'s server does not pass on "{key}": "args" needs {flag} with the same file')
+    elif "--vision" in args:
         bad.append('--vision does not belong in "args": name the picture module in "nemochonk_vision"')
     if chats.isdigit() and int(chats) > 0 and host and not host.get("chat_cache"):
         bad.append("this build of the split keeps no conversations in RAM: build it again, or set --conversation-cache-mib 0")

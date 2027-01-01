@@ -190,12 +190,14 @@ bool launch_topk_par(const float* s, int, int32_t* o, int, int T, int k, uint32_
 void launch_topk_det_fast(const float* s, int, int32_t* o, int, int T, int k, cudaStream_t) { topk(s, o, T, k); }
 bool launch_topk_det_fast_mb(const float*, int, int32_t*, int, int, int, cudaStream_t) { return false; }
 bool launch_dsa_indexer_topk_filtered(const bf16*, const bf16*, const bf16*, float*, size_t, int32_t*, int, int, int, int, int, cudaStream_t) { return false; }
+static bool g_iq = true;  // GSQ-RCO experts need two planes of activations, MXFP4 ones (Unsloth) one
+void set_gguf_iq_experts(bool on) { g_iq = on; }
 void launch_routed_experts(const ExpDesc* tab, const int* ids, const float* w, const bf16* z, int T, int K, float, const uint8_t*, ExpertScratch& sc, bf16* o, cudaStream_t) {
     fits("experts, zp", sc.zp, T, 768, 4);
     fits("experts, zh", sc.zh, T, 768, 4);
     fits("experts, y", sc.y, (long)T * K, 768, 4);
     if (sc.h) fits("experts, h", sc.h, (long)T * K, 4096, 4);
-    if (sc.aq) fits("experts, aq", sc.aq, (long)T * K, 8192, 1);
+    if (sc.aq) fits("experts, aq", sc.aq, (long)T * K, g_iq ? 8192 : 4096, 1);
     if (sc.as) fits("experts, as", sc.as, (long)T * K, 32, 4);
     each(T, [=](int t) {
         u64 h = rd(z + (size_t)t * 768);

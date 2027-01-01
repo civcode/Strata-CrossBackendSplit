@@ -2,7 +2,7 @@
 """Start Mistral 5 Nano on several cards:   ./nano triple-256k      (without a name: the list)
 
     ./nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--vision-unload-after 60] [--fast] [--overlap-prefill on|off] [--overlap-mtp off|on]
-                [--drafter r9700-2|4070|r9700-1] [--zero-skip on|off] [--conversation-cache-gib 8] [--layers 14,15,11] [--dry-run]
+                [--drafter r9700-2|4070|r9700-1] [--zero-skip on|off] [--conversation-cache-gib 8] [--layers 14,15,11] [--model iq3_xxs|ud-q4_k_xl|ud-q8_k_xl] [--dry-run]
 
 --vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one
 (--vision-unload-after; below 0: it stays).
@@ -14,6 +14,8 @@
 (about 15 GiB, 0.8 per layer with experts; report m0028: about 3% faster, 5% less energy). Off by default: no card keeps a second copy of its experts.
 --conversation-cache-gib: RAM for conversations you have left, so that going back does not read them again; 0: none.
 --layers: another placement of the 40 layers, in the order of the cards (4070, first R9700, second R9700).
+--model: the quantization. iq3_xxs (default) is ISTA-DASLab's; ud-q4_k_xl and ud-q8_k_xl are Unsloth's with Mistral's own 4-bit experts (53 and
+58 GB, no one R9700 holds them). Their layers are placed by the engine's own plan for the memory that is free now.
 
 Writes the run config to out/nano/NAME.json, checks it, and starts Strata's server with it. Ctrl+C stops it. What the server prints
 is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
@@ -54,6 +56,11 @@ LAYOUTS = {
     "dual-128k": ([AMD_1, AMD_2], [21], 131072, "the 4070 stays off and free"),
 }
 
+MODELS = ("iq3_xxs", "ud-q4_k_xl", "ud-q8_k_xl")
+UNSLOTH = "NemoChonk-Nano-95B-A7B-Preview-GGUF"  # its folder, beside the one of ISTA-DASLab's files
+KEEP_GIB = {"cuda": 0.5, "hip": 2.0}  # what a plan leaves free per card: the 4070 also draws the desktop
+DRAFTER_GIB, ENCODER_GIB = 2.4, 4.4  # in a process of their own beside the layers
+
 FORMER = {"--read-ahead": "--overlap-prefill", "--overlap-read": "--overlap-prefill", "--write-ahead": "--overlap-mtp", "--vision-idle": "--vision-unload-after", "--chats": "--conversation-cache-gib", "two-128k": "dual-128k"}
 
 
@@ -78,9 +85,40 @@ def today(args: list[str]) -> list[str]:
     return out
 
 
-def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "", shell: dict[str, str] | None = None) -> tuple[dict, Path]:
+def find_model(name: str, default: str) -> str:
+    """The model file of --model; Unsloth's come in two files, the first one is named."""
+    if name == MODELS[0]:
+        return default
+    folder = Path(default).parents[2] / UNSLOTH / name.upper()
+    found = sorted(folder.glob("*-00001-of-*.gguf"))
+    if len(found) != 1:
+        stop(f"{name}: no first file (...-00001-of-....gguf) in {folder}")
+    parts = int(found[0].stem.rsplit("-of-", 1)[1])
+    missing = [f"{k:05}" for k in range(1, parts + 1) if not found[0].with_name(found[0].name.replace("-00001-of-", f"-{k:05}-of-")).is_file()]
+    if missing:
+        stop(f"{name}: of its {parts} files these are missing: {', '.join(missing)}. Is the download complete?")
+    return str(found[0])
+
+
+def plan(model: str, stages: list[tuple[str, str]], ctx: int, guests: dict[tuple[str, str], float], drafter: str) -> list[int]:
+    """The workers' layers, from the engine's plan: what fits into the memory that is free now, then the evenest load. `guests`: GiB for the drafter's
+    or the encoder's own process on a card. `drafter`: its file when it is in the host's process."""
+    for exe, card in stages:
+        if not check.split_info(exe).get("backend"):
+            stop(f"{exe} does not say what it is")
+    kinds = [check.split_info(exe)["backend"] for exe, _ in stages]
+    tables = [setup.stage_table(exe, card, model, ctx, 2048, "bf16", drafter if s == len(stages) - 1 else "") for s, (exe, card) in enumerate(stages)]
+    keep = [KEEP_GIB[k] + guests.get(s, 0.0) for k, s in zip(kinds, stages)]
+    fits = setup.cuts(tables, setup.DRAFT_HOLD_GIB if drafter else 0.0, [setup.LAYER_MS[k] for k in kinds], keep=keep)
+    if not fits:
+        stop("no placement of the layers fits into the memory that is free now (" + ", ".join(f"{t['budget_gib']:.1f} GiB" for t in tables) + "). Close other programs on the cards, or give --layers")
+    print(f"nano: planned layers {','.join(map(str, fits[0]['layers']))}, free after that: " + ", ".join(f"{x:.1f} GiB" for x in fits[0]["spare_gib"]), flush=True)
+    return fits[0]["layers"][:-1]
+
+
+def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "", shell: dict[str, str] | None = None, quant: str = MODELS[0]) -> tuple[dict, Path]:
     stages, layers, ctx, _ = LAYOUTS[name]
-    if vision_on == drafter == "4070" and NVIDIA in stages and not own:
+    if quant == MODELS[0] and vision_on == drafter == "4070" and NVIDIA in stages and not own:
         stop("the 4070 has no room for its layers, the drafter and the picture encoder together; give another --vision or --drafter, or fewer layers there with --layers")
     if vision_on == "4070" and NVIDIA in stages:
         layers = [12, 16]  # room for the encoder beside the layers (about 4.4 GiB)
@@ -107,7 +145,26 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
     if chats and not can.get("chat_cache"):
         stop(f"the builds build-ncx-*-{build} keep no chats in RAM; leave out --conversation-cache-gib")
     chats_mib = round((CHATS_GIB if chats is None else chats) * 1024) if can.get("chat_cache") else 0
-    cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", str(module) if module.is_file() and can.get("images") else "", where, idle, chats_mib, (str(ROOT / PLACES[drafter][0].format(build)), PLACES[drafter][1]) if drafter else None)
+    far = (str(ROOT / PLACES[drafter][0].format(build)), PLACES[drafter][1]) if drafter else None
+    pictures = str(module) if module.is_file() and can.get("images") else ""
+    default = check.value([str(x) for x in base["args"]], "--model")
+    model = find_model(quant, default)
+    if model != default:
+        base = {k: model if v == default else v for k, v in base.items()} | {"model_name": "nemochonk-" + quant, "args": [model if x == default else x for x in base["args"]]}
+        if not own:
+            guests: dict[tuple[str, str], float] = {}
+            if far and far != stages[-1]:
+                guests[far] = DRAFTER_GIB
+            if pictures and vision_on != "cpu":
+                card = (str(ROOT / PLACES[vision_on][0].format(build)), PLACES[vision_on][1])
+                guests[card] = guests.get(card, 0.0) + ENCODER_GIB
+            layers = plan(model, stages, ctx, guests, str(base.get("nemochonk_dmtp5") or "") if far in (None, stages[-1]) else "")
+    cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", pictures, where, idle, chats_mib, far)
+    if not check.server_completes(model):  # Strata's server would leave both out
+        for key, flag in ("nemochonk_dmtp5", "--dmtp5"), ("nemochonk_vision", "--vision"):
+            if cfg.get(key):
+                args = setup.without(cfg["args"], flag)
+                cfg["args"] = [*args, flag, str(cfg[key]), *(["--vision-mode", cfg["nemochonk_vision_device"]] if flag == "--vision" else [])]
     cfg["log"] = str(folder / f"{name}.log")
     env, shell = {"NCX_OVERLAP_PREFILL": "1" if ahead else "0", "NCX_OVERLAP_MTP": "1" if write else "0"}, shell or {}  # in the names of today
     if skip == "on" and not knows(stages[-1][0], b"NCX_W2_COLSKIP"):
@@ -130,8 +187,7 @@ def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead
         print("nano: NCX_R4_EXPERTS from your shell is not used: the drafter or the picture encoder needs that room on the 4070", flush=True)
         shell = {k: v for k, v in shell.items() if k != "NCX_R4_EXPERTS"}
     cfg["env"] |= settings.for_build(env | shell, stages[-1][0])  # the shell wins
-    model = Path(check.value(cfg["args"], "--model"))
-    if not model.is_file():
+    if not Path(model).is_file():
         stop(f"the model file is not there: {model}")
     bad = check.problems(cfg)
     if bad:
@@ -215,12 +271,13 @@ def main() -> int:
     ap.add_argument("--zero-skip", choices=("on", "off"), default="off", help="on: decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s (about 15 GiB; report m0028: about 3%% faster, 5%% less energy). Default off: no card keeps a second copy of its experts")
     ap.add_argument("--conversation-cache-gib", type=float, metavar="GIB", help=f"RAM for the conversations you have left, all processes together (default {CHATS_GIB}); 0: every change of the conversation reads it again")
     ap.add_argument("--layers", default="", metavar="N,N,N", help="layers per card, together 40; a card without room for its layers refuses to start")
+    ap.add_argument("--model", type=str.lower, choices=MODELS, default=MODELS[0], help="the quantization: ISTA-DASLab's 3-bit one, or Unsloth's with Mistral's own 4-bit experts and the rest in Q8_0 (ud-q4_k_xl) or BF16 (ud-q8_k_xl)")
     ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
     ap.add_argument("--build", help=f"the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD (default {BUILD}); `win` is the way back")
     a = ap.parse_args(today(sys.argv[1:]))
     if a.fast:
         a.overlap_mtp, a.drafter = a.overlap_mtp or "on", a.drafter or "4070"
-        if a.name == "triple-256k" and a.drafter == "4070" != a.vision:
+        if a.name == "triple-256k" and a.drafter == "4070" != a.vision and a.model == MODELS[0]:
             a.layers = a.layers or FAST_LAYERS
     a.build = a.build or BUILD
     if not a.name:
@@ -235,10 +292,10 @@ def main() -> int:
         print("nano: " + line, flush=True)
     folder = ROOT / "out" / "nano"
     folder.mkdir(parents=True, exist_ok=True)
-    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "", shell)
+    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "", shell, a.model)
     n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
     print(f"nano: {a.name}: {LAYOUTS[a.name][3]}\nnano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
-          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {prefill(cfg, a.overlap_prefill == 'on', a.overlap_mtp == 'on')}; {drafting(cfg, a.drafter)}{'zero-skip on; ' if cfg['env'].get('NCX_W2_COLSKIP') == '1' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {a.model.upper()}; {prefill(cfg, a.overlap_prefill == 'on', a.overlap_mtp == 'on')}; {drafting(cfg, a.drafter)}{'zero-skip on; ' if cfg['env'].get('NCX_W2_COLSKIP') == '1' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
     if a.dry_run:
         return 0
     running = after_run.leftovers()
