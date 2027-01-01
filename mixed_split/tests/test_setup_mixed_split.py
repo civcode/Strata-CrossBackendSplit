@@ -36,9 +36,9 @@ def production_cfg():
                      "--split-skip-if-fits", "--batch", "2", "--prompt-cache", "6"], "parallel": 2}
 
 
-PIPELINED_ENV = {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_C3": "1",
-                 "STRATA_MIXED_CHAIN_GATE": "1", "STRATA_MIXED_FRONT_PRIO": "1", "STRATA_MIXED_KEEP_AWAKE_MS": "1"}
-PLAN = "STRATA_MIXED_PF_PLAN"          # only on the tested cards
+PIPELINED_ENV = {"HSA_ENABLE_SDMA": "0", "STRATA_MTP_STAGE0": "0", "STRATA_MIXED_FRONT_DRAFTER": "1", "STRATA_MIXED_FRONT_OWN_STAGE": "1",
+                 "STRATA_MIXED_DRAFT_GATE": "1", "STRATA_MIXED_FRONT_WINDOW_PRIORITY": "1", "STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS": "1"}
+PLAN = "STRATA_MIXED_PREFILL_CHUNK_COST"          # only on the tested cards
 
 
 def draft(cfg):
@@ -283,7 +283,7 @@ class Config(Base):
         two = production_cfg()
         setup.mixed_split_config(two)
         self.assertNotIn("STRATA_HIP_ADAPT_KERNEL_COPY", two["env"])
-        self.assertNotIn("STRATA_MIXED_RES_PATCH", two["env"])
+        self.assertNotIn("STRATA_MIXED_RESIDENCY_PATCH", two["env"])
 
     def test_prompts_in_smaller_chunks_only_on_the_tested_cards(self):   # report 0190
         def env(cards, gb, own=None, model=None, windows=None):
@@ -315,9 +315,9 @@ class Config(Base):
             cfg = {**generated(cards), "env": dict(own or {})}
             if windows: cfg["args"] += ["--pipeline-windows", windows]
             setup.mixed_split_config(cfg)
-            return cfg["env"].get("STRATA_MIXED_KEEP_AWAKE_MS")
+            return cfg["env"].get("STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS")
         self.assertEqual(env([0, 1]), "1")
-        self.assertEqual(env([0, 1], own={"STRATA_MIXED_KEEP_AWAKE_MS": "0"}), "0")    # turned off by hand: stays off
+        self.assertEqual(env([0, 1], own={"STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS": "0"}), "0")    # turned off by hand: stays off
         self.assertIsNone(env([0, 1], windows="0"))                    # no overlapped windows: nothing to keep awake
         self.assertIsNone(env(0))                                      # one AMD card waits in a kernel
 
@@ -474,7 +474,7 @@ class Config(Base):
         self.assertNotIn("--mmap-experts", cfg["args"])                # the shared arena (report 0118)
         self.assertEqual(setup.flag_value(cfg["args"], "--kv-resident"), "32768")      # VRAM is short here
         self.assertEqual(cfg["env"], {"HSA_ENABLE_SDMA": "0", "STRATA_MIXED_FRONT_DRAFTER": "1",
-                                      "STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RES_PATCH": "1"})
+                                      "STRATA_HIP_ADAPT_KERNEL_COPY": "1", "STRATA_MIXED_RESIDENCY_PATCH": "1"})
 
     def test_quiet_mode_keeps_three_drafts(self):                     # report 0170: serial on 1+2
         self.pick(display=False)
@@ -508,7 +508,7 @@ class Config(Base):
                 setup.mixed_split_config(cfg)
                 self.assertEqual(draft(cfg), ["4", None, None])
                 self.assertEqual({k: cfg["env"][k] for k in own}, own)
-                self.assertNotIn("STRATA_MIXED_C3", cfg["env"])
+                self.assertNotIn("STRATA_MIXED_FRONT_OWN_STAGE", cfg["env"])
 
     def test_a_run_that_did_not_ask_leaves_an_earlier_drafter_where_it_is(self):
         setup.MIXED_CHOICE = None

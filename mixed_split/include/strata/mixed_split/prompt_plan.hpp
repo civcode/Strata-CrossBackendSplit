@@ -9,7 +9,7 @@
 
 namespace strata::mixed_split {
 
-/// STRATA_MIXED_PF_PLAN: the ratio of that rule (what a chunk costs whatever its length, in tokens of reading time).  Unset, 0 or
+/// STRATA_MIXED_PREFILL_CHUNK_COST: the ratio of that rule (what a chunk costs whatever its length, in tokens of reading time).  Unset, 0 or
 /// anything up to 1: off.  "@FILE": the number in FILE, read again at every request (measuring several on one server; a file that
 /// cannot be read is off).
 inline double prompt_plan_ratio(const char* env) {

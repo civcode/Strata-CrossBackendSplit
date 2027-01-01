@@ -6,6 +6,7 @@
 #include "stub_backend.hpp"
 #include "strata/mixed_split/cache_budget.hpp"
 #include "strata/mixed_split/keep_awake.hpp"
+#include "strata/mixed_split/settings.hpp"
 #include "strata/mixed_split/row_check.hpp"
 #include "strata/mixed_split/front_placement.hpp"
 #include "strata/mixed_split/front_runner.hpp"
@@ -731,7 +732,7 @@ void test_host_checkpoints() {
     CHECK(!bad);
 }
 
-// STRATA_MIXED_PF_PLAN (handoff 0190): its value, and when the lent buffers can take the smaller chunks.
+// STRATA_MIXED_PREFILL_CHUNK_COST (handoff 0190): its value, and when the lent buffers can take the smaller chunks.
 void test_finite_check() {
     float v[6] = {0.0f, -1.5f, 3.4e38f, 1e-45f, 65504.0f, -0.0f};
     auto r = count_nonfinite(v, sizeof v);
@@ -1299,7 +1300,7 @@ void test_prefill_ahead() {
     if (backend.calls != want) for (const std::string& c : backend.calls) std::fprintf(stderr, "  call: %s\n", c.c_str());
 }
 
-/// STRATA_MIXED_ROWS_CHECK's checksum: every byte counts, at every length, and rows written over while they are read are seen.
+/// STRATA_MIXED_LOG_CHECKSUMS's checksum: every byte counts, at every length, and rows written over while they are read are seen.
 void test_cache_budget() {   // the conversation cache's automatic size (reports 0172, 0175)
     using strata::mixed_split::auto_cache_mib;
     const auto GiB = [](uint64_t n) { return std::optional<uint64_t>(n << 30); };
@@ -1314,7 +1315,17 @@ void test_cache_budget() {   // the conversation cache's automatic size (reports
     CHECK(auto_cache_mib(8192, GiB(1000), 0, 0, 48) == 16384);
 }
 
-void test_keep_awake() {   // STRATA_MIXED_KEEP_AWAKE_MS
+void test_unknown_settings() {
+    using strata::mixed_split::unknown_settings;
+    const char* env[] = {"PATH=/bin", "STRATA_MIXED_FRONT_DRAFTER=1", "STRATA_MIXED_C3=1", "STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS=1", "STRATA_PF_GEMM=1",
+                         "STRATA_MIXED_ADRAFT_GATE", "STRATA_MIXED_DRAFT_GATES=1", nullptr};
+    const auto u = unknown_settings(env);
+    CHECK(u.size() == 3 && u[0] == "STRATA_MIXED_ADRAFT_GATE" && u[1] == "STRATA_MIXED_C3" && u[2] == "STRATA_MIXED_DRAFT_GATES");
+    const char* none[] = {nullptr};
+    CHECK(unknown_settings(none).empty() && unknown_settings(nullptr).empty());
+}
+
+void test_keep_awake() {   // STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS
     using strata::mixed_split::KeepAwake;
     CHECK(KeepAwake::interval(0.0) == 0.0 && KeepAwake::interval(-1.0) == 0.0 && KeepAwake::interval(1.0) == 1.0);
     CHECK(KeepAwake::interval(0.001) == 0.1);
@@ -1549,6 +1560,7 @@ int main(int argc, char** argv) {
     test_row_check();
     test_cache_budget();
     test_keep_awake();
+    test_unknown_settings();
     test_window_runner();
     test_session_ops();
 

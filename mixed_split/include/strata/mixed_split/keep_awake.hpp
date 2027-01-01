@@ -1,4 +1,4 @@
-// When a card that waits for its next window gets an empty kernel (STRATA_MIXED_KEEP_AWAKE_MS), and how long it waited.
+// When a card that waits for its next window gets an empty kernel (STRATA_MIXED_KEEP_GPU_AWAKE_EVERY_MS), and how long it waited.
 // Times are the host's, in ms.  No GPU call here.
 #pragma once
 

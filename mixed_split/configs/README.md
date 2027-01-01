@@ -42,7 +42,7 @@ same way (with `STRATA_VISION_HIP=ON` for `"gpu": true`). Do not bypass the chec
 Not supported in a mixed split yet: `--batch`, DFlash2. `--pipeline-windows` works since report 0077 (both
 examples run it with `STRATA_PIPELINE_AUTO=0` and `STRATA_MTP_STAGE0=0`, as production does); `STRATA_SPLIT_TIMING=1`
 times the serial and the pipelined windows and every link call (report 0078). Prompt chunks overlap across the link
-since report 0078: the front stage reads chunk c+1 while the first R9700 reads chunk c (`STRATA_MIXED_PF_AHEAD=0`
+since report 0078: the front stage reads chunk c+1 while the first R9700 reads chunk c (`STRATA_MIXED_PREFILL_AHEAD=0`
 turns it off, for A/B runs). `"layer_split": "auto"` works since report 0075: vanilla's search plans the host's cards over
 layers `[front_layers, 48)` (on the test machine, K=31, against the configs' fixed 33). `STRATA_SPLIT_TIMING=1` in the
 environment logs a mixed decode window's parts per request (report 0075).

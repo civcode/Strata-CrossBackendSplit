@@ -1,5 +1,5 @@
 // Mixed split, diagnostics (2026-12-23, report 0171's finding): checksums of what the front stage hands over while a prompt is
-// read, and of the checkpoint parts it saves and restores.  STRATA_MIXED_ROWS_CHECK=1 in both processes; logging only.
+// read, and of the checkpoint parts it saves and restores.  STRATA_MIXED_LOG_CHECKSUMS=1 in both processes; logging only.
 // The front stage holds all its experts on its card, so the same prompt in the same chunks should give the same bits
 // every time, with and without the read ahead past checkpoints: a difference shows where a fault enters.
 #pragma once
@@ -11,7 +11,7 @@
 namespace strata::mixed_split {
 
 inline bool rows_check_on() {
-    static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_ROWS_CHECK"); return v != nullptr && v[0] == '1'; }();
+    static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_LOG_CHECKSUMS"); return v != nullptr && v[0] == '1'; }();
     return on;
 }
 
