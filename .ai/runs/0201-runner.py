@@ -56,7 +56,9 @@ def configs():
         if c.get('layer_split') != {'q4': '27', 'iq3': '32'}[kind]: bad.append('layer_split')
         bad += [f'missing: {Path(p).name}' for p in (c['exe'], o['--front-exe'], o['--native'], o['--pack']) if not Path(p).exists()]
         if bad: stop(f'{name}: ' + '; '.join(bad))
-        q.cut(a, '--eos-ids', 1); q.put(a, '--short-read', str(SEG + 64)); q.put(a, '--prompt-cache', '0')
+        # The serve engine enables its default EOS IDs even when the flag is absent.
+        # An out-of-vocabulary ID keeps all requested generation tokens.
+        q.put(a, '--eos-ids', '2147483647'); q.put(a, '--short-read', str(SEG + 64)); q.put(a, '--prompt-cache', '0')
         if way == 'plain':
             i = 0
             while i < len(a):
