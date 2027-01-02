@@ -34,6 +34,7 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 | Base | upstream `v0.2.47`, commit `03bfd7fa6b43cb5cde8f060b01ffb526eda0d7b3` (since M9, 2026-12-30; before: `v0.2.44`, `464a7bde8`) |
 | Working branch | `feat/mistral-split` |
 | Branches per handoff | `mistral/<topic>` |
+| README and documentation | `mistral/docs` (since 2027-01-02), from the working branch; goes back there on the Human User's word. No code, no handoffs |
 | **The one working directory** | `~/workspace/Strata-MixedGPU-mistral` |
 | Qwen project, read-only here | `~/workspace/Strata-heterogeneous` |
 | Vanilla checkout, read-only | `~/workspace/Strata` |
