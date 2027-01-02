@@ -330,9 +330,9 @@ else:
     def test_every_setting_has_one_name(self):
         """What the engine reads is what ncx_settings.py says, and no name is one of Strata's own."""
         sys.path.insert(0, str(REPO / "mixed_split" / "tools"))
-        from ncx_settings import FORMER
+        from ncx_settings import FORMER, NEW
         code = "".join(p.read_text(encoding="utf-8") for p in sorted((REPO / "engine/src/nemochonk/ncx").iterdir()) if p.is_file())
-        self.assertEqual(sorted(set(re.findall(r'(?:setting(?:_on)?\(|ByPhase \w+\{)"(NCX_\w+)"', code))), sorted(FORMER.values()))
+        self.assertEqual(sorted(set(re.findall(r'(?:setting(?:_on)?\(|ByPhase \w+\{)"(NCX_\w+)"', code))), sorted([*FORMER.values(), *NEW]))
         self.assertEqual(sorted(set(re.findall(r'getenv\("(NCX_\w+)"', code)) & {*FORMER, *FORMER.values()}), [])
 
     def test_long_prompts(self):

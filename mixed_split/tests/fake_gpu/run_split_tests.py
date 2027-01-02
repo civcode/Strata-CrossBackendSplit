@@ -6,6 +6,7 @@ import filecmp
 import json
 import os
 import random
+import re
 import signal
 import shutil
 import subprocess
@@ -502,6 +503,53 @@ def test_chats() -> None:
     b = s.ask(starts[1], 25)[0]
     check(last.split()[5:6] == ["stopped"] and b == want[1] and s.ask(starts[0] + first + corpus[:40], 25)[0] == want[2] and s.resumed > 4300 and s.end() == 0,
           "a prompt stopped half way is not kept, the conversation before it is", f"{last} {s.resumed}")
+
+
+def test_values() -> None:
+    """NCX_CHECK_VALUES: says nothing when all is well, finds one damaged value in any place, and never changes an answer."""
+    corpus = prompts()[3]
+    starts = [corpus[:4300], prompts()[1] + corpus[200:1400]]
+    dmtp = ("--dmtp5", str(W / "toy.strata")) if (W / "toy.strata").exists() else ("--dmtp5", "toy")
+    far = ("--draft-exe", str(NCX), "--draft-gpu", "0")
+
+    def swaps(*args: str, env: dict | None = None) -> tuple[list, list[int], Serve]:
+        s = Serve("--conversation-cache-mib", "8000", *args, env=env)
+        ids, out, kept = [list(x) for x in starts], [], []
+        for turn in range(8):
+            k = turn % 2
+            if turn == 5:
+                ids[k] = ids[k][:len(starts[k])] + corpus[7:40]  # back behind the last answers
+            a = s.ask(ids[k], 20)[0]
+            out.append(a)
+            kept.append(s.resumed)
+            ids[k] += a + corpus[turn * 30:turn * 30 + 40]
+        check(s.end() == 0, "ends by itself", s.err[-300:])
+        return out, kept, s
+
+    on = {"NCX_CHECK_VALUES": "1"}
+    lines = lambda s: [ln for ln in s.err.splitlines() if "] check: " in ln]
+    found = lambda s: [ln for ln in lines(s) if "so far" not in ln]
+    last = lambda s, who: next((ln for ln in reversed(lines(s)) if f"check: {who}: " in ln and "so far" in ln), "")
+    for name, args in {"one process": ("--spec", "1"), "three stages": ("--spec", "1", *front(2, 3)), "drafter of its own": ("--spec", "1", *dmtp, *far, *front(2, 3)),
+                       "windows ahead": ("--spec", "1", *dmtp, *far, *front(2, 3))}.items():
+        more = {"NCX_OVERLAP_MTP": "1"} if name == "windows ahead" else {}
+        want, kept, s = swaps(*args, env=more)
+        check(not lines(s), f"{name}: silent when it is off", str(lines(s)[:2]))
+        got, k, s = swaps(*args, env={**more, **on})
+        who = ["stage 0"] + (["stage 1", "stage 2"] if "--front-exe" in args else []) + (["drafter"] if "--draft-exe" in args else [])
+        check(got == want and k == kept and not found(s), f"{name}: the same answers, nothing found", f"{k} {kept} {found(s)[:3]}")
+        for w in who:
+            ln = last(s, w)
+            n = [int(x) for x in re.findall(r"(\d+) (?:copies|bytes differ|changed in RAM|rows|not finite)", ln)]
+            check(len(n) == 5 and n[0] > 0 and n[1:3] == [0, 0] and n[4] == 0 and (n[3] > 0 or w == "drafter"), f"{name}: {w} has counted its copies and rows", ln or "no line")
+        if name in ("one process", "three stages", "windows ahead"):
+            for w in who:
+                for what, say in {"card": "COPY DIFFERS", "ram": "COPY DIFFERS", "wait": "CHANGED IN RAM", "rows": "NOT FINITE"}.items():
+                    if w == "drafter" and what in ("wait", "rows"):
+                        continue
+                    _, _, s = swaps(*args, env={**more, **on, "NCX_TEST_DAMAGE": f"{w.split()[-1]}:{what}"})
+                    hit = found(s)
+                    check(any(say in x and f"check: {w}: " in x for x in hit), f"{name}: a damaged value in {w}, {what}", str(hit[:3]))
 
 
 def test_agent() -> None:

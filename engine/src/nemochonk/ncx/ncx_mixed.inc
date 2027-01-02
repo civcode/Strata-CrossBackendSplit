@@ -82,6 +82,7 @@ struct NcxMixed {
     bool start_workers(int ctx, int tmax, NcKvType kv, int max_ckpts, std::string& err) {
         n_stages = (int)specs.size() + 1;
         stage = n_stages - 1;
+        ncx::ValueCheck::get().who = std::to_string(stage);
         if (n_stages > ms::kMaxStages) { err = "too many workers"; return false; }
         int at = 0;
         for (size_t s = 0; s < specs.size(); ++s) {
@@ -619,20 +620,24 @@ void NcxMixed::pipe_take(Engine& e, int T) {
 }
 
 void NcxMixed::give_rows(Engine& e, int T) {
+    const auto look = [&](void* rows) { if (ncx::ValueCheck& c = ncx::ValueCheck::get(); c.on) c.look(rows, (size_t)R * H, true, T, e.pos); };
     if (pipe_w) {
         CK(cudaMemcpyAsync(pipe_slot(stage, pipe_w), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
         CK(cudaStreamSynchronize(e.st));
+        look(pipe_slot(stage, pipe_w));
         return;
     }
     if (ahead_i >= 0) {
         CK(cudaMemcpyAsync(ahead_slot(stage), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
         CK(cudaStreamSynchronize(e.st));
+        look(ahead_slot(stage));
         ms::ahead_publish(ring(stage), (uint64_t)ahead_i, e.pos, T);
         return;
     }
     const bool window = window_of(e, T);
     CK(cudaMemcpyAsync(region->slot(window ? ms::window_slot(stage) : ms::prompt_slot(stage)), e.d_streams, (size_t)T * kRowBytes, cudaMemcpyDeviceToHost, e.st));
     CK(cudaStreamSynchronize(e.st));
+    look(region->slot(window ? ms::window_slot(stage) : ms::prompt_slot(stage)));
     in_flight = false;  // (the copy in came earlier on the same stream)
     ms::publish_mark(mark(stage), e.pos, T, window);
 }

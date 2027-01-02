@@ -37,6 +37,18 @@ public:
         }, [](size_t, size_t) {});
     }
 
+#if defined(STRATA_MIXED_SPLIT)
+    /// Reads `card` back and counts the bytes that are not those of `ram`; `first`: where the first one is.
+    Err compare(Ops& ops, const void* card, const void* ram, size_t bytes, size_t& differ, size_t& first) {
+        return run(ops, bytes, [&](size_t at, size_t n) { return ops.to_host(stage_, (const uint8_t*)card + at, n); },
+                   [&](size_t at, size_t n) {
+                       const uint8_t *a = (const uint8_t*)stage_, *b = (const uint8_t*)ram + at;
+                       if (!std::memcmp(a, b, n)) return;
+                       for (size_t i = 0; i < n; ++i) if (a[i] != b[i] && !differ++) first = at + i;
+                   });
+    }
+
+#endif
 private:
     template <class Submit, class Done>
     Err run(Ops& ops, size_t bytes, Submit submit, Done done) {
@@ -63,9 +75,15 @@ private:
 
 #if !defined(NCX_STATE_COPY_TEST)
 #include <cuda_runtime.h>
+#if defined(STRATA_MIXED_SPLIT)
+#include "ncx_value_check.hpp"
+#endif
 
 namespace ncx {
 
+#if defined(STRATA_MIXED_SPLIT)
+inline cudaError_t state_copy_checked(void* dst, const void* src, size_t bytes, cudaStream_t st, bool to_card);
+#endif
 #if defined(STRATA_USE_HIP)
 struct StateCopyOps {
     using Err = cudaError_t;
@@ -83,23 +101,73 @@ inline PinnedCopy<StateCopyOps>& state_copy_stage() {
     return *s;
 }
 inline cudaError_t state_to_host(void* dst, const void* src, size_t bytes, cudaStream_t st) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (ValueCheck::get().on && !ValueCheck::inside()) return state_copy_checked(dst, src, bytes, st, false);
+#endif
     StateCopyOps ops;
     ops.st = st;
     return state_copy_stage().to_host(ops, dst, src, bytes);
 }
 inline cudaError_t state_to_card(void* dst, const void* src, size_t bytes, cudaStream_t st) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (ValueCheck::get().on && !ValueCheck::inside()) return state_copy_checked(dst, src, bytes, st, true);
+#endif
     StateCopyOps ops;
     ops.st = st;
     return state_copy_stage().to_card(ops, dst, src, bytes);
 }
 #else
 inline cudaError_t state_to_host(void* dst, const void* src, size_t bytes, cudaStream_t st) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (ValueCheck::get().on && !ValueCheck::inside()) return state_copy_checked(dst, src, bytes, st, false);
+#endif
     return cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToHost, st);
 }
 inline cudaError_t state_to_card(void* dst, const void* src, size_t bytes, cudaStream_t st) {
+#if defined(STRATA_MIXED_SPLIT)
+    if (ValueCheck::get().on && !ValueCheck::inside()) return state_copy_checked(dst, src, bytes, st, true);
+#endif
     return cudaMemcpyAsync(dst, src, bytes, cudaMemcpyHostToDevice, st);
 }
 #endif
 
+#if defined(STRATA_MIXED_SPLIT)
+struct CheckOps {  // reads back through a pinned buffer of its own, on either backend
+    using Err = cudaError_t;
+    static constexpr Err ok = cudaSuccess;
+    cudaStream_t st = nullptr;
+    Err allocate(void** p, size_t n) { return cudaMallocHost(p, n); }
+    void release(void* p) { (void)cudaFreeHost(p); }
+    Err to_host(void* d, const void* s, size_t n) { return cudaMemcpyAsync(d, s, n, cudaMemcpyDeviceToHost, st); }
+    Err finish() { return cudaStreamSynchronize(st); }
+};
+inline cudaError_t state_copy_checked(void* dst, const void* src, size_t bytes, cudaStream_t st, bool to_card) {
+    static thread_local PinnedCopy<CheckOps>& back = *new PinnedCopy<CheckOps>();  // never destroyed, as the one above
+    ValueCheck& c = ValueCheck::get();
+    ValueCheck::inside() = true;
+    cudaError_t e = to_card ? state_to_card(dst, src, bytes, st) : state_to_host(dst, src, bytes, st);
+    ValueCheck::inside() = false;
+    if (e == cudaSuccess) e = cudaStreamSynchronize(st);  // (on CUDA the copy is still under way)
+    if (e != cudaSuccess || !bytes) return e;
+    void* const card = to_card ? dst : const_cast<void*>(src);
+    const void* const ram = to_card ? src : dst;
+    if (!to_card && c.damage("ram")) ((uint8_t*)dst)[bytes / 2] ^= 0x10;
+    if (to_card && c.damage("card")) {
+        uint8_t wrong = (uint8_t)(((const uint8_t*)src)[bytes / 2] ^ 0x10);
+        if ((e = cudaMemcpy((uint8_t*)dst + bytes / 2, &wrong, 1, cudaMemcpyHostToDevice)) != cudaSuccess) return e;
+    }
+    CheckOps ops;
+    ops.st = st;
+    size_t differ = 0, first = 0;
+    if ((e = back.compare(ops, card, ram, bytes, differ, first)) != cudaSuccess) return e;
+    ++c.copies;
+    c.bytes += bytes;
+    if (!differ) return e;
+    c.differ += differ;
+    c.say("COPY DIFFERS: " + std::to_string(differ) + " of " + std::to_string(bytes) + " bytes after a copy to " + (to_card ? "the card" : "RAM") + ", the first at " + std::to_string(first));
+    return e;
+}
+
+#endif
 }  // namespace ncx
 #endif

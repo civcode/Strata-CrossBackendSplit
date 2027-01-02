@@ -42,6 +42,7 @@ Every change in an upstream file sits inside `#if defined(STRATA_MIXED_SPLIT)`, 
 | `ncx_serve.inc`, a stopped picture | The `DONE` line in the server's order; upstream 0.2.47 has `stopped` two fields too late, so its server does not see the stop |
 | `ncx_main.cu`, `Engine::load`; `ncx_spec2.inc` | A stage keeps its whole attention cache on its card, allocated at the start (since M1); now also against upstream's new cache in RAM for long contexts. Windows of up to 32 rows for copied text (new in 0.2.47) work in a split; with windows started ahead they stay at 8 |
 | `ncx_kernels.cu`, `ncx_kernels.hpp` | `launch_block_copy`: the copy of the recurrent state for the way back |
+| `ncx_value_check.hpp` (new), `ncx_state_copy.hpp`, `ncx_serve.inc`, `ncx_main.cu`, `ncx_mixed.inc`, `ncx_drafter.inc` | `NCX_CHECK_VALUES=1` (diagnosis, off by default; 2027-01-02, not yet run on a card): every copy of saved state is read back and compared with RAM, a stored conversation must not change while it waits, and the rows of every stage must be finite. `NCX_TEST_DAMAGE` for tests |
 | `engine/src/nemochonk/CMakeLists.txt`, `hip/CMakeLists.txt` | The option |
 
 `mixed_split/` differs from the Qwen branch in: protocol 12 (windows started ahead, conversations in RAM, prompts read ahead, layer range, place in the chain, chunk rows, cache format, build

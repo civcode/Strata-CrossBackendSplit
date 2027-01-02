@@ -290,15 +290,15 @@ The list since 2027-01-02. No date; the Human User decides on every step and on 
 | 2 | One NVIDIA card and one R9700 in the start script (the split itself passed with it in m0005) | open |
 | 3 | README and guide, as on `main` | in progress, branch `mistral/docs` |
 | 4 | One night on the `daily` builds without a fault | open |
-| 5 | **Two agents at the same time on one slot:** 180 turns each, the conversations change after every answer. No value that is not finite, no damaged byte after a restore, no mixed-up conversation | plan proposed 2027-01-02, not decided; no handoff |
+| 5 | **Two agents at the same time on one slot:** 180 turns each, the conversations change after every answer. No value that is not finite, no damaged byte after a restore, no mixed-up conversation | handoff m0041 is ready (agreed 2027-01-02); it waits until the Human User says that the cards are free |
 | 6 | Installation from scratch, with two and with three cards | open |
 | 7 | Tag, release text, the table in the README on `main` | open |
 
 **Why step 5:** the Qwen split had non-finite output 3 times in 362 requests in such a test (its report 0203), none with one agent. Its suspect, the
 direct copy from RAM to an AMD card, does not exist here: `ncx_state_copy.hpp` stages both directions, also in the workers and in a drafter of its own.
 But only about 50 stored and 30 restored conversations are on record (m0015), and **`ncx` does not notice non-finite logits:** the choice of the best
-token skips them and returns token 0, sampling then draws from arbitrary tokens, and the request ends as `stop` or `length`. So the test needs a check in
-the engine.
+token skips them and returns token 0, sampling then draws from arbitrary tokens, and the request ends as `stop` or `length`. So the engine has
+a check for the test, off by default: `NCX_CHECK_VALUES=1`.
 
 ## 13. Gates and risks
 

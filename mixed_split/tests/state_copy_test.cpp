@@ -1,6 +1,9 @@
 // The carried pinned copy of saved state (engine/src/nemochonk/ncx/ncx_state_copy.hpp), driven by a fake runtime: no GPU needed.
 // The fake only writes a destination when finish() is called, so reading or reusing the buffer too early shows as wrong bytes.
 #define NCX_STATE_COPY_TEST 1
+#ifndef STRATA_MIXED_SPLIT
+#define STRATA_MIXED_SPLIT 1
+#endif
 #include "ncx_state_copy.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -84,6 +87,22 @@ int main() {
         { Copy c; check(go(c) == 3, "a failed wait is reported"); }
         check(w.releases == 0, "after a failed wait the buffer is left alone");
         std::free(w.buffer);  // (only the test does this)
+        w.in_flight = false;
+    }
+    {   // NCX_CHECK_VALUES: the card is read back and compared
+        World w; W = &w;
+        Copy c;
+        auto card = src;
+        size_t differ = 0, first = 0;
+        check(c.compare(ops, card.data(), src.data(), n, differ, first) == 0 && differ == 0 && w.submits == 3, "equal bytes: nothing differs");
+        for (size_t at : {n - 1, Copy::kPiece, (size_t)77}) {
+            card[at] ^= 1;
+            check(c.compare(ops, card.data(), src.data(), n, differ = 0, first) == 0 && first == at, "the first damaged byte is named, in any piece");
+        }
+        check(differ == 3, "every damaged byte is counted");
+        w.fail_finish = w.finishes + 1;
+        check(c.compare(ops, card.data(), src.data(), n, differ, first) == 3, "a failed read is an error, not a difference");
+        std::free(w.buffer);
         w.in_flight = false;
     }
     std::printf("state copy: %d checks passed\n", g_checks);

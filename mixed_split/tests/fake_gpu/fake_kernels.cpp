@@ -16,7 +16,7 @@
 using bf16 = __nv_bfloat16;
 using u64 = uint64_t;
 namespace {
-u64 mix(u64 h, u64 v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); h *= 0xff51afd7ed558ccdull; return h ^ (h >> 33); }
+u64 mix(u64 h, u64 v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); h *= 0xff51afd7ed558ccdull; return (h ^ (h >> 33)) & 0xBFFFBFFFBFFFBFFFull; }   // finite as bf16 and as f32 (NCX_CHECK_VALUES)
 u64 rd(const void* p) { u64 v; std::memcpy(&v, p, 8); return v; }
 void wr(void* p, u64 v) { std::memcpy(p, &v, 8); }
 u64 id(const void* w) { return w ? mix(rd(w), 1) : 77; }                       // weights by their first bytes (3 floats: 8 bytes do)

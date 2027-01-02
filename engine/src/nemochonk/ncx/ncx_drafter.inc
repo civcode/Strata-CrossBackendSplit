@@ -223,6 +223,7 @@ static int draft_worker(const std::string& model, const std::string& path) {
         return 1;
     }
     g_trace.role = "drafter";
+    ncx::ValueCheck::get().who = "drafter";
     NcxMixed mx;
     mx.model = model;
     mx.stage = 0;
@@ -300,6 +301,7 @@ static int draft_worker(const std::string& model, const std::string& path) {
                     at += n;
                 }
                 CK(cudaStreamSynchronize(e.st));
+                if (ncx::ValueCheck& v = ncx::ValueCheck::get(); v.on) v.totals(c.op == (int)ms::DraftOp::Save ? "stored the cells of" : "restored the cells of", c.cell);
                 break;
             }
         }

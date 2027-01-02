@@ -30,6 +30,10 @@ FORMER = {  # former name: name
     "NCX_DRAFT_TEST_DIE": "NCX_TEST_DRAFTER_DIE",
     "NCX_DRAFT_TEST_HANG": "NCX_TEST_DRAFTER_HANG",
 }
+NEW = (  # since 2027-01-02, never had another name
+    "NCX_CHECK_VALUES",  # 1: compare every copy of saved state and look for values that are not finite (diagnosis)
+    "NCX_TEST_DAMAGE",  # tests: damage one value on purpose
+)
 TODAY = {new: old for old, new in FORMER.items()}
 BY_OPTION = {"NCX_OVERLAP_PREFILL": "--overlap-prefill", "NCX_OVERLAP_MTP": "--overlap-mtp", "NCX_W2_COLSKIP": "--zero-skip"}  # ./mistral5-nano always sets these itself
 GONE = ("NCX_IDX_MMA_AMD",)

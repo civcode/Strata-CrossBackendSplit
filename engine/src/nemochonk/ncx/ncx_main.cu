@@ -7988,6 +7988,17 @@ void Engine::forward(const int* ids, int T) {
     else nc_wide_read_rmsnorm(d_streams, readout, final_norm, d_final_h, T, H, R, EPS, st, pack.is_gguf, nullptr);
     pmark("lastnorm");
     pflush();
+#if defined(STRATA_MIXED_SPLIT)
+    if (ncx::ValueCheck& c = ncx::ValueCheck::get(); c.on) {
+        static thread_local std::vector<bf16>& h = *new std::vector<bf16>();
+        h.resize((size_t)T * H);
+        ncx::ValueCheck::inside() = true;  // (a plain copy: on AMD through the pinned buffer, and not compared itself)
+        CK(ncx::state_to_host(h.data(), d_final_h, h.size() * 2, st));
+        ncx::ValueCheck::inside() = false;
+        CK(cudaStreamSynchronize(st));
+        c.look(h.data(), (size_t)H, false, T, pos);
+    }
+#endif
     pos += T;
     if (tl_on && T == 1 && !tl_ev.empty()) {
         CK(cudaStreamSynchronize(st));

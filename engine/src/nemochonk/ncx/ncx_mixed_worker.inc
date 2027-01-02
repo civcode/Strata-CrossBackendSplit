@@ -316,6 +316,7 @@ static void ncx_worker_streams() {
 
 static int run_front_stage(Engine& e, NcxMixed& mx, int max_ckpts) {
     g_trace.role = "stage-" + std::to_string(mx.stage);
+    ncx::ValueCheck::get().who = std::to_string(mx.stage);
     std::string err;
     ms::LinkIdentity theirs;
     ms::SharedRegion region;

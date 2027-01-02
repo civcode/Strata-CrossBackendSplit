@@ -145,6 +145,14 @@ struct NcxParkedConv {
 #if defined(STRATA_MIXED_SPLIT)
     int64_t id = 0;
     size_t elsewhere = 0;  // the workers' parts
+    uint64_t sum = 0;      // NCX_CHECK_VALUES: the bytes as they were stored
+    uint64_t sum_now() const {
+        ncx::StateSum s;
+        s.add(dsa_kv.data(), dsa_kv.size());
+        s.add(mtp_ring.data(), mtp_ring.size());
+        for (const auto& c : ckpts) { s.add(c.blob.data(), c.blob.size()); s.add(c.hprev.data(), c.hprev.size() * 2); s.add(c.toks.data(), c.toks.size() * sizeof(int)); }
+        return s.h;
+    }
 #endif
     size_t total_bytes() const {
         size_t bytes = dsa_kv.size() + mtp_ring.size() + toks.size() * sizeof(int);
@@ -293,10 +301,23 @@ static void ncx_park_save(Engine& e, NcxParkedConv& p, const std::vector<int>& l
         p.mtp_w = 0;
     }
     CK(cudaStreamSynchronize(e.st));
+#if defined(STRATA_MIXED_SPLIT)
+    if (ncx::ValueCheck& c = ncx::ValueCheck::get(); c.on) {
+        p.sum = p.sum_now();
+        if (std::vector<uint8_t>& v = p.dsa_kv.empty() ? p.ckpts.back().blob : p.dsa_kv; !v.empty() && c.damage("wait")) v[v.size() / 2] ^= 0x10;  // (few layers: no attention among them)
+        c.totals("stored", len);
+    }
+#endif
 }
 
 static bool ncx_park_restore(Engine& e, const NcxParkedConv& p, const NcxCkpt& ck, size_t& h2d_bytes_out) {
     const int pc = (int)ck.toks.size();
+#if defined(STRATA_MIXED_SPLIT)
+    if (ncx::ValueCheck& c = ncx::ValueCheck::get(); c.on && p.sum_now() != p.sum) {
+        ++c.changed;
+        c.say("CHANGED IN RAM: the conversation of " + std::to_string(p.saved_len) + " tokens, while it waited");
+    }
+#endif
     e.reset();
     e.mtp.reset_ring(0);
     if (e.kv_elastic) {
@@ -385,6 +406,9 @@ static bool ncx_park_restore(Engine& e, const NcxParkedConv& p, const NcxCkpt& c
     ncx_ckpt_restore(e, ck);
     h2d_bytes += ck.blob.size() + (ck.mtp_ok ? ck.hprev.size() * 2 : 0);
     h2d_bytes_out = h2d_bytes;
+#if defined(STRATA_MIXED_SPLIT)
+    if (ncx::ValueCheck& c = ncx::ValueCheck::get(); c.on) c.totals("restored", pc);
+#endif
     return true;
 }
 
