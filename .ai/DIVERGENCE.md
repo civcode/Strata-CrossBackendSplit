@@ -53,7 +53,7 @@ Tools for `ncx` in `mixed_split/tools/`: `ncx_mixed_setup.py` (cuts and run conf
 
 Names: `mixed_split/tools/ncx_settings.py` has every setting with its former name (renamed on 2026-12-31). The engine reads today's names only (`setting.hpp`; an empty value counts as not set), `./mistral5-nano` translates for the shell and for older builds. Upstream's own names are not changed.
 
-`README.md` is this project's; upstream's is `README.upstream.md`, unchanged: on an upstream update, its `README.md` goes there. New pictures: `docs/media/mistral5-nano-*.svg`; `cross-backend-reading-*.svg` and `status-developer-verified.svg` are from `main`.
+`README.md` follows the one on `main`; upstream's is `README.upstream.md`, unchanged: on an upstream update, its `README.md` goes there. From `main`, unchanged: `docs/media/cross-backend-*.svg`, `docs/media/status-*.svg`. `mixed_info.py` is `main`'s with upstream's new folders; `amd_cards.py` holds the two functions that `main` has in `tools/strata_bench.py`.
 
 Switches: `NCX_STAGE_TIMES=1` prints the time per stage after every request, `NCX_WORKER_TIMEOUT_MS` bounds one reply
 (default 120,000), loading may take 30 minutes.

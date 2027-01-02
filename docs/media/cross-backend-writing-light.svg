@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="436" viewBox="0 0 880 436" role="img" aria-labelledby="t d" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif">
 <title id="t">Writing an answer: start the next round before the check is finished</title>
-<desc id="d">The drafter guesses a few words. The NVIDIA side computes the first layers for them; the AMD side computes the rest and checks the guesses. With --fast the next round starts before the check is finished. If all guesses were right it continues, otherwise it is undone and starts again from the correct words.</desc>
+<desc id="d">The drafter guesses a few words. The NVIDIA side computes the first layers for them; the AMD side computes the rest and checks the guesses. With two or more AMD cards the next round starts before the check is finished. If all guesses were right it continues, otherwise it is undone and starts again from the correct words.</desc>
 <defs>
 <marker id="l" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#818b98"/></marker>
 <marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7a4fe0"/></marker>
@@ -37,5 +37,5 @@
 <rect x="530" y="332" width="330" height="64" rx="8" fill="#eff1f3" stroke="#818b98" stroke-width="1.5"/>
 <text x="695.0" y="360.0" font-size="16" text-anchor="middle" fill="#3b4149" font-weight="600">No: undo round 2</text>
 <text x="695.0" y="379.0" font-size="13" text-anchor="middle" fill="#3b4149">start again after the last correct word</text>
-<text x="14" y="424" font-size="13" text-anchor="start" fill="#59636e">Dashed: started on a guess. Used with --fast; without it, round 2 starts after the check.</text>
+<text x="14" y="424" font-size="13" text-anchor="start" fill="#59636e">Dashed: started on a guess. Used with two or more AMD cards; with one, round 2 starts after the check by default.</text>
 </svg>

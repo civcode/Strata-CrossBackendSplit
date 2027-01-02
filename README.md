@@ -1,245 +1,211 @@
-# Strata-CrossBackendSplit for Mistral 5 Nano
+# Strata-CrossBackendSplit
 
-**Run Mistral 5 Nano on NVIDIA and AMD graphics cards at the same time.**
+**Run one AI model on NVIDIA and AMD graphics cards at the same time.**
 
 Strata-CrossBackendSplit is a fork of [Strata](https://github.com/Niko1221/Strata), a local inference engine. It runs one
-model across CUDA and HIP. This branch does it for **Mistral 5 Nano** (`NemoChonk-Nano-95B-A7B-Preview`), based on
-Strata 0.2.47. For Qwen3.8-Flash-Next, see the
-[main branch](https://github.com/civcode/Strata-CrossBackendSplit).
+model across CUDA and HIP.
 
 > [!IMPORTANT]
-> **In development.** It is in use on the developer's machine, Linux only. There is no automatic setup for other
-> systems yet: the engines are built and configured by hand, see [Getting started](#getting-started).
+> **In development.** This branch is for Mistral 5 Nano (`NemoChonk-Nano-95B-A7B-Preview`). Linux only, tested on one
+> machine. See **[docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md)** for installation and limits.
 
 ## Why split across backends
 
-- **The whole model in graphics memory.** The VRAM of all cards counts. The 3-bit model (37 GB) doesn't fit on one 32 GB
-  card; on three cards there is also room for 4-bit files of 53 GB.
-- **Less RAM.** No experts stay in RAM. In a test with the 3-bit model, the split used about 10 GiB of RAM and a single
-  32 GB card about 38 GiB.
+- **More memory for the model.** The VRAM of all cards counts.
 - **Each card uses its own backend.** The NVIDIA card runs CUDA and the AMD cards run HIP, each with the code written for
   it, instead of one common backend for both.
-- **The load is shared.** Each card does part of the work and stays quieter than one card that does everything.
+- **The cards work at the same time.** They overlap when reading prompts and can also overlap when generating tokens.
 
-It isn't always faster: in its default setting, the split generates tokens at about the speed of one Radeon AI PRO R9700.
-See [Performance](#performance).
+It helps most when a model doesn't fit on one card. The experts that don't fit stay in RAM, and that slows down both
+prompt processing and token generation. If the model does fit, the fastest card alone can be just as fast.
 
 ## How it works
 
-Each card computes some of the model's 40 layers and hands its intermediate results to the next card. The NVIDIA card
-computes the first layers, the AMD cards compute the rest. Every card has a process of its own, built for its backend.
+Strata can already split a model's layers over several cards of one make. The cross-backend split, called *mixed split*
+in the code and the documents, extends this across makes: the NVIDIA card computes the first layers and hands its
+intermediate results to the AMD cards, which compute the rest.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mistral5-nano-overview-dark.svg">
-  <img alt="Overview of the split. The NVIDIA card computes the first layers and puts its intermediate results into shared memory. The next AMD cards compute their layers and hand their results on in the same way. The last AMD card computes the last layers and the output head. Its generation loop keeps the correct words, the drafter guesses the next ones, and a control link carries them and the commands to the other cards." src="docs/media/mistral5-nano-overview-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-overview-dark.svg">
+  <img alt="Overview of the mixed split. The NVIDIA cards compute the first layers and put their intermediate results into shared memory. The AMD cards compute the other layers, and the output head on the last AMD card computes the words. The generation loop keeps the correct words and starts the next round: the results for the next guess go through shared memory to the drafter on the NVIDIA side, which guesses the next words. A control link carries commands and replies between the two processes." src="docs/media/cross-backend-overview-light.svg">
 </picture>
 
-The **drafter** is a small extra part of the model that guesses the next words. The **generation loop** checks the
-guesses and keeps the correct ones. The drafter normally runs on the last card and can be moved to any other.
+The two sides are connected by shared memory, which both can read and write, and by a control link for commands and
+replies. The exact paths are in the [specification](.ai/design/mistral-split-specification.md).
 
-All layers of a card, with all their experts, must fit into its VRAM. If they don't, the engine refuses to start.
+The **drafter** is a small extra part of the model that guesses the next words. The **generation loop** checks the
+guesses and keeps the correct ones.
+
+The design allows one or more cards on each side. This version supports one NVIDIA card and one or more AMD cards;
+support for several NVIDIA cards is planned.
+
+The pictures on this page show the split for Qwen3.8-Flash-Next. Other models use the same idea, but details can differ.
 
 ## Keeping every card busy
 
-**Prompt processing.** A long prompt is read in parts. While one card works on part 1, the card before it already
-computes part 2. This is on by default.
+Splitting a model over cards only pays off if no card waits for another. The mixed split overlaps their work in the
+two places where it matters.
+
+**Prompt processing.** A long prompt is read in parts. While the AMD cards work on one part, the NVIDIA card
+already computes the next, using two buffers in turn.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-reading-dark.svg">
   <img alt="Prompt processing: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/cross-backend-reading-light.svg">
 </picture>
 
-**Token generation.** Strata guesses a few words ahead and then checks the guesses all at once, which is faster than
-producing one word at a time. By default, the cards take turns here, which keeps them cool and quiet. With `--fast`, the
-next round starts before the current check is finished. If the check confirms the guesses, this early start is kept; if
-not, it is undone.
+**Token generation.** Strata guesses a few words ahead and then checks the guesses all at once, which is much
+faster than producing one word at a time. It can also start the next round of guesses before the current check is
+finished. If the check confirms the guesses, this early start is kept; if not, it is undone. For Mistral 5 Nano it is an
+option that is off by default, and the next round starts after the check.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mistral5-nano-writing-dark.svg">
-  <img alt="Token generation with --fast: round 2 starts on the NVIDIA card while the AMD cards still check the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/mistral5-nano-writing-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-writing-dark.svg">
+  <img alt="Token generation: round 2 starts on the NVIDIA card while the AMD card still checks the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/cross-backend-writing-light.svg">
 </picture>
 
 ## Performance
 
-Measured on one machine with an RTX 4070 Ti SUPER and two Radeon AI PRO R9700, `GSQ-RCO-IQ3_XXS`, 256K context. The
-test repeats 40 requests of a real coding session with about 165,000 to 200,000 tokens of context.
+Benchmark results are in preparation and will be published here. To measure your own system, see
+[Benchmarking](#benchmarking).
 
-| | One R9700 | Three cards, default | Three cards, `--fast` |
-| --- | --- | --- | --- |
-| Thinking | 114 tok/s | 113 tok/s | 120 tok/s |
-| Tool calls | 181 tok/s | 184 tok/s | 203 tok/s |
-| Power of all cards | 262 W | 283 W | 365 W |
-| R9700 fans | 56–58% | 27–28% | 29–32% |
-| Hottest R9700 (hotspot, peak) | 100 °C | 97 °C | 105 °C |
-| Sound level while generating | 52 dB(A) | 43 dB(A) | 43 dB(A) |
+## Models
 
-These are averages of two or three runs. The answers differ from run to run, so differences of a few percent mean little.
-The sound level depends on the case and the room.
-
-Prompt processing on three cards, default setting, nothing cached:
-
-| Prompt | Speed | Time to the first token |
+| Model | Status | How to get it |
 | --- | --- | --- |
-| 64K | 9,750 tok/s | 7 s |
-| 128K | 9,460 tok/s | 14 s |
-| 196K | 9,090 tok/s | 22 s |
-| 256K | 8,590 tok/s | 31 s |
+| Qwen3.8-Flash-Next | Preview | Follow [Getting started](https://github.com/civcode/Strata-CrossBackendSplit#getting-started) on the main branch |
+| Mistral 5 Nano | In development | Not ready for general use yet; this branch, see [Getting started](#getting-started) |
 
-Details: [generation](.ai/reports/report-m0037.md), [prompt processing](.ai/reports/report-m0030.md).
-
-## Model files
-
-| File | Size | Status |
-| --- | --- | --- |
-| [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF) `GSQ-RCO-IQ3_XXS` | 37.0 GB | In daily use, recommended |
-| ISTA-DASLab `GSQ-RCO-IQ2_XS` | 31.1 GB | Used for tests |
-| ISTA-DASLab `GSQ-RCO-IQ3_S` | 40.0 GB | Tested briefly, on two R9700 |
-| [Unsloth](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF) `UD-Q4_K_XL` | 53.4 GB | Works on three cards; generates about 25% slower than `IQ3_XXS` and reads prompts about a third slower |
-| Unsloth `UD-Q8_K_XL` | 58 GB | Not tested yet |
-
-The split also supports pictures, the drafter (DMTP5) and a cache in RAM for earlier conversations.
+Each model has its own engine in Strata, so the split is built and tested for each one separately.
 
 ## Hardware compatibility
 
-| NVIDIA | AMD | OS | CUDA | ROCm | Status |
-| --- | --- | --- | --- | --- | --- |
-| RTX 4070 Ti SUPER | 2× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | <img src="docs/media/status-developer-verified.svg" alt="Developer verified"> |
-| RTX 4070 Ti SUPER | 1× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | Passed its tests with an earlier version ([report](.ai/reports/report-m0005.md)) |
+Strata-CrossBackendSplit is developed on a single workstation. Reports from other systems help us learn which
+combinations of cards work, and every contribution is appreciated.
 
-If you try another combination, please tell us how it went in the issue
-**[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues/1)**. Name the model, your cards
-and the versions of CUDA and ROCm. Results from systems where something did not work are equally valuable.
+| Model | NVIDIA | AMD | OS | CUDA | ROCm | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen3.8-Flash-Next | RTX 4070 Ti SUPER | 1× or 2× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | <img src="docs/media/status-developer-verified.svg" alt="Developer verified"> |
+| Any | RTX 5080 | R9700 | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
+| Any | RTX 3090 | RX 7900 XTX | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
+| Any | RTX 4090 | RX 9070 XT | – | – | – | <img src="docs/media/status-wanted.svg" alt="Wanted"> |
+
+The "Wanted" rows are examples. Any other combination of NVIDIA and AMD cards is just as welcome.
+
+**Share your results**
+
+1. Run `python3 mixed_split/tools/mixed_info.py --hardware`. It prints your model, cards and software
+   versions.
+2. Post the output in the pinned issue
+   **[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues/1)** and tell us how it went.
+
+The output contains no serial numbers, and user names, computer names and home folders are replaced. Results from
+systems where something did not work are equally valuable.
 
 ## Getting started
-
-These are the steps used on the developer's machine. They have not been tried on another system yet, so expect to adapt
-them.
 
 **Requirements**
 
 | | |
 | --- | --- |
 | Operating system | Linux |
-| Graphics cards | One NVIDIA card and at least one AMD card, with enough VRAM together for the whole model |
-| Software | NVIDIA driver, CUDA toolkit, AMD `amdgpu` driver, ROCm, CMake, Ninja |
+| Graphics cards | One NVIDIA card and at least one AMD card |
+| Drivers | NVIDIA driver, AMD `amdgpu` driver |
+| Software | ROCm, CUDA toolkit, CMake, Ninja |
+| Memory | Tested with 64 GB of RAM |
 
-> [!IMPORTANT]
-> - Keep `HSA_ENABLE_SDMA=0` in every run. It avoids a known fault in the AMD driver.
-> - Stop the server with Ctrl+C once and allow it to finish. Terminating it with `kill -9` can leave the graphics driver
->   in an unstable state.
-
-**1. Get the code**
+**Installation**
 
 ```sh
 git clone --branch feat/mistral-split https://github.com/civcode/Strata-CrossBackendSplit.git
 cd Strata-CrossBackendSplit
 ```
 
-**2. Build both engines**
+Setup can't install the cross-backend split for Mistral 5 Nano yet. Continue with
+[Build by hand](docs/MIXED_SPLIT.md#build-by-hand): you build both engines, let setup download the model and write the
+configuration with a tool.
 
-Set the paths and the two architectures for your system: `gfx1201` is the R9700, `89` the RTX 40 series.
+**Using existing files**
 
-```sh
-export PATH=/opt/rocm/bin:$PATH
-cmake -G Ninja -S engine/src/nemochonk/hip -B build-ncx-hip-daily -DCMAKE_BUILD_TYPE=Release \
-    -DSTRATA_MIXED_SPLIT=ON -DNC_HIP_ARCH=gfx1201 -DCMAKE_PREFIX_PATH=/opt/rocm
-cmake --build build-ncx-hip-daily --target ncx
-
-cmake -G Ninja -S engine/src/nemochonk -B build-ncx-cuda-daily -DCMAKE_BUILD_TYPE=Release \
-    -DSTRATA_MIXED_SPLIT=ON -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
-cmake --build build-ncx-cuda-daily --target ncx
-```
-
-**3. Run Strata's setup for one AMD card**
-
-It downloads the model, the drafter and the Python packages, and writes a configuration for one card.
+If you already have a Strata installation or the model files, setup can use them instead of downloading them again. Add
+these options to the setup command. Without them, setup may move model files it finds in other Strata folders on the same
+drive.
 
 ```sh
-./setup.sh --setup --no-start --family nemochonk --model GSQ-RCO-IQ3_XXS \
-    --backend hip --gpu 0 --vision no --context 131072
+./setup.sh --setup \
+    --data-dir ~/Strata-data \
+    --gguf-dir ~/models/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF/IQ3_XXS
 ```
-
-If you already have the model file, add `--gguf-dir` with its folder.
-
-**4. Write the configuration for all cards**
-
-Name the cards in the order of the layers, NVIDIA first. The number after the colon is the card's number in CUDA or HIP.
-Leave out the last line if you have one AMD card. The tool checks how much memory is free and chooses the layers.
-
-```sh
-mkdir -p out
-python3 mixed_split/tools/ncx_mixed_setup.py config \
-    terminal/strata-nemochonk-gsq-rco-iq3_xxs.json out/mistral5-nano-split.json --ctx 131072 \
-    --stage "$PWD/build-ncx-cuda-daily/ncx:0" \
-    --stage "$PWD/build-ncx-hip-daily/strata-nemochonk:0" \
-    --stage "$PWD/build-ncx-hip-daily/strata-nemochonk:1"
-```
-
-The first file is the one that setup wrote in step 3. The planned times per layer are those of the developer's cards; for
-others, see `python3 mixed_split/tools/ncx_mixed_setup.py --help`.
-
-**5. Start the server**
-
-```sh
-HSA_ENABLE_SDMA=0 NCX_DSA_FILTER=0 NCX_IDX_TILE=64 \
-    terminal/.venv/bin/python terminal/serve/server.py \
-    --engine strata --config out/mistral5-nano-split.json --port 8080
-```
-
-The two `NCX_` settings make long prompts faster. The server offers an OpenAI-compatible API at
-`http://127.0.0.1:8080/v1`.
-
-## The start command `mistral5-nano`
-
-On the developer's machine, one command writes the configuration, checks it and starts the server:
-
-```sh
-./mistral5-nano triple-256k           # default: quiet, even load
-./mistral5-nano triple-256k --fast    # faster, more power
-```
-
-**It doesn't work on other systems yet:** the cards, the number of layers and the location of the base configuration are
-fixed in the script.
 
 | Option | Purpose |
 | --- | --- |
-| `--fast` | Starts the next round early and moves the drafter to the NVIDIA card |
-| `--model ud-q4_k_xl` | Selects another model file |
-| `--layers 14,14,12` | Sets the layers per card |
-| `--drafter`, `--vision` | Choose the card for the drafter and for reading pictures |
-| `--conversation-cache-gib 8` | Sets the RAM for earlier conversations; `0` switches the cache off |
-| `--dry-run` | Writes and checks the configuration without starting |
+| `--data-dir` | The `Strata-data` folder of an existing installation |
+| `--gguf-dir` | The folder with the model's GGUF files, under their original names |
 
-`./mistral5-nano --help` lists all options.
+See [Use model files you already have](docs/MIXED_SPLIT.md#use-model-files-you-already-have) for details.
+
+> [!IMPORTANT]
+> - Keep `HSA_ENABLE_SDMA=0`, which the tool writes to the configuration. It avoids a known fault in the AMD driver.
+> - Stop the server with Ctrl+C and allow it to finish. Terminating it with `kill -9` can leave the graphics driver in
+>   an unstable state.
+
+**Further information**
+
+- [Mixed split guide](docs/MIXED_SPLIT.md): installation, start and limits
+- [Build by hand](docs/MIXED_SPLIT.md#build-by-hand): the exact build commands for both engines
+- [Architecture](https://github.com/civcode/Strata-CrossBackendSplit/blob/main/docs/ARCHITECTURE.md#two-builds-two-processes): why the mixed split uses two separate builds
 
 ## Benchmarking
 
-Strata's benchmark can measure a server that is already running:
+`tools/bench.sh` measures the performance of your installation and saves a report that you can share.
 
 ```sh
-terminal/.venv/bin/python terminal/tools/strata_bench.py --url http://127.0.0.1:8080
+tools/bench.sh
 ```
 
-It uses short answers without thinking and does not reflect sustained use with a coding agent. The numbers under
-[Performance](#performance) come from a recorded coding session instead.
+The standard run measures short chat requests, prompts of about 4,000 and 16,000 tokens, and a short agent session. It
+takes about 3 to 10 minutes after the model has loaded. For consistent results, close other applications first.
+
+| Option | Purpose |
+| --- | --- |
+| `--long` | Adds a prompt of about 32,000 tokens |
+| `--config strata-<model>.json` | Selects a configuration (default: the most recent one) |
+| `--runs 1` | Runs each test once instead of three times |
+| `--compare bench/results/<folder>` | Compares the results with an earlier report |
+
+Example with the longer prompt:
+
+```sh
+tools/bench.sh --config strata-<model>.json --long
+```
+
+**Notes**
+
+- If a Strata server is already running on the configured port, the benchmark uses it with its current settings.
+- Prompts that exceed the configured context are skipped.
+- Prompt speeds are representative of long inputs. Generation speeds are based on short answers without thinking and do
+  not reflect sustained use with a coding agent.
+
+Reports are saved in `bench/results/`. User names, computer names and home folders are replaced; please review a report
+before sharing it. See [Community benchmarks](docs/COMMUNITY_BENCHMARKS.md#run-the-benchmark) for all tests and options.
 
 ## Contributing
 
-Pull requests are welcome, and so are issues that come with logs and the steps to reproduce them.
-[.ai/PROJECT.md](.ai/PROJECT.md) has the project's rules.
+Pull requests are welcome, and so are issues that come with logs and the steps to reproduce them;
+`python3 mixed_split/tools/mixed_info.py` collects what is needed. The [specification](.ai/design/mistral-split-specification.md)
+explains how it works, and [.ai/PROJECT.md](.ai/PROJECT.md) has the project's rules.
 
 ## Learn more
 
 | | |
 | --- | --- |
-| [Specification](.ai/design/mistral-split-specification.md) | How the split works inside |
-| [Roadmap](.ai/design/mistral-split-roadmap.md) | The milestones and what each one had to prove |
-| [Changes to Strata](.ai/DIVERGENCE.md) | Every difference from the original, file by file |
+| [docs/MIXED_SPLIT.md](docs/MIXED_SPLIT.md) | Installation, start, limits |
+| [docs/TEST_SETUP.md](https://github.com/civcode/Strata-CrossBackendSplit/blob/main/docs/TEST_SETUP.md) | The test machine, its configuration and stability record |
+| [Specification](.ai/design/mistral-split-specification.md) | How it works inside: what is reused, what is added, how the pipelining works |
 | [.ai/](.ai/) | The development record: every plan, handoff and report |
 | [README.upstream.md](README.upstream.md) | The README of the original Strata: models, the desktop app, the API, other backends |
 
-The split was developed with AI assistance: a chat AI wrote most of the code, the plans and the reviews; a coding agent
-built, ran and measured it on the test machine; a person set the goals and made the decisions.
+The mixed split was developed with AI assistance: a chat AI wrote most of the code, the plans and the reviews; a
+coding agent built, ran and measured it on the test machine; a person set the goals and made the decisions.
 
-Strata is by Niko1221 and the Strata contributors, under the MIT licence; see [LICENSE](LICENSE). Mistral 5 Nano is a
-model by Mistral AI with a licence of its own.
+Strata is by Niko1221 and the Strata contributors, under the MIT licence; see [LICENSE](LICENSE).

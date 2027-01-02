@@ -83,6 +83,9 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
   document "Mistral 5 Nano (`NemoChonk-Nano-95B-A7B-Preview`)". "NemoChonk" alone is the family, with the larger Flash. `nemochonk` and
   `ncx` in commands, files and code are Strata's and stay. The start script is `mistral5-nano`; `nano` is a link to it. Reports and
   handoffs from before keep their wording.
+- **One project, one README (the Human User, 2027-01-02):** `README.md` is the one on `main`: same structure, wording, pictures, model
+  table and hardware table. A passage differs only where it would be false or a command would not run for Mistral 5 Nano. No benchmark
+  results in it yet.
 - **The Human User's daily start is `./mistral5-nano NAME`** (`./nano NAME` still works). Handoffs that need another engine build into other folders than
   `build-ncx-hip-vision` and `build-ncx-cuda-vision` (before 2026-12-29: `...-split`, kept as the way back); a new version for `nano` is a step of its own, on his word.
 - **Never use the `"exe"` that setup writes for AMD:** with `--backend hip` it installed a CUDA engine here (report

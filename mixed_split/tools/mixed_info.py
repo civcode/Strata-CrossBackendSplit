@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""MixedGPU facts for a report: the machine, both engines' builds, the run config and what the last server log says.
+"""The mixed split's facts for a report: the machine, both engines' builds, the run config and what the last server log says.
 
+    python3 mixed_split/tools/mixed_info.py --hardware         # only the model, cards, drivers and versions, for the hardware issue
     python3 mixed_split/tools/mixed_info.py                    # the newest strata-*.json here, its log
     python3 mixed_split/tools/mixed_info.py --config strata-x.json [--log strata-x.log] [--out info.md] [--json]
 
 Works without a running server, so it also describes an install that does not start. Nothing is changed and no GPU
 work is started: it reads files and asks nvidia-smi, amd-smi and journalctl. Home folders, user and host names, the
 Strata folder, IP addresses and keys are replaced as in tools/strata_bench.py's reports, so the output can go into an
-issue as it is. tools/strata_bench.py adds the same facts to its report for a MixedGPU config.
+issue as it is. tools/strata_bench.py adds the same facts to its report for a cross-backend split config.
 """
 from __future__ import annotations
 
@@ -23,15 +24,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "terminal" / "tools"))            # strata_bench.py is there since Strata 0.2.16
 sys.path.insert(0, str(HERE))
 import strata_bench as sb  # noqa: E402  redaction, command calls and card detection, as in the benchmark's report
+import amd_cards  # noqa: E402
+
+sb.amd_cards_local, sb.amd_slot_link = amd_cards.amd_cards_local, amd_cards.amd_slot_link
 
 # CMake cache entries that decide what an engine is (the rest is the build's own detail)
 BUILD_KEYS = re.compile(r"^(?P<key>CMAKE_BUILD_TYPE|CMAKE_(HIP|CUDA)_ARCHITECTURES|CMAKE_CUDA_COMPILER|CMAKE_HIP_COMPILER_ROCM_ROOT|"
                         r"STRATA_(ENABLE_HIP|ENABLE_CUDA|MIXED_SPLIT|MMQ|PREFILL_MMQ|MMQ_KQUANTS|Q6K_EXPERTS|PORTABLE|"
                         r"ISA_FLOOR|WINDOW_MAX_T|BUILD_TESTS)):[A-Z]+=(?P<value>.*)$")
 # server log lines that describe the layout, the pipeline, the caches and failures
-LOG_KEEP = re.compile(r"(?i)mixed split|mixedgpu|front stage|layer split|pipeline-windows|two verifiers per stage|"
+LOG_KEEP = re.compile(r"(?i)mixed split|cross-backend split|mixedgpu|front stage|layer split|pipeline-windows|two verifiers per stage|"
                       r"decodes serially|expert cache|non-finite|front pipeline host core|shared hand-off|"
                       r"\bERR\b|error|failed|refus|cannot|not supported")
 KERNEL_KEEP = re.compile(r"(?i)NVRM|Xid|gfxhub|GCVM|page fault|Bad page|Oops|BUG:|ring .* timeout|"
@@ -39,7 +44,7 @@ KERNEL_KEEP = re.compile(r"(?i)NVRM|Xid|gfxhub|GCVM|page fault|Bad page|Oops|BUG
                          r"restore_userptr_worker|svm_range_restore_work")
 CONFIG_OPTS = ("--front-layers", "--pipeline-windows", "--spec", "--mtp-max-t", "--spec-min-p", "--mtp-window",
                "--max-context", "--kv", "--kv-resident", "--vram-reserve-mib", "--layer-split", "--split-device",
-               "--prefill", "--expert-cache")
+               "--prefill", "--expert-cache", "--ctx")
 CONFIG_FLAGS = ("--mmap-experts", "--vision", "--shared-expert-arena")
 
 
@@ -200,7 +205,7 @@ def git_facts() -> dict:
 
 # ------------------------------------------------------------------------------------------------ together
 def newest_config() -> Path | None:
-    found = sb.find_configs(ROOT)
+    found = [*sb.find_configs(ROOT), *sb.find_configs(ROOT / "terminal")]
     return found[0] if found else None
 
 
@@ -242,7 +247,7 @@ def kv(d: dict | None) -> list[str]:
 
 
 def render(info: dict) -> str:
-    L = ["# MixedGPU info", "",
+    L = ["# Mixed split info", "",
          f"`{info['tool']}`, commit {info['git'].get('commit')} ({info['git'].get('describe')}, "
          f"changed files: {info['git'].get('changed_files')}). Paths, names and keys are replaced.", ""]
     s = info["system"]
@@ -284,10 +289,10 @@ def render(info: dict) -> str:
 
 
 def bench_section(cfg: dict) -> list[str]:
-    """tools/strata_bench.py's report, for a MixedGPU config: both engines' builds, the toolkits and what the server log
+    """tools/strata_bench.py's report, for a cross-backend split config: both engines' builds, the toolkits and what the server log
     says about the layout, the pipeline, the caches and serial decoding (the report's own redaction applies)."""
     info = collect(cfg=cfg, kernel=False)
-    L = ["## MixedGPU", ""]
+    L = ["## Cross-backend split", ""]
     for name, key in (("host engine (HIP)", "host_engine"), ("front-stage engine (CUDA)", "front_engine")):
         e = info.get(key) or {}
         opts = ", ".join(f"{k}={v}" for k, v in (e.get("cmake") or {}).items()) or \
@@ -363,18 +368,161 @@ def layout_summary(lines: list[str], cfg: dict, info: dict) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------------------------------------ the hardware report
+# AMD chips that share the system's memory (strata_control/drafting.py IGPU_ARCHS): named, but not as a card of the split
+BUILT_IN = ("gfx1035", "gfx1036", "gfx1037", "gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx90c")
+
+
+def gfx_name(target: int) -> str:
+    """KFD's gfx_target_version (120001) as the compiler writes it (gfx1201)."""
+    return f"gfx{target // 10000}{target // 100 % 100:x}{target % 100:x}"
+
+
+def kfd_archs(root: Path = Path("/sys/class/kfd/kfd/topology/nodes")) -> list[str]:
+    out = []
+    for node in sorted(root.glob("[0-9]*"), key=lambda p: int(p.name)):
+        m = re.search(r"^gfx_target_version (\d+)$", read(node / "properties"), re.M)
+        if m and int(m.group(1)):                              # 0: a processor
+            out.append(gfx_name(int(m.group(1))))
+    return out
+
+
+def amd_without_smi() -> list[dict]:
+    """The AMD cards from the kernel, for a PC without amd-smi (setup's own ROCm brings none)."""
+    cards, seen = [], set()
+    for dev in sorted(Path("/sys/class/drm").glob("card[0-9]*/device")):
+        real = Path(os.path.realpath(dev))
+        if real in seen or read(dev / "vendor").strip() != "0x1002":
+            continue
+        seen.add(real)
+        m = re.search(r'"[^"]*" "[^"]*" "([^"]*)"', sb.run_cmd(["lspci", "-mm", "-s", real.name]))
+        vram = read(dev / "mem_info_vram_total").strip()
+        cards.append({"name": m.group(1) if m else "AMD GPU", "vram_mib": int(vram) >> 20 if vram.isdigit() else None,
+                      "driver": "amdgpu in kernel " + platform.release()})
+    return cards
+
+
+def amd_hardware() -> list[dict]:
+    cards = sb.amd_cards_local() or amd_without_smi()
+    try:                                                       # the same call and order as sb.amd_cards_local
+        smi = json.loads(sb.run_cmd(["amd-smi", "static", "--asic", "--json"]).strip() or "{}").get("gpu_data") or []
+        archs = [str((e.get("asic") or {}).get("target_graphics_version") or "") for e in smi]
+    except (ValueError, AttributeError):
+        archs = []
+    if len(archs) != len(cards) or not all(a.startswith("gfx") for a in archs):
+        archs = kfd_archs()
+        # another order than the cards': only used if it cannot name a card wrongly
+        archs = archs if len(archs) == len(cards) and len(set(archs)) == 1 else [""] * len(cards)
+    return [{**c, "arch": a, "built_in": a in BUILT_IN or (not a and (c.get("vram_mib") or 1 << 20) < 3000)} for c, a in zip(cards, archs)]
+
+
+def nvidia_hardware(cards: list[dict], pci: Path = Path("/sys/bus/pci/devices")) -> list[dict]:
+    """The cards with their architecture and the PCIe link of their slot.  nvidia-smi's maximum is the card's own (x16), not
+    the slot's; the kernel names both ends of each link.  The PCI address is only used to find the card, never printed."""
+    ask = lambda q: [x.strip() for x in sb.run_cmd(["nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader"]).splitlines() if x.strip()]  # noqa: E731
+    caps, ids, out = ask("compute_cap"), ask("pci.bus_id"), []
+    for i, c in enumerate(cards):
+        cap, bus = caps[i] if i < len(caps) else "", ids[i].lower() if i < len(ids) else ""
+        dev = pci / re.sub(r"^0000(?=[0-9a-f]{4}:)", "", bus)                      # 00000000:04:00.0 -> 0000:04:00.0
+        link = sb.amd_slot_link(Path(os.path.realpath(dev))) if bus and dev.exists() else None
+        out.append({**c, "arch": "sm_" + cap.replace(".", "") if re.fullmatch(r"\d+\.\d", cap) else "", **({"pcie": link} if link else {})})
+    return out
+
+
+def rocm_version() -> str | None:
+    v = rocm_facts().get("ROCm version")
+    if v:
+        return v
+    wheel = next(iter(sorted((ROOT / "terminal" / ".venv").glob("lib/python3*/site-packages/rocm-*.dist-info"))), None)
+    return f"{wheel.name[5:-10]} (setup's own)" if wheel else None
+
+
+def toolkit_version(front: dict | None) -> str | None:
+    """The CUDA toolkit the front stage was built with; without a build, the ones that are installed."""
+    nvcc = ((front or {}).get("cmake") or {}).get("CMAKE_CUDA_COMPILER")
+    m = re.search(r"release (\S+?),", sb.run_cmd([nvcc, "--version"])) if nvcc else None
+    if m:
+        return m.group(1)
+    return ", ".join(dict.fromkeys(re.findall(r"\((\d[\d.]*)\)$", "\n".join(cuda_toolkits()), re.M))) or None
+
+
+def pcie_text(link: str) -> str:
+    """What the slot can do first: an idle card slows its link down, so the speed at this moment says little."""
+    m = re.fullmatch(r"(.+?) \(the slot can do (.+)\)", link) or re.fullmatch(r"(?P<b>.+?) \(at most; (?P<a>.+) now\)", link)
+    if not m:
+        return link
+    now, top = (m["a"], m["b"]) if "a" in m.groupdict() else m.groups()
+    return top if now == top else f"{top} ({now} at the moment)"
+
+
+def model_title(name: str | None) -> str:
+    """The model as the README names it: "qwen3.8-flash-next-iq3_xxs" is Qwen3.8-Flash-Next; another one keeps its config's name."""
+    known = {"qwen3.8-flash-next": "Qwen3.8-Flash-Next", "nemochonk": "Mistral 5 Nano"}
+    return next((t for k, t in known.items() if (name or "").lower().startswith(k)), name or "?")
+
+
+def short_card(name: str) -> str:
+    return re.sub(r"^(NVIDIA GeForce|NVIDIA|AMD) ", "", name or "?")
+
+
+def grouped(cards: list[dict]) -> str:
+    """"2x Radeon AI PRO R9700, 32 GB (gfx1201)": identical cards together."""
+    texts = []
+    for c in cards:
+        gb = f", {round(c['vram_mib'] / 1024)} GB" if c.get("vram_mib") and not c.get("built_in") else ""      # built-in: a share of the RAM
+        texts.append(short_card(c.get("name")) + gb + (f" ({c['arch']})" if c.get("arch") else ""))
+    return " + ".join((f"{texts.count(t)}x " if texts.count(t) > 1 else "") + t for t in dict.fromkeys(texts)) or "none found"
+
+
+def hardware(cfg: dict) -> dict:
+    s, g, git = system_facts(), gpu_facts(), git_facts()
+    amd = amd_hardware()
+    front = build_facts(None if not cfg else next((str(b) for a, b in zip(cfg.get("args") or [], (cfg.get("args") or [])[1:]) if a == "--front-exe"), None),
+                        ROOT / "build-front-cuda")
+    c = config_facts(cfg) if cfg else None
+    return {"nvidia": nvidia_hardware(g["nvidia"]), "amd": [x for x in amd if not x["built_in"]], "built_in": [x for x in amd if x["built_in"]],
+            "nvidia_driver": next((x.get("driver") for x in g["nvidia"] if x.get("driver")), None), "cuda_driver_supports": g.get("cuda_driver_supports"),
+            "amd_driver": next((x.get("driver") for x in amd if x.get("driver")), None), "cuda_toolkit": toolkit_version(front), "rocm": rocm_version(),
+            "distribution": s["distribution"], "kernel": platform.release(), "cpu": s["cpu"], "threads": s["threads"], "ram_gib": s["ram_gib"], "swap_gib": s["swap_gib"],
+            "version": f"{git.get('describe') or 'unknown'}" + (f", {git['changed_files']} changed files" if git.get("changed_files") else ""),
+            "config": c if c and c["mixedgpu"] else None}
+
+
+def render_hardware(h: dict) -> str:
+    dash = lambda v: v if v not in (None, "") else "not found"  # noqa: E731
+    pcie = lambda cards: "; ".join(f"{short_card(c.get('name'))}: {pcie_text(c['pcie'])}" for c in cards if c.get("pcie")) or "not read"  # noqa: E731
+    c = h.get("config")
+    rows = [*([("Model", f"{model_title(c['model_name'])} ({c['model_name']})")] if c and c.get("model_name") else []),
+            ("NVIDIA", grouped(h["nvidia"])), ("AMD", grouped(h["amd"])),
+            *([("Built-in graphics (not used by the split)", grouped(h["built_in"]))] if h["built_in"] else []),
+            ("PCIe", "; ".join(x for x in (pcie(h["nvidia"]), pcie(h["amd"])) if x != "not read") or "not read"),
+            ("NVIDIA driver", f"{dash(h['nvidia_driver'])}" + (f" (supports CUDA {h['cuda_driver_supports']})" if h.get("cuda_driver_supports") else "")),
+            ("CUDA toolkit", dash(h["cuda_toolkit"])), ("ROCm", dash(h["rocm"])), ("AMD driver", dash(h["amd_driver"])),
+            ("System", f"{dash(h['distribution'])}, Linux {h['kernel']}"),
+            ("Processor and memory", f"{dash(h['cpu'])}, {h['threads']} threads; {h['ram_gib']} GiB RAM, {h['swap_gib']} GiB swap"),
+            ("Strata-CrossBackendSplit", h["version"])]
+    if c:
+        o = c["options"]
+        rows.append(("Run config", ", ".join(x for x in (f"{o.get('--front-layers')} layers on the NVIDIA card",
+                                                         f"layer split {c['layer_split']}" if c.get("layer_split") else "", f"context {o.get('--max-context', o.get('--ctx', 'default'))}") if x)))
+    L = ["### Hardware report", "", "| | |", "| --- | --- |", *(f"| {k} | {v} |" for k, v in rows), "",
+         "**Status:** ", "**Tests:** ", "**Notes:** "]
+    return "\n".join(L) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, help="the run config (default: the newest strata-*.json in this checkout)")
     ap.add_argument("--log", type=Path, help="the server log (default: the config's \"log\")")
+    ap.add_argument("--hardware", action="store_true", help="only the model, cards, drivers and versions, short enough to paste into an issue")
     ap.add_argument("--out", type=Path, help="write the report here (default: print it)")
     ap.add_argument("--json", action="store_true", help="JSON instead of Markdown")
     ap.add_argument("--no-kernel", action="store_true", help="leave out the kernel lines")
     a = ap.parse_args()
     config = a.config or newest_config()
-    info = collect(config, a.log, kernel=not a.no_kernel)
+    info = hardware(load_config(config)) if a.hardware else collect(config, a.log, kernel=not a.no_kernel)
     red = sb.redactor()
-    text = json.dumps(sb.redact_obj(info, red), indent=1) if a.json else red(render(info))
+    text = json.dumps(sb.redact_obj(info, red), indent=1) if a.json else red((render_hardware if a.hardware else render)(info))
     if a.out:
         a.out.write_text(text, encoding="utf-8")
         print(f"written: {a.out}")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mixed_split/tools/mixed_info.py: the facts of a MixedGPU install, without a GPU or a server.
+"""mixed_split/tools/mixed_info.py: the facts of a cross-backend split install, without a GPU or a server.
 
     python3 mixed_split/tests/test_mixed_info.py
 """
@@ -110,7 +110,7 @@ class Report(unittest.TestCase):
     def test_bench_section(self):
         with mock.patch.object(mi, "collect", return_value=self.collect()):
             lines = mi.bench_section(CFG)
-        self.assertEqual(lines[0], "## MixedGPU")
+        self.assertEqual(lines[0], "## Cross-backend split")
         self.assertTrue(any("front stage: --vram-reserve-mib 450" in ln for ln in lines))
         self.assertTrue(any("serial-decode notices" in ln for ln in lines))
 
@@ -158,6 +158,81 @@ class LayoutSummary(unittest.TestCase):
 
     def test_nothing_to_summarise(self):
         self.assertEqual(mi.layout_summary(["strata serve: something else"], {}, INFO), [])
+
+
+class Hardware(unittest.TestCase):
+    """--hardware: the short report for the hardware issue"""
+    NV = {"gpus": [{"name": "NVIDIA GeForce RTX 4070 Ti SUPER", "vram_mib": 16376, "driver": "580.1", "pcie": "gen4 x4"}], "cuda": "13.0"}
+    AMD = [{"name": "AMD Radeon AI PRO R9700", "vram_mib": 32624, "driver": "amdgpu in kernel 7.0.0", "pcie": "gen5 x8"}] * 2 + [
+        {"name": "AMD Radeon Graphics", "vram_mib": 512, "driver": "amdgpu in kernel 7.0.0"}]
+    CFG = {**CFG, "model_name": "qwen3.8-flash-next-iq3_xxs", "layer_split": "32"}
+
+    def report(self, amd=None, smi=("gfx1201", "gfx1201", "gfx1036"), cfg=None, kfd=()):
+        def cmd(c, timeout=15):
+            if c[:2] == ["amd-smi", "static"]:
+                return json.dumps({"gpu_data": [{"gpu": i, "asic": {"market_name": "x", "asic_serial": "0xSERIAL", "target_graphics_version": a}} for i, a in enumerate(smi)]})
+            return "8.9\n" if "--query-gpu=compute_cap" in c else "Cuda compilation tools, release 13.0, V13.0.88\n" if c[-1] == "--version" else ""
+        with mock.patch.object(mi.sb, "run_cmd", cmd), mock.patch.object(mi.sb, "gpu_info_local", return_value=json.loads(json.dumps(self.NV))), \
+                mock.patch.object(mi.sb, "amd_cards_local", return_value=self.AMD if amd is None else amd), mock.patch.object(mi, "amd_without_smi", return_value=[]), \
+                mock.patch.object(mi, "kfd_archs", return_value=list(kfd)), mock.patch.object(mi, "rocm_facts", return_value={"ROCm version": "10.1.0"}), \
+                mock.patch.object(mi, "cuda_toolkits", return_value=["/usr/local/cuda-13.0 (13.0)", "/usr/local/cuda (13.0)"]):
+            return mi.render_hardware(mi.hardware(self.CFG if cfg is None else cfg))
+
+    def test_the_model_has_a_line(self):
+        text = self.report()
+        self.assertIn("| Model | Qwen3.8-Flash-Next (qwen3.8-flash-next-iq3_xxs) |", text)
+        self.assertEqual(text.count("qwen3.8-flash-next-iq3_xxs"), 1)
+        self.assertNotIn("STATUS", text)                                             # the README's row is the maintainer's work
+
+    def test_pcie_names_the_slot_first(self):
+        self.assertEqual(mi.pcie_text("gen1 x4 (the slot can do gen4 x4)"), "gen4 x4 (gen1 x4 at the moment)")
+        self.assertEqual(mi.pcie_text("gen4 x16 (at most; gen1 x4 now)"), "gen4 x16 (gen1 x4 at the moment)")
+        self.assertEqual(mi.pcie_text("gen5 x8"), "gen5 x8")
+
+    def test_nvidia_link_comes_from_the_slot(self):
+        """A card that could do x16 in a slot with 4 lanes: nvidia-smi names x16 as its maximum."""
+        with tempfile.TemporaryDirectory() as d:
+            port = Path(d) / "pci0000:00" / "0000:00:01.1"
+            card = port / "0000:04:00.0"
+            card.mkdir(parents=True)
+            for node, top, width in ((port, "32.0", "4"), (card, "16.0", "16")):
+                for n, v in (("current_link_speed", "2.5 GT/s PCIe"), ("current_link_width", "4"), ("max_link_speed", top + " GT/s PCIe"), ("max_link_width", width)):
+                    (node / n).write_text(v)
+            devices = Path(d) / "devices"
+            devices.mkdir()
+            (devices / "0000:04:00.0").symlink_to(card)
+            with mock.patch.object(mi.sb, "run_cmd", lambda c, timeout=15: "00000000:04:00.0\n" if "pci.bus_id" in c[1] else "8.9\n"):
+                got = mi.nvidia_hardware([{"name": "NVIDIA GeForce RTX 4070 Ti SUPER", "pcie": "gen4 x16 (at most; gen1 x4 now)"}], devices)
+        self.assertEqual((got[0]["arch"], mi.pcie_text(got[0]["pcie"])), ("sm_89", "gen4 x4 (gen1 x4 at the moment)"))
+        self.assertNotIn("04:00", json.dumps(got))
+
+    def test_built_in_graphics_are_not_a_card_of_the_split(self):
+        text = self.report()
+        self.assertIn("| Built-in graphics (not used by the split) | Radeon Graphics (gfx1036) |", text)
+
+    def test_no_serial_numbers_and_no_paths(self):
+        text = self.report()
+        self.assertNotIn("SERIAL", text)
+        self.assertNotIn("/x/engine", text)
+        self.assertNotIn("/usr/local", text)
+
+    def test_architecture_unknown_rather_than_wrong(self):
+        two = self.AMD[:1] + [{**self.AMD[0], "name": "AMD Radeon RX 7900 XTX", "vram_mib": 24560}]
+        text = self.report(amd=two, smi=(), kfd=("gfx1100", "gfx1201"))              # the kernel's order may be another one
+        self.assertIn("Radeon AI PRO R9700, 32 GB + Radeon RX 7900 XTX, 24 GB", text)
+        self.assertIn("2x Radeon AI PRO R9700, 32 GB (gfx1201)", self.report(amd=self.AMD[:2], smi=(), kfd=("gfx1201", "gfx1201")))
+
+    def test_before_an_install(self):
+        text = self.report(cfg={})
+        self.assertIn("| NVIDIA | RTX 4070 Ti SUPER", text)
+        self.assertNotIn("| Model |", text)                                          # no model chosen yet
+        self.assertNotIn("Run config", text)
+
+    def test_model_title(self):
+        self.assertEqual([mi.model_title(x) for x in ("qwen3.8-flash-next-q2_0", "another-model", None)], ["Qwen3.8-Flash-Next", "another-model", "?"])
+
+    def test_gfx_name(self):
+        self.assertEqual([mi.gfx_name(x) for x in (120001, 110000, 100306, 90012)], ["gfx1201", "gfx1100", "gfx1036", "gfx90c"])
 
 
 if __name__ == "__main__":
