@@ -294,8 +294,8 @@ The list since 2027-01-02. No date; the Human User decides on every step and on 
 | 6 | Installation from scratch, with two and with three cards | open |
 | 7 | Tag, release text, the table in the README on `main` | open |
 
-**Why step 5:** the Qwen split had non-finite output 3 times in 362 requests in such a test (its report 0203), none with one agent. Its suspect, the
-direct copy from RAM to an AMD card, does not exist here: `ncx_state_copy.hpp` stages both directions, also in the workers and in a drafter of its own.
+**Why step 5:** the Qwen split had non-finite output 3 times in 362 requests in such a test (its report 0203), none with one agent. The cause, found in
+its report 0204, is the direct copy from RAM to an AMD card. It does not exist here: `ncx_state_copy.hpp` stages both directions, also in the workers and in a drafter of its own.
 But only about 50 stored and 30 restored conversations are on record (m0015), and **`ncx` does not notice non-finite logits:** the choice of the best
 token skips them and returns token 0, sampling then draws from arbitrary tokens, and the request ends as `stop` or `length`. So the engine has
 a check for the test, off by default: `NCX_CHECK_VALUES=1`.

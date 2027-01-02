@@ -14,7 +14,7 @@ Two agents use one server at the same time, so the conversations change after ev
 
 ## Context
 - Branch `mistral/m9-strata-0.2.47`: `git fetch origin`, a clean `git status` (the Human User's untracked folder in `docs/bench-results/` does not count), `git pull --ff-only`. No new worktree.
-- **Why:** the Qwen split had output that is not finite 3 times in 362 requests in such a test, and none with one agent (its report 0203). Its suspect, the direct copy from RAM to an AMD card, does not exist in `ncx`: both directions go through a pinned buffer. But only about 50 stored and 30 restored conversations are on record here (m0015).
+- **Why:** the Qwen split had output that is not finite 3 times in 362 requests in such a test, and none with one agent (its report 0203). Report 0204 found the cause: the direct copy from ordinary RAM to an R9700 damaged stored conversations, and **22 of the 30 damaged parts had only finite wrong values, which only a comparison byte by byte sees.** That direct copy does not exist in `ncx`: both directions go through a pinned buffer. One run of the Qwen engine with such a buffer had no difference in 358 restores. But only about 50 stored and 30 restored conversations are on record here (m0015).
 - **`ncx` does not notice such values by itself:** the answer would be garbage without an error. So the engine has a new check, off by default: `NCX_CHECK_VALUES=1` (`ncx_value_check.hpp`).
   - **Copies:** after every copy of saved state, in both directions, the card is read back and compared with RAM byte by byte. A conversation must also not change in RAM while it waits.
   - **Rows:** what every stage hands on, and the last stage's final rows, must be finite.
@@ -26,6 +26,9 @@ Two agents use one server at the same time, so the conversations change after ev
 | `quiet` | the default, check on | 15 to 25 min |
 | `fast` | `--fast`, check on: early starts that are undone, the drafter in a process of its own | 15 to 25 min |
 | `again` | at most 12 wrong answers of each run once more, alone: a fresh server, no conversation cache, check off. Without a wrong answer nothing is started | 0 to 5 min |
+
+## Before the start
+- Report 0204 ended with page faults of an R9700, and the PC was to be restarted. Look at the kernel log since the last boot: if it has amdgpu page faults, start nothing on the cards and tell the Human User. Tasks 1 and 2 need no card.
 
 ## Tasks
 1. **Two builds** in new folders, with the options of `daily`:
