@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="436" viewBox="0 0 880 436" role="img" aria-labelledby="t d" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif">
+<title id="t">Writing an answer: start the next round before the check is finished</title>
+<desc id="d">The drafter guesses a few words. The NVIDIA side computes the first layers for them; the AMD side computes the rest and checks the guesses. With --fast the next round starts before the check is finished. If all guesses were right it continues, otherwise it is undone and starts again from the correct words.</desc>
+<defs>
+<marker id="l" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#818b98"/></marker>
+<marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7a4fe0"/></marker>
+</defs>
+<rect x="408" y="36" width="230" height="206" rx="12" fill="#f8f5ff" stroke="#7a4fe0" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="523" y="60" font-size="14" text-anchor="middle" fill="#7a4fe0" font-weight="600">early start</text>
+<text x="14" y="104.0" font-size="16" text-anchor="start" fill="#1d5a0a" font-weight="600">NVIDIA</text>
+<text x="14" y="123.0" font-size="13" text-anchor="start" fill="#59636e">first layers</text>
+<text x="14" y="196.0" font-size="16" text-anchor="start" fill="#8f1219" font-weight="600">AMD</text>
+<text x="14" y="215.0" font-size="13" text-anchor="start" fill="#59636e">remaining layers</text>
+<rect x="186" y="74" width="214" height="64" rx="8" fill="#e9f7e3" stroke="#3f8f1f" stroke-width="1.5"/>
+<text x="293.0" y="102.0" font-size="16" text-anchor="middle" fill="#1d5a0a" font-weight="600">Round 1</text>
+<text x="293.0" y="121.0" font-size="13" text-anchor="middle" fill="#1d5a0a">work on the guessed words</text>
+<rect x="416" y="166" width="214" height="64" rx="8" fill="#ffebeb" stroke="#cf3a42" stroke-width="1.5"/>
+<text x="523.0" y="194.0" font-size="16" text-anchor="middle" fill="#8f1219" font-weight="600">Round 1</text>
+<text x="523.0" y="213.0" font-size="13" text-anchor="middle" fill="#8f1219">check the guesses</text>
+<rect x="416" y="74" width="214" height="64" rx="8" fill="#e9f7e3" stroke="#3f8f1f" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="523.0" y="102.0" font-size="16" text-anchor="middle" fill="#1d5a0a" font-weight="600">Round 2</text>
+<text x="523.0" y="121.0" font-size="13" text-anchor="middle" fill="#1d5a0a">starts before the check ends</text>
+<rect x="646" y="166" width="214" height="64" rx="8" fill="#ffebeb" stroke="#cf3a42" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="753.0" y="194.0" font-size="16" text-anchor="middle" fill="#8f1219" font-weight="600">Round 2</text>
+<text x="753.0" y="213.0" font-size="13" text-anchor="middle" fill="#8f1219">continues if round 1 was right</text>
+<path d="M386 142L430 162" fill="none" stroke="#7a4fe0" stroke-width="2" marker-end="url(#m)"/>
+<path d="M616 142L660 162" fill="none" stroke="#7a4fe0" stroke-width="2" marker-end="url(#m)" stroke-dasharray="6 4"/>
+<path d="M186 16H866" fill="none" stroke="#818b98" stroke-width="1.5" marker-end="url(#l)"/>
+<text x="172" y="21" font-size="13" text-anchor="end" fill="#59636e">time</text>
+<path d="M523 247V268" fill="none" stroke="#818b98" stroke-width="2" marker-end="url(#l)"/>
+<text x="523" y="288" font-size="16" text-anchor="middle" fill="#1f2328" font-weight="600">Were all guesses of round 1 right?</text>
+<path d="M523 298V308H351V327" fill="none" stroke="#818b98" stroke-width="2" marker-end="url(#l)"/>
+<path d="M523 298V308H695V327" fill="none" stroke="#818b98" stroke-width="2" marker-end="url(#l)"/>
+<rect x="186" y="332" width="330" height="64" rx="8" fill="#e3f0ff" stroke="#2f74d0" stroke-width="1.5"/>
+<text x="351.0" y="360.0" font-size="16" text-anchor="middle" fill="#0a4a8f" font-weight="600">Yes: keep the early start</text>
+<text x="351.0" y="379.0" font-size="13" text-anchor="middle" fill="#0a4a8f">round 2 simply continues</text>
+<rect x="530" y="332" width="330" height="64" rx="8" fill="#eff1f3" stroke="#818b98" stroke-width="1.5"/>
+<text x="695.0" y="360.0" font-size="16" text-anchor="middle" fill="#3b4149" font-weight="600">No: undo round 2</text>
+<text x="695.0" y="379.0" font-size="13" text-anchor="middle" fill="#3b4149">start again after the last correct word</text>
+<text x="14" y="424" font-size="13" text-anchor="start" fill="#59636e">Dashed: started on a guess. Used with --fast; without it, round 2 starts after the check.</text>
+</svg>

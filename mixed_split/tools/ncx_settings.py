@@ -1,6 +1,6 @@
 """The names of the mixed split's settings in the environment (Mistral 5 Nano), and what the builds up to `awake` call them.
 
-Decided by the Human User on 2026-12-31: the word of the ./nano option where there is one, what the value means, the unit at the end."""
+Decided by the Human User on 2026-12-31: the word of the ./mistral5-nano option where there is one, what the value means, the unit at the end."""
 import mmap
 
 FORMER = {  # former name: name
@@ -31,7 +31,7 @@ FORMER = {  # former name: name
     "NCX_DRAFT_TEST_HANG": "NCX_TEST_DRAFTER_HANG",
 }
 TODAY = {new: old for old, new in FORMER.items()}
-BY_OPTION = {"NCX_OVERLAP_PREFILL": "--overlap-prefill", "NCX_OVERLAP_MTP": "--overlap-mtp", "NCX_W2_COLSKIP": "--zero-skip"}  # ./nano always sets these itself
+BY_OPTION = {"NCX_OVERLAP_PREFILL": "--overlap-prefill", "NCX_OVERLAP_MTP": "--overlap-mtp", "NCX_W2_COLSKIP": "--zero-skip"}  # ./mistral5-nano always sets these itself
 GONE = ("NCX_IDX_MMA_AMD",)
 
 

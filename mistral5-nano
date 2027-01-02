@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Start Mistral 5 Nano on several cards:   ./mistral5-nano triple-256k      (without a name: the list)
+
+    ./mistral5-nano NAME [--port 8080] [--vision cpu|4070|r9700-1|r9700-2] [--vision-unload-after 60] [--fast] [--overlap-prefill on|off] [--overlap-mtp off|on]
+                [--drafter r9700-2|4070|r9700-1] [--zero-skip on|off] [--conversation-cache-gib 8] [--layers 14,15,11] [--model iq3_xxs|ud-q4_k_xl|ud-q8_k_xl] [--dry-run]
+
+--vision says where pictures are encoded. The encoder is loaded with the first picture and freed 60 s after the last one
+(--vision-unload-after; below 0: it stays).
+--fast: more speed for more power and noise: --overlap-mtp on --drafter 4070, in triple-256k also --layers 13,14,13. What you give yourself wins.
+--overlap-prefill: all cards process a long prompt (prefill) at the same time, more than twice as fast; off: one after the other, quieter.
+--overlap-mtp: the next MTP window is started before the last one is checked. Faster when the guess is right, more power and noise.
+--drafter: the card that guesses the next words (2.2 GiB). Without it the last card of the layout, which also has the most other work.
+--zero-skip: decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s
+(about 15 GiB, 0.8 per layer with experts; report m0028: about 3% faster, 5% less energy). Off by default: no card keeps a second copy of its experts.
+--conversation-cache-gib: RAM for conversations you have left, so that going back does not read them again; 0: none.
+--layers: another placement of the 40 layers, in the order of the cards (4070, first R9700, second R9700).
+--model: the quantization. iq3_xxs (default) is ISTA-DASLab's; ud-q4_k_xl and ud-q8_k_xl are Unsloth's with Mistral's own 4-bit experts (53 and
+58 GB, no one R9700 holds them). Their layers are placed as measured in report m0039 if that fits into the memory that is free now, else by the
+engine's own plan.
+
+Writes the run config to out/nano/NAME.json, checks it, and starts Strata's server with it. Ctrl+C stops it. What the server prints
+is also in out/nano/NAME-console.log, the engine's own log in out/nano/NAME.log (the start before that: *.previous).
+
+The cards and builds are those of the project's test machine; other PCs: mixed_split/tools/ncx_mixed_setup.py.
+Settings without an option here are variables of the shell that begin with NCX_ (mixed_split/tools/ncx_settings.py has their names). Those
+that are set are shown at the start and written into the config; an empty one counts as not set.
+Former names still work: ./nano for this script (a link; its name until 2027-01-02), --overlap-read, --read-ahead, --write-ahead, --vision-idle, --chats, two-128k."""
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "mixed_split" / "tools"))
+import after_run  # noqa: E402
+import ncx_check_launch as check  # noqa: E402
+import ncx_mixed_setup as setup  # noqa: E402
+import ncx_settings as settings  # noqa: E402
+from ncx_settings import knows  # noqa: E402
+
+BASE = ROOT / "out" / "handoff-m0001" / "nano-hip.json"  # the one-card config: model, drafter, tokenizer. Only read
+NVIDIA, AMD_1, AMD_2 = ("build-ncx-cuda-{}/ncx", "0"), ("build-ncx-hip-{}/strata-nemochonk", "0"), ("build-ncx-hip-{}/strata-nemochonk", "1")
+VISION = "NemoChonk-Nano-95B-A7B-Vision.strata"  # with it (and a build that knows pictures) the model reads pictures
+ALL = [NVIDIA, AMD_1, AMD_2]
+CHATS_GIB = 8
+PLACES = {"4070": NVIDIA, "r9700-1": AMD_1, "r9700-2": AMD_2}
+#        name: cards in layer order (the last is the host), layers of all but the last, context, what it is for
+BUILD = "daily"  # report m0037; the way back is `win`
+FAST_LAYERS = "13,14,13"  # the Human User's choice of 2026-12-31 (setup E of report m0032)
+LAYOUTS = {
+    "triple-256k": (ALL, [14, 14], 262144, "even load, daily work"),
+    "triple-128k": (ALL, [15, 15], 131072, "as measured in report m0005"),
+    "dual-128k": ([AMD_1, AMD_2], [21], 131072, "the 4070 stays off and free"),
+}
+
+MODELS = ("iq3_xxs", "ud-q4_k_xl", "ud-q8_k_xl")
+UNSLOTH = "NemoChonk-Nano-95B-A7B-Preview-GGUF"  # its folder, beside the one of ISTA-DASLab's files
+KEEP_GIB = {"cuda": 0.5, "hip": 2.0}  # what a plan leaves free per card: the 4070 also draws the desktop
+EVEN = {"fast": [9, 15, 16], "quiet": [10, 16, 14]}  # Unsloth's files over three cards, with the drafter on the 4070 and on the last card (report m0039)
+DRAFTER_GIB, ENCODER_GIB = 2.4, 4.4  # in a process of their own beside the layers
+
+FORMER = {"--read-ahead": "--overlap-prefill", "--overlap-read": "--overlap-prefill", "--write-ahead": "--overlap-mtp", "--vision-idle": "--vision-unload-after", "--chats": "--conversation-cache-gib", "two-128k": "dual-128k"}
+
+
+def stop(text: str) -> None:
+    sys.exit("mistral5-nano: " + text)
+
+
+def listing() -> str:
+    names = {NVIDIA: "4070", AMD_1: "first R9700", AMD_2: "second R9700"}
+    rows = [f"  {n:12} {c // 1024}K context; layers: " + ", ".join(f"{k} on the {names[s]}" for s, k in zip(cards, [*own, 40 - sum(own)])) + f"; {w}" for n, (cards, own, c, w) in LAYOUTS.items()]
+    return "\n".join([__doc__.split("\n")[0], "", *rows])
+
+
+def today(args: list[str]) -> list[str]:
+    """The arguments with the names of today; a former one is said once and works."""
+    out = []
+    for a in args:
+        name, eq, value = a.partition("=")
+        if name in FORMER:
+            print(f"mistral5-nano: {name} is called {FORMER[name]} now", file=sys.stderr)
+        out.append(FORMER.get(name, name) + eq + value)
+    return out
+
+
+def find_model(name: str, default: str) -> str:
+    """The model file of --model; Unsloth's come in two files, the first one is named."""
+    if name == MODELS[0]:
+        return default
+    folder = Path(default).parents[2] / UNSLOTH / name.upper()
+    found = sorted(folder.glob("*-00001-of-*.gguf"))
+    if len(found) != 1:
+        stop(f"{name}: no first file (...-00001-of-....gguf) in {folder}")
+    parts = int(found[0].stem.rsplit("-of-", 1)[1])
+    missing = [f"{k:05}" for k in range(1, parts + 1) if not found[0].with_name(found[0].name.replace("-00001-of-", f"-{k:05}-of-")).is_file()]
+    if missing:
+        stop(f"{name}: of its {parts} files these are missing: {', '.join(missing)}. Is the download complete?")
+    return str(found[0])
+
+
+def plan(model: str, stages: list[tuple[str, str]], ctx: int, guests: dict[tuple[str, str], float], drafter: str, even: list[int]) -> list[int]:
+    """The workers' layers, from the engine's plan: what fits into the memory that is free now, then the evenest load. `guests`: GiB for the drafter's
+    or the encoder's own process on a card. `drafter`: its file when it is in the host's process. `even`: a measured placement, taken when it fits."""
+    for exe, card in stages:
+        if not check.split_info(exe).get("backend"):
+            stop(f"{exe} does not say what it is")
+    kinds = [check.split_info(exe)["backend"] for exe, _ in stages]
+    tables = [setup.stage_table(exe, card, model, ctx, 2048, "bf16", drafter if s == len(stages) - 1 else "") for s, (exe, card) in enumerate(stages)]
+    keep = [KEEP_GIB[k] + guests.get(s, 0.0) for k, s in zip(kinds, stages)]
+    fits = setup.cuts(tables, setup.DRAFT_HOLD_GIB if drafter else 0.0, [setup.LAYER_MS[k] for k in kinds], setup.HOST_MS if drafter else setup.HEAD_MS, keep)
+    if not fits:
+        stop("no placement of the layers fits into the memory that is free now (" + ", ".join(f"{t['budget_gib']:.1f} GiB" for t in tables) + "). Close other programs on the cards, or give --layers")
+    best = next((c for c in fits if c["layers"] == even), fits[0])
+    print(f"mistral5-nano: {'measured' if best['layers'] == even else 'planned'} layers {','.join(map(str, best['layers']))}, free after that: " + ", ".join(f"{x:.1f} GiB" for x in best["spare_gib"]), flush=True)
+    return best["layers"][:-1]
+
+
+def make(name: str, folder: Path, build: str, vision_on: str, idle: float, ahead: bool = True, own: str = "", chats: float | None = None, write: bool = False, drafter: str = "", skip: str = "", shell: dict[str, str] | None = None, quant: str = MODELS[0]) -> tuple[dict, Path]:
+    stages, layers, ctx, _ = LAYOUTS[name]
+    if quant == MODELS[0] and vision_on == drafter == "4070" and NVIDIA in stages and not own:
+        stop("the 4070 has no room for its layers, the drafter and the picture encoder together; give another --vision or --drafter, or fewer layers there with --layers")
+    if vision_on == "4070" and NVIDIA in stages:
+        layers = [12, 16]  # room for the encoder beside the layers (about 4.4 GiB)
+    if own:
+        try:
+            given = [int(x) for x in own.split(",")]
+        except ValueError:
+            given = []
+        if len(given) != len(stages) or sum(given) != 40 or min(given) < 1:
+            stop(f"--layers needs {len(stages)} numbers that add up to 40, for example {','.join(map(str, [*layers, 40 - sum(layers)]))}")
+        layers = given[:-1]
+    stages = [(str(ROOT / exe.format(build)), card) for exe, card in stages]
+    if not BASE.is_file():
+        stop(f"the one-card config is missing: {BASE.relative_to(ROOT)}")
+    for exe in {e for e, _ in stages}:
+        if not os.access(exe, os.X_OK):
+            stop(f"not built yet: {Path(exe).relative_to(ROOT)}")
+    base = json.loads(BASE.read_text(encoding="utf-8"))
+    module, can = Path(str(base.get("nemochonk_dmtp5", ""))).parent / VISION, check.split_info(stages[-1][0])  # setup keeps both files in one folder
+    if vision_on != "cpu":
+        where = str(ROOT / PLACES[vision_on][0].format(build)) + ":" + PLACES[vision_on][1]
+    else:
+        where = stages[-1][0] + ":cpu" if can.get("picture_helper_cpu") else "cpu"  # an older build has the encoder in RAM all the time
+    if chats and not can.get("chat_cache"):
+        stop(f"the builds build-ncx-*-{build} keep no chats in RAM; leave out --conversation-cache-gib")
+    chats_mib = round((CHATS_GIB if chats is None else chats) * 1024) if can.get("chat_cache") else 0
+    far = (str(ROOT / PLACES[drafter][0].format(build)), PLACES[drafter][1]) if drafter else None
+    pictures = str(module) if module.is_file() and can.get("images") else ""
+    default = check.value([str(x) for x in base["args"]], "--model")
+    model = find_model(quant, default)
+    if model != default:
+        base = {k: model if v == default else v for k, v in base.items()} | {"model_name": "nemochonk-" + quant, "args": [model if x == default else x for x in base["args"]]}
+        if not own:
+            guests: dict[tuple[str, str], float] = {}
+            if far and far != stages[-1]:
+                guests[far] = DRAFTER_GIB
+            if pictures and vision_on != "cpu":
+                card = (str(ROOT / PLACES[vision_on][0].format(build)), PLACES[vision_on][1])
+                guests[card] = guests.get(card, 0.0) + ENCODER_GIB
+            layers = plan(model, stages, ctx, guests, str(base.get("nemochonk_dmtp5") or "") if far in (None, stages[-1]) else "", EVEN["fast" if drafter == "4070" else "quiet"])
+    cfg = setup.make_config(base, stages, layers, ctx, 2048, "bf16", "hip", pictures, where, idle, chats_mib, far)
+    cfg["log"] = str(folder / f"{name}.log")
+    env, shell = {"NCX_OVERLAP_PREFILL": "1" if ahead else "0", "NCX_OVERLAP_MTP": "1" if write else "0"}, shell or {}  # in the names of today
+    if skip == "on" and not knows(stages[-1][0], b"NCX_W2_COLSKIP"):
+        stop(f"the build build-ncx-hip-{build} cannot skip zeros (it came with Strata 0.2.45); leave out --zero-skip")
+    env["NCX_W2_COLSKIP"] = "1" if skip == "on" else "0"  # no second copy of experts on any card unless asked for (the Human User, 2026-12-31)
+    if knows(stages[-1][0], b"NCX_IDX_WIN"):  # Strata 0.2.47: long prompts search their keys once and in larger blocks (report m0030: 256K in 30.5 s instead of 48.5)
+        env |= {"NCX_DSA_FILTER": "0", "NCX_IDX_TILE": "64"}
+        # the 4070 has room for a second form of its experts or not, by a few MiB; it rounds differently, so answers would depend on that
+        env["NCX_R4_EXPERTS"] = "0"
+    if write:
+        if not can.get("write_ahead"):
+            stop(f"the builds build-ncx-*-{build} cannot overlap MTP windows; leave out --overlap-mtp and --fast")
+        if knows(stages[-1][0], b"NCX_OVERLAP_DRAFTS"):  # the builds from `win` to `awake`; a newer engine does this by itself: one guess per window, started early from a chance of 15% (m0031, m0032)
+            env |= {"NCX_OVERLAP_MTP_DRAFTS": "1", "NCX_OVERLAP_MTP_MIN_CHANCE": "0.15"}
+        if knows(stages[-1][0], b"NCX_KEEP_AWAKE_MS"):  # `awake`; a newer engine does it by itself: windows 5 to 6% shorter (m0036)
+            env["NCX_KEEP_GPU_AWAKE_EVERY_MS"] = "1"
+    elif knows(stages[-1][0], b"NCX_KEEP_GPU_AWAKE_EVERY_MS"):  # `daily` does it by itself with overlap only: without it windows are 4 to 5% shorter, too (m0037)
+        env["NCX_KEEP_GPU_AWAKE_EVERY_MS"] = "1"
+    if cfg["env"].get("NCX_R4_EXPERTS") == "0" != shell.get("NCX_R4_EXPERTS", "0"):
+        print("mistral5-nano: NCX_R4_EXPERTS from your shell is not used: the drafter or the picture encoder needs that room on the 4070", flush=True)
+        shell = {k: v for k, v in shell.items() if k != "NCX_R4_EXPERTS"}
+    cfg["env"] |= settings.for_build(env | shell, stages[-1][0])  # the shell wins
+    if not Path(model).is_file():
+        stop(f"the model file is not there: {model}")
+    bad = check.problems(cfg)
+    if bad:
+        stop("the config is not right:\n  " + "\n  ".join(bad))
+    out = folder / f"{name}.json"
+    out.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    return cfg, out
+
+
+def words(cfg: dict, place: str, idle: float) -> str:
+    if "nemochonk_vision" not in cfg:
+        return "text only"
+    return f"text and pictures ({place}, {'loaded when needed' if '--vision-exe' in cfg['args'] and idle >= 0 else 'loaded at the start'})"
+
+
+def prefill(cfg: dict, ahead: bool, write: bool) -> str:
+    together = ahead and (check.split_info(cfg["exe"]).get("protocol") or 0) >= 10
+    words = "prefill on all cards at once" if together else "prefill card after card"
+    return words + (", MTP windows overlapped" if write else "")
+
+
+def drafting(cfg: dict, place: str) -> str:
+    return f"drafter on {place}; " if "--draft-exe" in cfg["args"] else ""
+
+
+def keeping(cfg: dict) -> str:
+    mib = int(check.value(cfg["args"], "--conversation-cache-mib") or 0)
+    return f"up to {mib / 1024:g} GiB of RAM for other conversations" if mib else "no other conversations kept in RAM"
+
+
+def port_free(port: int) -> bool:
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def serve(cmd: list[str], console: Path) -> int:
+    """The server as a child, its output on the terminal and in the file. Ctrl+C, SIGTERM or a closed terminal is passed on once.
+    A second one never reaches the server: it would end the engine with SIGKILL, in the middle of a step on the cards."""
+    child, told = [], []
+
+    def stop_once(sig: int, _frame: object) -> None:
+        if told:
+            os.write(2, b"\nmistral5-nano: already stopping; the cards finish their step first\n") if sig == signal.SIGINT else None
+        told.append(sig)
+        if len(told) == 1 and child and child[0].poll() is None:
+            child[0].send_signal(signal.SIGINT if sig == signal.SIGINT else signal.SIGTERM)
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, stop_once)
+    # NCX_ settings are in the config already. A session of its own: the terminal's Ctrl+C reaches only this script
+    p = subprocess.Popen(cmd, cwd=ROOT, env={**{k: v for k, v in os.environ.items() if not k.startswith("NCX_")}, "HSA_ENABLE_SDMA": "0", "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    child.append(p)
+    if told:  # it came while the server was being started
+        p.send_signal(signal.SIGTERM)
+    with open(console, "wb", buffering=0) as f:
+        while chunk := os.read(p.stdout.fileno(), 65536):
+            f.write(chunk)
+            try:
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+            except OSError:  # the terminal is gone; the file goes on
+                pass
+    return p.wait()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=listing(), formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("name", nargs="?", metavar="NAME")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--vision", choices=("cpu", *PLACES), default="cpu", help="where pictures are encoded: the processor, or a card (4.4 GiB there while it works; with 4070 it keeps 12 layers and the first R9700 gets 16). r9700-2 got very hot with it (report m0007)")
+    ap.add_argument("--vision-unload-after", type=float, default=60, metavar="S", help="the encoder's memory is free again S seconds after the last picture; below 0: it is loaded at the start and stays")
+    ap.add_argument("--fast", action="store_true", help=f"the same as --overlap-mtp on --drafter 4070, and --layers {FAST_LAYERS} in triple-256k: about 6%% faster thinking, 10%% faster tool calls (report m0037) and 7%% faster prefill, for 80 W more; prefill 4 dB(A) louder, the second R9700 up to 108 C (report m0032)")
+    ap.add_argument("--overlap-prefill", choices=("on", "off"), default="on", help="prefill: all cards process a long prompt at the same time (report m0012: 100,000 tokens in 16 s instead of 36); off: quieter during prefill")
+    ap.add_argument("--overlap-mtp", choices=("on", "off"), help="the next MTP window starts before the last one is checked, so that all cards work at the same time during decode (default off)")
+    ap.add_argument("--drafter", choices=tuple(PLACES), help="the card of the MTP drafter (default r9700-2, the last one of every layout)")
+    ap.add_argument("--zero-skip", choices=("on", "off"), default="off", help="on: decode skips the zeros in the experts' work, with a second copy of part of the weights in the free memory of the R9700s (about 15 GiB; report m0028: about 3%% faster, 5%% less energy). Default off: no card keeps a second copy of its experts")
+    ap.add_argument("--conversation-cache-gib", type=float, metavar="GIB", help=f"RAM for the conversations you have left, all processes together (default {CHATS_GIB}); 0: every change of the conversation reads it again")
+    ap.add_argument("--layers", default="", metavar="N,N,N", help="layers per card, together 40; a card without room for its layers refuses to start")
+    ap.add_argument("--model", type=str.lower, choices=MODELS, default=MODELS[0], help="the quantization: ISTA-DASLab's 3-bit one, or Unsloth's with Mistral's own 4-bit experts and the rest in Q8_0 (ud-q4_k_xl) or BF16 (ud-q8_k_xl)")
+    ap.add_argument("--dry-run", action="store_true", help="write and check the config, start nothing")
+    ap.add_argument("--build", help=f"the engines of build-ncx-cuda-BUILD and build-ncx-hip-BUILD (default {BUILD}); `win` is the way back")
+    a = ap.parse_args(today(sys.argv[1:]))
+    if a.fast:
+        a.overlap_mtp, a.drafter = a.overlap_mtp or "on", a.drafter or "4070"
+        if a.name == "triple-256k" and a.drafter == "4070" != a.vision and a.model == MODELS[0]:
+            a.layers = a.layers or FAST_LAYERS
+    a.build = a.build or BUILD
+    if not a.name:
+        print(listing())
+        return 0
+    if a.name == "triple-256k-blender":
+        stop("triple-256k-blender is gone. The same: ./mistral5-nano triple-256k --layers 12,16,12 --zero-skip off")
+    if a.name not in LAYOUTS:
+        stop(f"there is no {a.name!r}.\n\n{listing()}")
+    shell, say = settings.from_shell(dict(os.environ))
+    for line in say:
+        print("mistral5-nano: " + line, flush=True)
+    folder = ROOT / "out" / "nano"
+    folder.mkdir(parents=True, exist_ok=True)
+    cfg, path = make(a.name, folder, a.build, a.vision, a.vision_unload_after, a.overlap_prefill == "on", a.layers, a.conversation_cache_gib, a.overlap_mtp == "on", a.drafter or "", a.zero_skip or "", shell, a.model)
+    n = [int(cfg["args"][i + 1]) for i, x in enumerate(cfg["args"]) if x == "--front-layers"]
+    print(f"mistral5-nano: {a.name}: {LAYOUTS[a.name][3]}\nmistral5-nano: {len(n)} worker{'s' * (len(n) > 1)} with {' and '.join(map(str, n))} layers, the rest on the host; "
+          f"context {cfg['ctx']}; {words(cfg, a.vision, a.vision_unload_after)}; {a.model.upper()}; {prefill(cfg, a.overlap_prefill == 'on', a.overlap_mtp == 'on')}; {drafting(cfg, a.drafter)}{'zero-skip on; ' if cfg['env'].get('NCX_W2_COLSKIP') == '1' else ''}{keeping(cfg)}; config {path.relative_to(ROOT)}", flush=True)
+    if a.dry_run:
+        return 0
+    running = after_run.leftovers()
+    if running:
+        stop("a Strata engine or server is already running. Stop it first with Ctrl+C in its terminal:\n  " + "\n  ".join(running))
+    if not port_free(a.port):
+        stop(f"port {a.port} is in use, perhaps by llama.cpp. Stop that program or give another --port (pi needs the same one)")
+    python = ROOT / "terminal" / ".venv" / "bin" / "python"
+    if not python.exists():
+        stop("terminal/.venv is missing: run Strata's setup once (handoff m0001, task 4)")
+    console = folder / f"{a.name}-console.log"
+    for f in (console, Path(cfg["log"])):
+        if f.exists():
+            f.replace(f.with_name(f.name + ".previous"))
+    return serve([str(python), str(ROOT / "terminal" / "serve" / "server.py"), "--engine", "strata", "--config", str(path), "--port", str(a.port), "--any-model"], console)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

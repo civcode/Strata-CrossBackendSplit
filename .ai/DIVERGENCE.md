@@ -51,7 +51,9 @@ headers. `cache_drop_test` is gone: it tests a hook in the Qwen engine.
 Tools for `ncx` in `mixed_split/tools/`: `ncx_mixed_setup.py` (cuts and run config), `ncx_check_launch.py`, `ncx_session.py`,
 `ncx_golden_diff.py`, `ncx_prompts.py`, `ncx_profile_run.py` and `ncx_profile.py` (where the time goes, on every card), `check_off_is_upstream.py`. The other tools there belong to the Qwen engine.
 
-Names: `mixed_split/tools/ncx_settings.py` has every setting with its former name (renamed on 2026-12-31). The engine reads today's names only (`setting.hpp`; an empty value counts as not set), `./nano` translates for the shell and for older builds. Upstream's own names are not changed.
+Names: `mixed_split/tools/ncx_settings.py` has every setting with its former name (renamed on 2026-12-31). The engine reads today's names only (`setting.hpp`; an empty value counts as not set), `./mistral5-nano` translates for the shell and for older builds. Upstream's own names are not changed.
+
+`README.md` is this project's; upstream's is `README.upstream.md`, unchanged: on an upstream update, its `README.md` goes there. New pictures: `docs/media/mistral5-nano-*.svg`; `cross-backend-reading-*.svg` and `status-developer-verified.svg` are from `main`.
 
 Switches: `NCX_STAGE_TIMES=1` prints the time per stage after every request, `NCX_WORKER_TIMEOUT_MS` bounds one reply
 (default 120,000), loading may take 30 minutes.

@@ -79,7 +79,11 @@ check. The design is in `.ai/design/mistral-split-specification.md`.
 - **Setup always runs with its own settings and data,** so it cannot change the Qwen setup:
   `STRATA_SETTINGS_FILE=$HOME/workspace/Strata-data-mistral/settings.json` and
   `--data-dir $HOME/workspace/Strata-data-mistral`.
-- **The Human User's daily start is `./nano NAME`.** Handoffs that need another engine build into other folders than
+- **Names (the Human User, 2027-01-02):** the model is "Mistral 5 Nano" in text, never "Nano" alone; at the first mention in a
+  document "Mistral 5 Nano (`NemoChonk-Nano-95B-A7B-Preview`)". "NemoChonk" alone is the family, with the larger Flash. `nemochonk` and
+  `ncx` in commands, files and code are Strata's and stay. The start script is `mistral5-nano`; `nano` is a link to it. Reports and
+  handoffs from before keep their wording.
+- **The Human User's daily start is `./mistral5-nano NAME`** (`./nano NAME` still works). Handoffs that need another engine build into other folders than
   `build-ncx-hip-vision` and `build-ncx-cuda-vision` (before 2026-12-29: `...-split`, kept as the way back); a new version for `nano` is a step of its own, on his word.
 - **Never use the `"exe"` that setup writes for AMD:** with `--backend hip` it installed a CUDA engine here (report
   m0001). Copy the config and put in the absolute path of our own build.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Start a config of `./nano` so that it can be profiled; Ctrl+C or SIGTERM ends it like `./nano`.
+"""Start a config of `./mistral5-nano` so that it can be profiled; Ctrl+C or SIGTERM ends it like `./mistral5-nano`.
 
-  ./nano triple-256k --build prof --dry-run            writes out/nano/triple-256k.json, starts nothing
+  ./mistral5-nano triple-256k --build prof --dry-run            writes out/nano/triple-256k.json, starts nothing
   ncx_profile_run.py out/nano/triple-256k.json DIR     the timeline of all processes (NCX_TRACE_DIR), next to no cost
        --amd        also every kernel of every AMD process, with rocprofv3 (ROCPROFV3=/path/to/it when it is not in PATH)
        --nvidia     also every kernel of the 4070's stage, with nsys (NSYS=/path/to/it)
@@ -104,7 +104,7 @@ def main() -> int:
     folder.mkdir(parents=True, exist_ok=True)
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
     if not (check.split_info(cfg["exe"]).get("trace")):
-        sys.exit("ncx_profile_run: these builds know no timeline (./nano NAME --build prof --dry-run)")
+        sys.exit("ncx_profile_run: these builds know no timeline (./mistral5-nano NAME --build prof --dry-run)")
     nsys = find("nsys") if a.nvidia else ""
     cfg = make(cfg, folder, profiler_env(find("rocprofv3"), folder) if a.amd else None, nsys)
     bad = check.problems(cfg)
@@ -115,7 +115,7 @@ def main() -> int:
     print(f"profile: {run}", flush=True)
     if a.dry_run:
         return 0
-    loader = importlib.machinery.SourceFileLoader("nano", str(ROOT / "nano"))
+    loader = importlib.machinery.SourceFileLoader("nano", str(ROOT / "mistral5-nano"))
     nano = importlib.util.module_from_spec(importlib.util.spec_from_loader("nano", loader))
     loader.exec_module(nano)
     running = nano.after_run.leftovers()

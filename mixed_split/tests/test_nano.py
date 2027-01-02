@@ -1,4 +1,4 @@
-"""The start script `nano`, with stand-ins for the engines and the server:  python3 mixed_split/tests/test_nano.py"""
+"""The start script `mistral5-nano`, with stand-ins for the engines and the server:  python3 mixed_split/tests/test_nano.py"""
 import json
 import os
 import re
@@ -31,7 +31,7 @@ class Nano(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         (self.root / "mixed_split").mkdir()
-        shutil.copy(REPO / "nano", self.root / "nano")
+        shutil.copy(REPO / "mistral5-nano", self.root / "mistral5-nano")
         shutil.copytree(REPO / "mixed_split" / "tools", self.root / "mixed_split" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         for path, backend in (("build-ncx-cuda-daily/ncx", "cuda"), ("build-ncx-hip-daily/strata-nemochonk", "hip")):
             self.write(path, ENGINE.format(backend, ', "images": true, "picture_helper": true, "picture_helper_cpu": true')).chmod(0o755)
@@ -50,11 +50,18 @@ class Nano(unittest.TestCase):
         p.write_text(text)
         return p
 
+    def test_former_name(self):
+        link = REPO / "nano"  # ./nano, the name until 2027-01-02, in older handoffs and in the Human User's hands
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), (REPO / "mistral5-nano").resolve())
+        r = subprocess.run([str(link)], capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, "./mistral5-nano triple-256k" in r.stdout), (0, True), r.stderr)
+
     def nano(self, *args):
-        return subprocess.run([sys.executable, str(self.root / "nano"), *args], capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, str(self.root / "mistral5-nano"), *args], capture_output=True, text=True, timeout=30)
 
     def start(self, name):
-        p = subprocess.Popen([sys.executable, str(self.root / "nano"), name, "--port", self.port], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        p = subprocess.Popen([sys.executable, str(self.root / "mistral5-nano"), name, "--port", self.port], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         self.addCleanup(p.stdout.close)
         self.addCleanup(lambda: p.poll() is None and os.killpg(p.pid, signal.SIGTERM))
         seen = ""
@@ -226,7 +233,7 @@ class Nano(unittest.TestCase):
     def test_settings_of_the_shell(self):
         """An older and a newer build get every setting under the name they read; what the shell says is shown, wins, and is in the config."""
         def config(shell, *args):
-            r = subprocess.run([sys.executable, str(self.root / "nano"), "triple-256k", "--dry-run", *args], capture_output=True, text=True, timeout=30, env={**os.environ, **shell})
+            r = subprocess.run([sys.executable, str(self.root / "mistral5-nano"), "triple-256k", "--dry-run", *args], capture_output=True, text=True, timeout=30, env={**os.environ, **shell})
             self.assertEqual(r.returncode, 0, r.stderr)
             return {k: v for k, v in json.loads((self.root / "out/nano/triple-256k.json").read_text())["env"].items() if k.startswith("NCX_") and k != "NCX_W2_COLSKIP"}, r.stdout
         more = ', "write_ahead": true, "far_drafter": true'

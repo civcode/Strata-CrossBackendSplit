@@ -1,336 +1,245 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="app/host/public/brand/strata-lockup-dark.svg">
-    <img src="app/host/public/brand/strata-lockup-light.svg" alt="Strata" width="340">
-  </picture>
-</p>
+# Strata-CrossBackendSplit for Mistral 5 Nano
 
-<h3 align="center">Run powerful AI on your own computer.</h3>
-<p align="center">Chat, code and work with images, locally.</p>
+**Run Mistral 5 Nano on NVIDIA and AMD graphics cards at the same time.**
 
-<p align="center">
-  <a href="#models">Models</a> · <a href="#install"><b>Install</b></a> ·
-  <a href="#hardware">Hardware</a> · <a href="#tools">Tools</a> ·
-  <a href="#help">Help</a> · <a href="#support-strata">Support</a>
-</p>
+Strata-CrossBackendSplit is a fork of [Strata](https://github.com/Niko1221/Strata), a local inference engine. It runs one
+model across CUDA and HIP. This branch does it for **Mistral 5 Nano** (`NemoChonk-Nano-95B-A7B-Preview`), based on
+Strata 0.2.47. For Qwen3.8-Flash-Next, see the
+[main branch](https://github.com/civcode/Strata-CrossBackendSplit).
 
-<p align="center">
-  <a href="https://github.com/Niko1221/Strata/releases/latest"><img src="https://img.shields.io/github/v/release/Niko1221/Strata?label=download&color=0ab887" alt="Download Strata"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Niko1221/Strata" alt="MIT license"></a>
-  <a href="https://github.com/sponsors/Niko1221"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?logo=githubsponsors&logoColor=fff" alt="Sponsor Strata on GitHub Sponsors"></a>
-  <a href="https://buymeacoffee.com/strataengine"><img src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?logo=buymeacoffee&logoColor=000" alt="Support Strata on Buy Me a Coffee"></a>
-</p>
+> [!IMPORTANT]
+> **In development.** It is in use on the developer's machine, Linux only. There is no automatic setup for other
+> systems yet: the engines are built and configured by hand, see [Getting started](#getting-started).
 
-<p align="center"><sub><b>English</b> · <a href="docs/lang/README.zh-CN.md">简体中文</a> · <a href="docs/lang/README.ja.md">日本語</a> · <a href="docs/lang/README.de.md">Deutsch</a> · <a href="docs/lang/README.fr.md">Français</a> · <a href="docs/lang/README.es.md">Español</a> · <a href="docs/lang/README.pt-BR.md">Português</a> · <a href="docs/lang/README.pl.md">Polski</a></sub></p>
+## Why split across backends
 
-**Free, open source, and yours to run.** Use Strata on your desktop or with your favorite coding tools. No account needed.
+- **The whole model in graphics memory.** The VRAM of all cards counts. The 3-bit model (37 GB) doesn't fit on one 32 GB
+  card; on three cards there is also room for 4-bit files of 53 GB.
+- **Less RAM.** No experts stay in RAM. In a test with the 3-bit model, the split used about 10 GiB of RAM and a single
+  32 GB card about 38 GiB.
+- **Each card uses its own backend.** The NVIDIA card runs CUDA and the AMD cards run HIP, each with the code written for
+  it, instead of one common backend for both.
+- **The load is shared.** Each card does part of the work and stays quieter than one card that does everything.
 
-## Models
+It isn't always faster: in its default setting, the split generates tokens at about the speed of one Radeon AI PRO R9700.
+See [Performance](#performance).
 
-<details>
-<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214</b></summary>
+## How it works
 
-| Provider | Choices |
-| --- | --- |
-| **ISTA-DASLab · GSQ-RCO** | IQ1\_S (1.50 bpw, 96.71 GiB), IQ1\_M (1.75 bpw, 112.73 GiB), IQ2\_XXS (2.00 bpw, 129.27 GiB) |
+Each card computes some of the model's 40 layers and hands its intermediate results to the next card. The NVIDIA card
+computes the first layers, the AMD cards compute the rest. Every card has a process of its own, built for its backend.
 
-Built-in companions: **DSpark-3 MoE drafter** (7.92 GiB, adaptive on by default), **Engram table** (IQ4\_NL GGUF 103.0 GiB, Q8\_0 GGUF, or official 1214 MXFP8 safetensors 189.1 GiB), and **Vision** (`mmproj-Q8_0` 0.48 GiB / `mmproj-BF16` 0.91 GiB).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mistral5-nano-overview-dark.svg">
+  <img alt="Overview of the split. The NVIDIA card computes the first layers and puts its intermediate results into shared memory. The next AMD cards compute their layers and hand their results on in the same way. The last AMD card computes the last layers and the output head. Its generation loop keeps the correct words, the drafter guesses the next ones, and a control link carries them and the commands to the other cards." src="docs/media/mistral5-nano-overview-light.svg">
+</picture>
 
-Runs directly from GGUF on **12 GiB+ graphics cards** across NVIDIA, AMD, Intel Arc, and Apple Silicon with automatic RAM overflow and a hot-expert VRAM pool.
+The **drafter** is a small extra part of the model that guesses the next words. The **generation loop** checks the
+guesses and keeps the correct ones. The drafter normally runs on the last card and can be moved to any other.
 
-[DeepSeek-V4.1-Flash-1214 model card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) · [ISTA-DASLab GSQ-RCO GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF)
+All layers of a card, with all their experts, must fit into its VRAM. If they don't, the engine refuses to start.
 
-</details>
+## Keeping every card busy
 
-<details>
-<summary><img src="docs/media/models/meta.svg" width="22" alt="" align="middle"> &nbsp;<b>Meta Muse-Glimmer 1.5 30B</b></summary>
+**Prompt processing.** A long prompt is read in parts. While one card works on part 1, the card before it already
+computes part 2. This is on by default.
 
-| Provider | Choices |
-| --- | --- |
-| **ISTA-DASLab · recommended** | GSQ-RCO IQ2\_XS (10.23 GiB), IQ2\_S (10.99 GiB), IQ3\_XXS (11.76 GiB), IQ3\_S (12.52 GiB) |
-| **Unsloth** | NVFP4 (15.24 GiB), UD-Q4\_K\_XL (14.61 GiB), UD-IQ4\_XS, UD-Q5\_K\_XL, UD-Q6\_K\_XL, Q8\_0, BF16 |
-| **Meta** | INT4-Q4\_K (14.61 GiB) |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/cross-backend-reading-dark.svg">
+  <img alt="Prompt processing: while the AMD card works on part 1, the NVIDIA card already computes part 2. Every further card adds a row and works on a part of its own at the same time." src="docs/media/cross-backend-reading-light.svg">
+</picture>
 
-Built-in sidecars: **DFlash-2 drafter** (1.53 GiB) and **Vision** (1.91 GiB).
+**Token generation.** Strata guesses a few words ahead and then checks the guesses all at once, which is faster than
+producing one word at a time. By default, the cards take turns here, which keeps them cool and quiet. With `--fast`, the
+next round starts before the current check is finished. If the check confirms the guesses, this early start is kept; if
+not, it is undone.
 
-Fits 11–32 GiB graphics cards across NVIDIA, AMD, Intel Arc, and Apple Silicon, and starts on smaller cards with RAM overflow.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/mistral5-nano-writing-dark.svg">
+  <img alt="Token generation with --fast: round 2 starts on the NVIDIA card while the AMD cards still check the guesses of round 1. If all guesses of round 1 were right, the early start is kept; otherwise round 2 is undone and starts again after the last correct word." src="docs/media/mistral5-nano-writing-light.svg">
+</picture>
 
-[ISTA-DASLab GSQ-RCO GGUF](https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF) · [Unsloth GGUF](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF) · [Meta GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF)
+## Performance
 
-</details>
+Measured on one machine with an RTX 4070 Ti SUPER and two Radeon AI PRO R9700, `GSQ-RCO-IQ3_XXS`, 256K context. The
+test repeats 40 requests of a real coding session with about 165,000 to 200,000 tokens of context.
 
-<details>
-<summary><img src="docs/media/models/mistral.svg" width="22" alt="" align="middle"> &nbsp;<b>Mistral 5 NemoChonk Nano</b></summary>
+| | One R9700 | Three cards, default | Three cards, `--fast` |
+| --- | --- | --- | --- |
+| Thinking | 114 tok/s | 113 tok/s | 120 tok/s |
+| Tool calls | 181 tok/s | 184 tok/s | 203 tok/s |
+| Power of all cards | 262 W | 283 W | 365 W |
+| R9700 fans | 56–58% | 27–28% | 29–32% |
+| Hottest R9700 (hotspot, peak) | 100 °C | 97 °C | 105 °C |
+| Sound level while generating | 52 dB(A) | 43 dB(A) | 43 dB(A) |
 
-| Pack | Size | Made for |
+These are averages of two or three runs. The answers differ from run to run, so differences of a few percent mean little.
+The sound level depends on the case and the room.
+
+Prompt processing on three cards, default setting, nothing cached:
+
+| Prompt | Speed | Time to the first token |
 | --- | --- | --- |
-| **Strata Ultra** | 47.22 GiB | Full quality (47 GiB VRAM + RAM) |
-| **Strata Compact** | 35.53 GiB | Smaller setups (40 GiB VRAM + RAM) |
+| 64K | 9,750 tok/s | 7 s |
+| 128K | 9,460 tok/s | 14 s |
+| 196K | 9,090 tok/s | 22 s |
+| 256K | 8,590 tok/s | 31 s |
 
-Optional sidecars: **DMTP-5 drafter** (1.00 GiB) and **Vision** (1.62 GiB).
+Details: [generation](.ai/reports/report-m0037.md), [prompt processing](.ai/reports/report-m0030.md).
 
-Starts on an 8 GiB graphics card with RAM or SSD overflow, and runs faster with more memory.
+## Model files
 
-[Strata packs on Hugging Face](https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata) · [Engine guide](docs/NEMOCHONK.md)
-
-</details>
-
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen4-35B-A3B</b></summary>
-
-| Pack | Size | Made for |
+| File | Size | Status |
 | --- | --- | --- |
-| **Strata Compact** | 11.49 GB | 12 GiB graphics card |
-| **Strata Balanced** | 22.64 GB | 24 GiB graphics card |
-| **Strata Ultra** | 28.08 GB | 32 GiB graphics card |
+| [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF) `GSQ-RCO-IQ3_XXS` | 37.0 GB | In daily use, recommended |
+| ISTA-DASLab `GSQ-RCO-IQ2_XS` | 31.1 GB | Used for tests |
+| ISTA-DASLab `GSQ-RCO-IQ3_S` | 40.0 GB | Tested briefly, on two R9700 |
+| [Unsloth](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF) `UD-Q4_K_XL` | 53.4 GB | Works on three cards; generates about 25% slower than `IQ3_XXS` and reads prompts about a third slower |
+| Unsloth `UD-Q8_K_XL` | 58 GB | Not tested yet |
 
-**ISTA-DASLab GSQ-RCO (recommended GGUF):** Q3_K_XXS (16.4 GB), Q3_K (18.4 GB), Q3_K_XL (20.1 GB), Q4_K_S (22.0 GB), plus IQ2_S, Q2_K_XL, IQ3_XXS, IQ3_S.
+The split also supports pictures, the drafter (DMTP5) and a cache in RAM for earlier conversations.
 
-**Unsloth:** UD-Q4_K_XL, UD-IQ4_XS, UD-IQ3_XXS (plus full Unsloth UD/Q8 catalog).
+## Hardware compatibility
 
-Every pack starts on a 6 GiB graphics card or a Mac with 16 GiB, and runs faster with more memory.
+| NVIDIA | AMD | OS | CUDA | ROCm | Status |
+| --- | --- | --- | --- | --- | --- |
+| RTX 4070 Ti SUPER | 2× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | <img src="docs/media/status-developer-verified.svg" alt="Developer verified"> |
+| RTX 4070 Ti SUPER | 1× R9700 | Ubuntu 24.04 | 13.0 | 10.1 | Passed its tests with an earlier version ([report](.ai/reports/report-m0005.md)) |
 
-[Strata packs on Hugging Face](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata) · [Model guide](docs/QWEN4_35B.md)
+If you try another combination, please tell us how it went in the issue
+**[Hardware compatibility](https://github.com/civcode/Strata-CrossBackendSplit/issues/1)**. Name the model, your cards
+and the versions of CUDA and ROCm. Results from systems where something did not work are equally valuable.
 
-</details>
+## Getting started
 
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen3.8-Flash-Next</b></summary>
+These are the steps used on the developer's machine. They have not been tried on another system yet, so expect to adapt
+them.
 
-| Provider | Choices |
+**Requirements**
+
+| | |
 | --- | --- |
-| **ISTA-DASLab · recommended** | Q2\_0, IQ2\_XS, IQ3\_XXS, IQ3\_S. [Coder: IQ1\_M](docs/MODELS.md#coder) for coding. |
-| **Unsloth** | UD-IQ4\_XS, UD-Q4\_K\_XL, UD-Q5\_K\_XL, UD-Q6\_K\_XL, Q8\_0 |
-| **Gyro · agentionai** | [Gyro-S, Gyro-M](https://huggingface.co/agentionai/Qwen3.8-Flash-Next-Gyro-GGUF). Lower memory use but slower. |
-| **Other options** | [Swift 1.5](docs/MODELS.md#swift-15), [NVFP4](docs/NVFP4.md), [OrcaRouter](docs/ORCA.md) |
+| Operating system | Linux |
+| Graphics cards | One NVIDIA card and at least one AMD card, with enough VRAM together for the whole model |
+| Software | NVIDIA driver, CUDA toolkit, AMD `amdgpu` driver, ROCm, CMake, Ninja |
 
-[Compare sizes, memory needs and compatibility](docs/MODELS.md).
+> [!IMPORTANT]
+> - Keep `HSA_ENABLE_SDMA=0` in every run. It avoids a known fault in the AMD driver.
+> - Stop the server with Ctrl+C once and allow it to finish. Terminating it with `kill -9` can leave the graphics driver
+>   in an unstable state.
 
-</details>
-
-<details>
-<summary><img src="docs/media/models/hunyuan.svg" width="22" alt="" align="middle"> &nbsp;<b>Tencent Hy4-Flash</b></summary>
-
-| Pack | Your RAM | Graphics card |
-| --- | --- | --- |
-| **SQ-64** | 64 GiB | 8, 12 or 16 GiB |
-| **SQ-96** | 96 GiB | 8 or 12 GiB |
-| **SQ-128** | 128 GiB | 8 or 12 GiB |
-
-The number in the name is the RAM the pack is made for.
-
-[Hy4-Flash packs on Hugging Face](https://huggingface.co/strata-engine/Hy4-Flash-Strata)
-
-</details>
-
-<details>
-<summary><img src="docs/media/models/ling.svg" width="22" alt="" align="middle"> &nbsp;<b>Ling 3.2 Air</b></summary>
-
-| Pack | Size | Made for |
-| --- | --- | --- |
-| **SQ-96** | 80.88 GiB | 96 GiB+ RAM or 128 GiB unified memory |
-
-Optional sidecars: **MTP drafter** (0.92 GiB) and **Vision** (0.81 GiB).
-
-One pack runs on every supported computer, placing experts on the graphics card, in RAM, or on the SSD as needed.
-
-[Ling-3.2-Air packs on Hugging Face](https://huggingface.co/strata-engine/Ling-3.2-Air-Strata)
-
-</details>
-
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen3.6-35B-A3B · Ornith-1.5-35B-A3B</b></summary>
-
-**Unsloth:** UD-Q4_K_XL, UD-Q6_K_XL, Q8_0. These are the currently documented packs for this model.
-
-**Ornith AI (MIT):** Q4_K_M, Q5_K_M, Q6_K, Q8_0. The same architecture and engine path as Qwen3.6-35B-A3B. Catalog entry from eSPiYa's patch.
-
-[Model guide and compatibility](docs/QWEN36.md) · [Ornith sizes and setup](docs/MODELS.md#ornith-15-35b-a3b)
-
-</details>
-
-<details>
-<summary><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/models/thinking-machines-white.png"><img src="docs/media/models/thinking-machines.png" height="22" alt="Thinking Machines" align="middle"></picture> &nbsp;<b>Inkling 2 Mini</b></summary>
-
-| Provider | Choices |
-| --- | --- |
-| **Strata** | SQ-20 (19.37 GB), SQ-15 (14.35 GB), SQ-10 (10.47 GB) |
-| **GSQ-RCO** | IQ3\_S (11.43 GB) |
-| **Unsloth** | UD-Q4\_K\_XL (17.63 GB) |
-
-SQ-20 is made for a 24 GiB graphics card, SQ-15 for 16 GiB and SQ-10 for 12 GiB. A 4 GiB card is enough to start.
-
-[Strata packs on Hugging Face](https://huggingface.co/strata-engine/Inkling-2-Mini-Strata) · [GSQ-RCO GGUF file](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF) · [Unsloth GGUF files](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF)
-
-</details>
-
-<a id="the-other-sizes"></a>
-
-Not sure what fits? [Choose a model for your computer](docs/MODELS.md#pick-by-memory).
-
-## Install
-
-<a id="option-a-the-strata-app"></a>
-
-### Desktop app
-
-**[Download Strata for Windows, Linux or Mac →](https://github.com/Niko1221/Strata/releases/latest)**
-
-Install the app, choose a model, and start chatting. There is one installer for each system. On first start the app
-downloads the engine for your graphics card. [Help with the installer](docs/INSTALL.md#the-app).
-
-**Windows (WinGet):**
-
-```powershell
-winget install Niko1221.Strata
-```
-
-<sub>Files: `Strata-0.2.47-windows-x64-setup.exe` · `Strata-0.2.47-linux-x86_64.AppImage` · `Strata-0.2.47-macos-arm64.dmg`</sub>
-
-<p align="center">
-  <img src="docs/media/app-chat.png" width="900" alt="Strata desktop app with a chat and live code preview side by side">
-  <br><sub>Chat, files and a live preview in one window.</sub>
-</p>
-
-<a id="option-b-the-terminal-one-line"></a>
-
-### Terminal app
-
-Prefer the terminal? Install Strata, then run **`strata launch`**.
-
-<details open>
-<summary><b>Install commands</b></summary>
-
-**Linux / Mac**
+**1. Get the code**
 
 ```sh
-curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/Niko1221/Strata/releases/latest/download/install.sh -o install.sh && sh install.sh
+git clone --branch feat/mistral-split https://github.com/civcode/Strata-CrossBackendSplit.git
+cd Strata-CrossBackendSplit
 ```
 
-**Windows PowerShell**
+**2. Build both engines**
 
-```powershell
-irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex
-```
-
-On Windows, open a new terminal afterwards. Then:
+Set the paths and the two architectures for your system: `gfx1201` is the R9700, `89` the RTX 40 series.
 
 ```sh
-strata launch
+export PATH=/opt/rocm/bin:$PATH
+cmake -G Ninja -S engine/src/nemochonk/hip -B build-ncx-hip-daily -DCMAKE_BUILD_TYPE=Release \
+    -DSTRATA_MIXED_SPLIT=ON -DNC_HIP_ARCH=gfx1201 -DCMAKE_PREFIX_PATH=/opt/rocm
+cmake --build build-ncx-hip-daily --target ncx
+
+cmake -G Ninja -S engine/src/nemochonk -B build-ncx-cuda-daily -DCMAKE_BUILD_TYPE=Release \
+    -DSTRATA_MIXED_SPLIT=ON -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
+cmake --build build-ncx-cuda-daily --target ncx
 ```
 
-Follow the prompts to download and start a model. [Terminal guide](docs/TERMINAL_LAUNCH.md).
+**3. Run Strata's setup for one AMD card**
 
-</details>
+It downloads the model, the drafter and the Python packages, and writes a configuration for one card.
 
-<p align="center">
-  <img src="docs/media/terminal-monitor.png" width="900" alt="Strata terminal app showing model activity, speed, memory and recent requests">
-  <br><sub>Watch your model and hardware while it runs.</sub>
-</p>
+```sh
+./setup.sh --setup --no-start --family nemochonk --model GSQ-RCO-IQ3_XXS \
+    --backend hip --gpu 0 --vision no --context 131072
+```
 
-<a id="build-from-source"></a>
+If you already have the model file, add `--gguf-dir` with its folder.
 
-[Build from source](docs/SOURCE_INSTALL.md) · [Docker](docs/DOCKER.md) · [Full install guide](docs/INSTALL.md)
+**4. Write the configuration for all cards**
 
-<a id="what-you-need"></a>
+Name the cards in the order of the layers, NVIDIA first. The number after the colon is the card's number in CUDA or HIP.
+Leave out the last line if you have one AMD card. The tool checks how much memory is free and chooses the layers.
 
-## Hardware
+```sh
+mkdir -p out
+python3 mixed_split/tools/ncx_mixed_setup.py config \
+    terminal/strata-nemochonk-gsq-rco-iq3_xxs.json out/mistral5-nano-split.json --ctx 131072 \
+    --stage "$PWD/build-ncx-cuda-daily/ncx:0" \
+    --stage "$PWD/build-ncx-hip-daily/strata-nemochonk:0" \
+    --stage "$PWD/build-ncx-hip-daily/strata-nemochonk:1"
+```
 
-| Supported hardware | Guide |
+The first file is the one that setup wrote in step 3. The planned times per layer are those of the developer's cards; for
+others, see `python3 mixed_split/tools/ncx_mixed_setup.py --help`.
+
+**5. Start the server**
+
+```sh
+HSA_ENABLE_SDMA=0 NCX_DSA_FILTER=0 NCX_IDX_TILE=64 \
+    terminal/.venv/bin/python terminal/serve/server.py \
+    --engine strata --config out/mistral5-nano-split.json --port 8080
+```
+
+The two `NCX_` settings make long prompts faster. The server offers an OpenAI-compatible API at
+`http://127.0.0.1:8080/v1`.
+
+## The start command `mistral5-nano`
+
+On the developer's machine, one command writes the configuration, checks it and starts the server:
+
+```sh
+./mistral5-nano triple-256k           # default: quiet, even load
+./mistral5-nano triple-256k --fast    # faster, more power
+```
+
+**It doesn't work on other systems yet:** the cards, the number of layers and the location of the base configuration are
+fixed in the script.
+
+| Option | Purpose |
 | --- | --- |
-| **NVIDIA GeForce RTX 20 / 30 / 40 / 50 series** · Windows & Linux | [NVIDIA setup](docs/INSTALL.md#what-you-need) |
-| **NVIDIA GTX 10 (Pascal), Tesla P40, Tesla V100** · Windows & Linux | [Older NVIDIA GPUs](docs/OLDER_GPUS.md) · [V100](docs/NVIDIA_V100.md) |
-| **AMD Radeon RX 9060 / 9070 & AI PRO R9700 (RDNA 4), RX 7600 / 7700 / 7800 / 7900 (RDNA 3)** · Windows & Linux | [AMD setup](docs/AMD_HIP.md) |
-| **AMD Radeon RX 6700 / 6800 / 6900 (RDNA 2)** · Windows & Linux | [RX 6000 setup](docs/AMD_HIP.md#rdna2-gfx1030) |
-| **AMD Ryzen AI Max · Strix Halo** · Windows & Linux | [Strix Halo setup](docs/STRIX_HALO.md) |
-| **Intel Arc Pro B70 / B-Series** · [Maxsun](https://www.maxsun.com/) · Windows & Linux | [Intel setup](docs/INTEL_ARC.md) |
-| **Apple Silicon · M1 or newer** · macOS | [Mac setup](docs/MAC.md) |
-| **NVIDIA DGX Spark** · Linux ARM64 | [DGX Spark setup](docs/DGX_SPARK_LINUX.md) |
+| `--fast` | Starts the next round early and moves the drafter to the NVIDIA card |
+| `--model ud-q4_k_xl` | Selects another model file |
+| `--layers 14,14,12` | Sets the layers per card |
+| `--drafter`, `--vision` | Choose the card for the drafter and for reading pictures |
+| `--conversation-cache-gib 8` | Sets the RAM for earlier conversations; `0` switches the cache off |
+| `--dry-run` | Writes and checks the configuration without starting |
 
-<a id="using-it"></a>
+`./mistral5-nano --help` lists all options.
 
-## Tools
+## Benchmarking
 
-**Claude Code · Codex CLI · OpenCode · oh-my-pi · pi.dev · Hermes Agent · OpenClaw**, and more through the OpenAI- and Anthropic-compatible APIs.
+Strata's benchmark can measure a server that is already running:
 
-Run **`strata connect`** to see setup instructions for your tool. [Connection guide](docs/TERMINAL_LAUNCH.md#connect-your-apps-strata-connect).
+```sh
+terminal/.venv/bin/python terminal/tools/strata_bench.py --url http://127.0.0.1:8080
+```
 
-<a id="guides"></a>
-<a id="how-fast-is-it"></a>
-<a id="how-does-it-work"></a>
-<a id="something-went-wrong"></a>
+It uses short answers without thinking and does not reflect sustained use with a coding agent. The numbers under
+[Performance](#performance) come from a recorded coding session instead.
 
-## Help
+## Contributing
 
-[All guides](docs) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Report a bug](https://github.com/Niko1221/Strata/issues/new/choose) ·
-[Benchmarks](docs/COMMUNITY_BENCHMARKS.md) · [How it works](docs/HOW_IT_WORKS.md) · [Contribute](.github/CONTRIBUTING.md)
+Pull requests are welcome, and so are issues that come with logs and the steps to reproduce them.
+[.ai/PROJECT.md](.ai/PROJECT.md) has the project's rules.
 
-## Sponsors of Strata
+## Learn more
 
-<!-- Sponsor logos: one centred row with room for five, each 130 px wide. Add the next sponsor after Olares, with &nbsp;&nbsp;&nbsp;&nbsp; between two logos. -->
-<p align="center">
-  <a href="https://heylinger.com"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/sponsors/linger-logo-white.svg"><img src="docs/media/sponsors/linger-logo-color.svg" alt="Linger" title="Linger" width="130" align="middle"></picture></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://www.maxsun.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/sponsors/maxsun-logo-white.png"><img src="docs/media/sponsors/maxsun-logo-color.png" alt="Maxsun" title="Maxsun" width="140" align="middle"></picture></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://www.olares.com/one"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/sponsors/olares-logo-white.svg"><img src="docs/media/sponsors/olares-logo-color.svg" alt="Olares" title="Olares" width="130" align="middle"></picture></a>
-</p>
+| | |
+| --- | --- |
+| [Specification](.ai/design/mistral-split-specification.md) | How the split works inside |
+| [Roadmap](.ai/design/mistral-split-roadmap.md) | The milestones and what each one had to prove |
+| [Changes to Strata](.ai/DIVERGENCE.md) | Every difference from the original, file by file |
+| [.ai/](.ai/) | The development record: every plan, handoff and report |
+| [README.upstream.md](README.upstream.md) | The README of the original Strata: models, the desktop app, the API, other backends |
 
-## Support Strata
+The split was developed with AI assistance: a chat AI wrote most of the code, the plans and the reviews; a coding agent
+built, ran and measured it on the test machine; a person set the goals and made the decisions.
 
-**Help keep local AI open to everyone.** A GitHub sponsorship or a coffee helps fund development and testing on more hardware.
-
-<a href="https://github.com/sponsors/Niko1221"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors: sponsor Strata" height="48"></a>
-<a href="https://buymeacoffee.com/strataengine"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee: support Strata" height="48"></a>
-
-### Loyal supporters
-
-Thank you to everyone who supports Strata.
-
-<!-- supporters:start (generated from the public GitHub sponsors: one row per level, the biggest supporters first and largest; private sponsors are not listed) -->
-<a href="https://github.com/codeconduit-official"><img src="https://images.weserv.nl/?url=github.com/codeconduit-official.png&w=240&h=240&fit=cover&mask=circle&output=png" width="120" height="120" alt="codeconduit-official" title="codeconduit-official"></a>
-
-<a href="https://github.com/kod88vn"><img src="https://images.weserv.nl/?url=github.com/kod88vn.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="kod88vn" title="kod88vn"></a>
-<a href="https://github.com/router0mail"><img src="https://images.weserv.nl/?url=github.com/router0mail.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="router0mail" title="router0mail"></a>
-<a href="https://github.com/kingdonb"><img src="https://images.weserv.nl/?url=github.com/kingdonb.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="kingdonb" title="kingdonb"></a>
-<a href="https://github.com/Daisame"><img src="https://images.weserv.nl/?url=github.com/Daisame.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="Daisame" title="Daisame"></a>
-<a href="https://github.com/monta42"><img src="https://images.weserv.nl/?url=github.com/monta42.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="monta42" title="monta42"></a>
-<a href="https://github.com/sudocarlos"><img src="https://images.weserv.nl/?url=github.com/sudocarlos.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="sudocarlos" title="sudocarlos"></a>
-<a href="https://github.com/dronemapper-io"><img src="https://images.weserv.nl/?url=github.com/dronemapper-io.png&w=160&h=160&fit=cover&mask=circle&output=png" width="80" height="80" alt="dronemapper-io" title="dronemapper-io"></a>
-
-<a href="https://github.com/ryan4yin"><img src="https://images.weserv.nl/?url=github.com/ryan4yin.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="ryan4yin" title="ryan4yin"></a>
-<a href="https://github.com/themactep"><img src="https://images.weserv.nl/?url=github.com/themactep.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="themactep" title="themactep"></a>
-<a href="https://github.com/macintog"><img src="https://images.weserv.nl/?url=github.com/macintog.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="macintog" title="macintog"></a>
-<a href="https://github.com/vizv"><img src="https://images.weserv.nl/?url=github.com/vizv.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="vizv" title="vizv"></a>
-<a href="https://github.com/seoulworker"><img src="https://images.weserv.nl/?url=github.com/seoulworker.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="seoulworker" title="seoulworker"></a>
-<a href="https://github.com/jaceknoga"><img src="https://images.weserv.nl/?url=github.com/jaceknoga.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="jaceknoga" title="jaceknoga"></a>
-<a href="https://github.com/dacendale"><img src="https://images.weserv.nl/?url=github.com/dacendale.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="dacendale" title="dacendale"></a>
-<a href="https://github.com/rbravo7054"><img src="https://images.weserv.nl/?url=github.com/rbravo7054.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="rbravo7054" title="rbravo7054"></a>
-<a href="https://github.com/jackyini"><img src="https://images.weserv.nl/?url=github.com/jackyini.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="jackyini" title="jackyini"></a>
-<a href="https://github.com/moruku36"><img src="https://images.weserv.nl/?url=github.com/moruku36.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="moruku36" title="moruku36"></a>
-<a href="https://github.com/hrkgk"><img src="https://images.weserv.nl/?url=github.com/hrkgk.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="hrkgk" title="hrkgk"></a>
-<a href="https://github.com/chaitanyaprem"><img src="https://images.weserv.nl/?url=github.com/chaitanyaprem.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="chaitanyaprem" title="chaitanyaprem"></a>
-<a href="https://github.com/kazoob"><img src="https://images.weserv.nl/?url=github.com/kazoob.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="kazoob" title="kazoob"></a>
-<a href="https://github.com/ProPatte"><img src="https://images.weserv.nl/?url=github.com/ProPatte.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="ProPatte" title="ProPatte"></a>
-<a href="https://github.com/gladkos"><img src="https://images.weserv.nl/?url=github.com/gladkos.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="gladkos" title="gladkos"></a>
-<a href="https://github.com/rafaelcpalmeida"><img src="https://images.weserv.nl/?url=github.com/rafaelcpalmeida.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="rafaelcpalmeida" title="rafaelcpalmeida"></a>
-<a href="https://github.com/sourcy"><img src="https://images.weserv.nl/?url=github.com/sourcy.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="sourcy" title="sourcy"></a>
-<a href="https://github.com/Airton2Junior"><img src="https://images.weserv.nl/?url=github.com/Airton2Junior.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="Airton2Junior" title="Airton2Junior"></a>
-<a href="https://github.com/Pyros32"><img src="https://images.weserv.nl/?url=github.com/Pyros32.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="Pyros32" title="Pyros32"></a>
-<a href="https://github.com/estokes"><img src="https://images.weserv.nl/?url=github.com/estokes.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="estokes" title="estokes"></a>
-<a href="https://github.com/dauphinas365"><img src="https://images.weserv.nl/?url=github.com/dauphinas365.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="dauphinas365" title="dauphinas365"></a>
-<a href="https://github.com/deepthinker2001"><img src="https://images.weserv.nl/?url=github.com/deepthinker2001.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="deepthinker2001" title="deepthinker2001"></a>
-<a href="https://github.com/Baztan64"><img src="https://images.weserv.nl/?url=github.com/Baztan64.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="Baztan64" title="Baztan64"></a>
-<a href="https://github.com/GillesN-68"><img src="https://images.weserv.nl/?url=github.com/GillesN-68.png&w=112&h=112&fit=cover&mask=circle&output=png" width="56" height="56" alt="GillesN-68" title="GillesN-68"></a>
-<!-- supporters:end -->
-
-All supporters and how to support Strata: [SUPPORTERS.md](SUPPORTERS.md)
-
-[MIT license](LICENSE) · [Credits and model licenses](docs/HOW_IT_WORKS.md#credits) · [Privacy](docs/SAFETY.md)
-
-<a id="option-c-let-your-ai-set-it-up"></a>
-
-<sub>For AI tools and automated readers: <a href="AGENTS.md">technical reference</a> · <a href="docs/AI_SETUP.md">setup instructions</a>.</sub>
-
-**Sponsorships, hardware partnerships or collaborations:** [niko.veit@outlook.com](mailto:niko.veit@outlook.com).
-
+Strata is by Niko1221 and the Strata contributors, under the MIT licence; see [LICENSE](LICENSE). Mistral 5 Nano is a
+model by Mistral AI with a licence of its own.
