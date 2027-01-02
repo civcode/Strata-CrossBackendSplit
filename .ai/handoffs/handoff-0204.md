@@ -5,6 +5,15 @@
 ## Tier
 2
 
+## State on 2027-01-02, 17:30: go on with the three runs that are left
+Report 0204 stopped after `old-2` because of page faults of an R9700. What holds: **the old copy damages the K/V** (30 of about 1,400 restores per card; every event followed damage found just before it), `new-1` is clean. What is missing is how sure the new copy is.
+1. The Human User restarts the PC first (his decision; he gives the word). If the boot is still the one of `old-2`, ask him.
+2. **Without a GPU, from the logs of `old-2`:** when the page faults came (kernel time) and what the engine did then: between which requests, near which restore, and whether a damaged restore or the HTTP 400 and 503 belong to them. What the two failed requests were. Whether the engine started again during the run.
+3. `python3 .ai/runs/0204-runner.py series` goes on with `new-2`, `new-3`, `new-4`. `old-1`, `new-1` and `old-2` are kept and not run again; **no further run with the old copy.** The engine in `out/handoff-0204/hip` is used as it is; do not build again. `prepare` is not needed again.
+4. `tables`, then **add to `report-0204.md`** under "Continued": the result of all new-copy runs together first, then task 2. The budget for this part: 90 minutes.
+
+The rules below stay. A page fault or another symptom in the after-run check of a new-copy run ends the series again: that would be an important result.
+
 ## Objective
 **Report 0203 had output that is not finite three times while two agents used one server. Does the new copy from RAM to the AMD cards end it, and was the old copy the cause?**
 

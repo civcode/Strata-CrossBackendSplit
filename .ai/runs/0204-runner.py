@@ -23,6 +23,8 @@ b, m = r.b, r.m
 CHECK, DIRECT = {'STRATA_MIXED_SWAP_CHECK': '1'}, {'STRATA_MIXED_PINNED_RESTORE': '0'}
 PLAN = {'old-1': {**DIRECT, **CHECK}, 'new-1': CHECK, 'old-2': {**DIRECT, **CHECK}, 'new-2': CHECK, 'new-3': {}, 'new-4': {}}
 
+KEPT = ('old-2',)      # all its requests are done; the after-run check then found page faults of an R9700 and the series ended. Its results count, it is not run again
+
 def into(folder):
     r.O = b.O = m.O = folder; b.S = folder / 'sessions'
 
@@ -44,7 +46,7 @@ def prepare(hip):
         (d / 'configs/switch.json').write_text(json.dumps(c, indent=2) + '\n')
         print(f'{name}: ' + (' '.join(f'{k}={v}' for k, v in env.items()) or 'as it would be used'))
 
-done = lambda name: (O / name / 'sessions/switch.done').is_file()
+done = lambda name: (O / name / 'sessions/switch.done').is_file() or (name in KEPT and (O / name / 'sessions/switch.json').is_file())
 
 def series():
     if any(not (O / n / 'configs/switch.json').is_file() for n in PLAN): raise SystemExit('run `prepare` first')
@@ -79,7 +81,7 @@ def tables():
     for n, f in F.items():
         bad = [c for c in f['checks'] if c[5] or c[6]]
         say = f"{len(f['checks']):,}: **{len(bad)}** | {sum(c[5] for c in f['checks']):,}" if f['checks'] else 'no check | -'
-        print(f"| {n} | {'direct, as before' if n.startswith('old') else 'page-locked buffers'} | **{len(f['events'])}** | {f['requests']} / {f['restores']} | {say} | {f['wrong']} of {f['asked']} | {f['failed']} | {len(f['pauses'])}, {sum(f['pauses']) / 1000:.1f} s |")
+        print(f"| {n}{' (page faults in the after-run check)' if n in KEPT and not (O / n / 'sessions/switch.done').is_file() else ''} | {'direct, as before' if n.startswith('old') else 'page-locked buffers'} | **{len(f['events'])}** | {f['requests']} / {f['restores']} | {say} | {f['wrong']} of {f['asked']} | {f['failed']} | {len(f['pauses'])}, {sum(f['pauses']) / 1000:.1f} s |")
     for way in ('old', 'new'):
         g = [f for n, f in F.items() if n.startswith(way)]
         if g: print(f"| **{way}, all** | | **{sum(len(f['events']) for f in g)}** | {sum(f['requests'] for f in g):,} / {sum(f['restores'] for f in g):,} | {sum(len(f['checks']) for f in g):,}: **{sum(bool(c[5] or c[6]) for f in g for c in f['checks'])}** | {sum(c[5] for f in g for c in f['checks']):,} | {sum(f['wrong'] for f in g)} of {sum(f['asked'] for f in g)} | {sum(f['failed'] for f in g)} | |")
