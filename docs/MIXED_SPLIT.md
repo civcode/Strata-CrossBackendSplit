@@ -275,7 +275,9 @@ front stage itself.
 chunk waits for the previous one); `STRATA_MIXED_PREFILL_AHEAD_PAST_CHECKPOINT=0` stops the NVIDIA card from reading ahead past a checkpoint (every 16K
 tokens; reading ahead makes long prompts faster, [report 0173](../.ai/reports/report-0173.md)); `STRATA_SPLIT_TIMING=1` logs the time spent in the front stage and the link.
 `STRATA_MIXED_WINDOW_TIMEOUT_MS=60000` lets the engine wait up to 60 seconds for a window before it gives up (default 20; the AMD driver can
-pause a card for longer than that). At the start, the engine names every `STRATA_MIXED_` variable it does not know and ignores it.
+pause a card for longer than that). `STRATA_MIXED_SWAP_CHECK=1` compares a conversation on the AMD cards with its copy in RAM every time two
+conversations are swapped, and logs the result (for diagnosis; it makes swaps slower); `STRATA_MIXED_PINNED_RESTORE=0` copies it back to the card
+directly, as before 2027-01-02. At the start, the engine names every `STRATA_MIXED_` variable it does not know and ignores it.
 
 A shortened example of what setup writes for two AMD cards, `c3df14-32` (paths abbreviated; the developer's earlier config, with the drafter on the last
 AMD card, is [`mixed_split/configs/iq3_xxs-mixed.example.json`](../mixed_split/configs/iq3_xxs-mixed.example.json)):

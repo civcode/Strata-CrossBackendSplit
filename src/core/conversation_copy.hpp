@@ -6,6 +6,9 @@
 #include "strata/platform/home_cpus.hpp"
 #include "conversation_readback.hpp"
 #include "strata/core/conversation_copy_resources.hpp"
+#if defined(STRATA_MIXED_SPLIT)
+#include "strata/mixed_split/swap_copy.hpp"
+#endif
 #include <string>
 
 #include <cuda_runtime.h>
@@ -161,6 +164,34 @@ inline cudaError_t copy_nonblocking(void* dst, const void* src, size_t bytes, bo
     return e;
 }
 
+#if defined(STRATA_MIXED_SPLIT)
+/// MIXED SPLIT (report 0203): a parked conversation or checkpoint from ordinary host memory to the card.  On HIP through page-locked buffers
+/// (mixed_split/swap_copy.hpp); STRATA_MIXED_PINNED_RESTORE=0 keeps the direct copy, for comparisons.  Elsewhere the same as copy_nonblocking.
+inline cudaError_t upload_nonblocking(void* dst, const void* src, size_t bytes) {
+#if defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)
+    struct Ops {
+        using Error = cudaError_t;
+        using Stream = cudaStream_t;
+        static bool ok(Error e) { return e == cudaSuccess; }
+        Error allocate(void** p, size_t n) { return cudaHostAlloc(p, n, cudaHostAllocPortable); }
+        void release(void* p) { (void) cudaFreeHost(p); }
+        Error submit(void* d, const void* s, size_t n, Stream stream) { return cudaMemcpyAsync(d, s, n, cudaMemcpyDefault, stream); }
+        Error synchronize(Stream stream) { return cudaStreamSynchronize(stream); }
+        void progress() { core::progress_beat(); }
+    };
+    static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_PINNED_RESTORE"); return v == nullptr || v[0] != '0'; }();
+    if (on && test_copy_fail_at() <= 0) {
+        cudaStream_t s = nullptr;
+        const cudaError_t e = private_stream(s);
+        if (e != cudaSuccess) return e;
+        thread_local mixed_split::PinnedUpload<Ops> staging;
+        return staging.copy(dst, src, bytes, s);
+    }
+#endif
+    return copy_nonblocking(dst, src, bytes);
+}
+
+#endif
 /// #2049 #2065 #1971: a host-to-host copy that tells the watchdog it is moving.  Parked state (the running
 /// checkpoints, the K/V segments) sits in ordinary pageable memory for the whole session; when the OS has written
 /// it to the pagefile, copying it back runs at the drive's page-in speed (measured in the reports: ~190 hard faults

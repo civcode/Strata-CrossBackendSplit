@@ -46,6 +46,17 @@ bool copy(void* dst, const void* src, size_t bytes, std::string& error, bool que
     return false;
 }
 
+#if defined(STRATA_MIXED_SPLIT)
+bool put(void* dst, const void* src, size_t bytes, std::string& error) {   // MIXED SPLIT: from host memory to the card (report 0203)
+    if (!bytes) return true;
+    if (!dst || !src) return fail(error, "missing running-state buffer");
+    const auto status = conversation_detail::upload_nonblocking(dst, src, bytes);
+    if (status == cudaSuccess) return true;
+    error = std::string("conversation snapshot running-state copy: ") + cudaGetErrorString(status);
+    return false;
+}
+
+#endif
 // The session's carve (#216): `qsa_states` keeps global ordinals and holds the owned ones
 // [qsa_ord0, qsa_ord0 + qsa_alloc); `gdn_state` holds `gdn_alloc` rows. A whole-model session owns every layer.
 size_t owned_qsa(const SessionState& ss) { return (size_t) std::max<int64_t>(ss.qsa_alloc, 0); }
@@ -413,6 +424,20 @@ bool conversation_checkpoint_restore(const ConversationCheckpoint& c, SessionSta
     ConversationStateSizes z;
     if (!conversation_session_sizes(g, ss, z, error)) return false;
     if (!sync(error)) return false;   // the copies below no longer ride the legacy stream's implicit ordering
+#if defined(STRATA_MIXED_SPLIT)
+    if (!(hit != nullptr ? copy(ss.gdn_state, hit->p, c.gdn.size(), error) : put(ss.gdn_state, c.gdn.data(), c.gdn.size(), error)) ||
+        !put(ss.ple_hist, c.ple.data(), c.ple.size(), error)) return false;
+    for (size_t j = 0; j < owned_qsa(ss); ++j) {
+        const auto& st = owned(ss, j);
+        if (!put(st.idx_tail, c.tails.data() + j * z.tail, z.tail, error) ||
+            !put(st.idx_dead, c.dead.data() + j * z.dead, z.dead, error) ||
+            !put(st.idx_block_pos, c.block_pos.data() + j * z.block_pos, z.block_pos, error)) return false;
+        if (!c.ids.empty()) {
+            const size_t row = c.ids.size() / strata::kernels::qsa_real_shapes().idx_block;
+            if (!put(st.idx_pooled + row * g.idx_key_dim, c.dead.data() + j * z.dead, z.dead, error)) return false;
+        }
+    }
+#else
     if (!copy(ss.gdn_state, hit != nullptr ? hit->p : (const void*) c.gdn.data(), c.gdn.size(), error) ||
         !copy(ss.ple_hist, c.ple.data(), c.ple.size(), error)) return false;
     for (size_t j = 0; j < owned_qsa(ss); ++j) {
@@ -425,6 +450,7 @@ bool conversation_checkpoint_restore(const ConversationCheckpoint& c, SessionSta
             if (!copy(st.idx_pooled + row * g.idx_key_dim, c.dead.data() + j * z.dead, z.dead, error)) return false;
         }
     }
+#endif
     const size_t tokens = c.ids.size();
     ss.ple_prev[0] = tokens >= 2 ? c.ids[tokens - 2] : -1;
     ss.ple_prev[1] = tokens >= 1 ? c.ids[tokens - 1] : -1;
@@ -518,6 +544,40 @@ bool conversation_snapshot_capture_bytes(const ConversationKvReuse& reuse, const
 void conversation_kv_save_trace(double& attrs_ms, double& resize_ms, double& copy_ms);
 long conversation_kv_save_trace_faults();   // (E1) minor faults of the K/V buffer resizes of this park's saves
 
+#if defined(STRATA_MIXED_SPLIT)
+namespace {
+// MIXED SPLIT (report 0203), STRATA_MIXED_SWAP_CHECK=1: after a conversation was parked or restored, the card's K/V against its image, byte by byte.
+// Only says what it found: the request goes on either way.
+void swap_check(const char* when, const std::vector<ConversationKv>& image, const SessionState& ss, const ModelGeometry& g, int64_t upto) {
+    static const bool on = [] { const char* v = std::getenv("STRATA_MIXED_SWAP_CHECK"); return v != nullptr && v[0] == '1'; }();
+    if (!on) return;
+    mixed_split::KvDiff d;
+    std::string error;
+    for (size_t j = 0; j < owned_qsa(ss) && j < image.size(); ++j)
+        if (!conversation_kv_compare(&image[j], owned(ss, j), g, upto, true, (int64_t) j, d, error)) break;
+    int dev = 0;
+    (void) cudaGetDevice(&dev);
+#if defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906)
+    const char* const maker = "AMD";
+#else
+    const char* const maker = "NVIDIA";       // the front stage checks its part too
+#endif
+    std::string where;
+    char b[192];
+    if (d.first_layer >= 0) {
+        std::snprintf(b, sizeof b, "; the first in its attention layer %lld, %s, tokens %lld to %lld", (long long) d.first_layer, d.part_name[d.first_part], (long long) d.first_token, (long long) d.last_token);
+        where = b;
+    }
+    if (d.bad_layer >= 0) {
+        std::snprintf(b, sizeof b, "; not finite: the first in its attention layer %lld, %s, tokens %lld to %lld", (long long) d.bad_layer, d.part_name[d.bad_part], (long long) d.bad_first_token, (long long) d.bad_last_token);
+        where += b;
+    }
+    std::fprintf(stderr, "strata serve: swap check (%s): %s card %d, %lld tokens, %zu MiB compared: %zu bytes differ, %zu values not finite%s%s\n", when, maker, dev,
+                 (long long) upto, d.compared >> 20, d.differ, d.not_finite, where.c_str(), error.empty() ? "" : ("; it stopped: " + error).c_str());
+}
+} // namespace
+
+#endif
 bool conversation_snapshot_save(SavedConversation& image, const ConversationView& view,
                                 const SessionState& ss, const ModelGeometry& g,
                                 const QsaState* draft, std::string& error,
@@ -627,6 +687,9 @@ bool conversation_snapshot_save(SavedConversation& image, const ConversationView
     // reached. Refresh that page even when the main prefix continued unchanged.
     if (draft && !conversation_kv_save(captured.kv.back(), *draft, g, upto, false, error,
                                        std::max<int64_t>(0, unchanged - 1), reused_bytes)) return false;
+#if defined(STRATA_MIXED_SPLIT)
+    if (!staged) swap_check("parked", captured.kv, ss, g, upto);
+#endif
     abandon.on = false;
     if (staged && !conversation_park_async_launch(error)) return false;
     if (staged) {
@@ -738,6 +801,9 @@ ConversationRestore conversation_snapshot_restore(const SavedConversation& image
     for (size_t j = 0; j < owned_qsa(ss); ++j)
         if (!conversation_kv_restore(image.kv[j], owned(ss, j), g, upto, true, error))
             return ConversationRestore::transfer_failed;
+#if defined(STRATA_MIXED_SPLIT)
+    swap_check("restored", image.kv, ss, g, upto);   // (before the running state: that rewrites a row of the block index)
+#endif
     if ((draft && !conversation_kv_restore(image.kv.back(), *draft, g, upto, false, error)) ||
         !conversation_checkpoint_restore(image.live, ss, g, error)) return ConversationRestore::transfer_failed;
     return ConversationRestore::restored;

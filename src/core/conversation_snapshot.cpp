@@ -14,6 +14,10 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#if defined(STRATA_MIXED_SPLIT)
+#include <algorithm>
+#include <vector>
+#endif
 
 namespace strata::core {
 namespace {
@@ -265,6 +269,16 @@ bool transfer(void* dst, const void* src, size_t n, std::string& error, bool hos
     error = std::string("conversation snapshot copy: ") + cudaGetErrorString(e);
     return false;
 }
+#if defined(STRATA_MIXED_SPLIT)
+bool upload(void* dst, const void* src, size_t n, std::string& error) {   // MIXED SPLIT: from host memory to the card
+    if (!n) return true;
+    if (!src || !dst) { error = "conversation snapshot: missing state buffer"; return false; }
+    const cudaError_t e = conversation_detail::upload_nonblocking(dst, src, n);
+    if (e == cudaSuccess) return true;
+    error = std::string("conversation snapshot copy: ") + cudaGetErrorString(e);
+    return false;
+}
+#endif
 } // namespace
 
 bool conversation_kv_capture_bytes(const ConversationKv& image, const QsaState& st, const ModelGeometry& g,
@@ -473,7 +487,11 @@ bool conversation_kv_restore(const ConversationKv& image, const QsaState& st, co
     }
     for (size_t i = 0; i < src.size(); ++i)
         if (!src[i]->visit(0, src[i]->size(), [&](const uint8_t* p, size_t n, size_t at) {
+#if defined(STRATA_MIXED_SPLIT)
+                return upload(static_cast<uint8_t*>(dst[i]) + at, p, n, error);
+#else
                 return transfer(static_cast<uint8_t*>(dst[i]) + at, p, n, error);
+#endif
             })) return false;
     return refresh_residency(st, g, upto, error);
 }
@@ -504,7 +522,11 @@ bool conversation_kv_restore_prefix(const ConversationKv& image, const QsaState&
     }
     for (size_t i = 0; i < src.size(); ++i)
         if (!src[i]->visit(0, sizes[i], [&](const uint8_t* p, size_t n, size_t at) {
+#if defined(STRATA_MIXED_SPLIT)
+                return upload(static_cast<uint8_t*>(dst[i]) + at, p, n, error);
+#else
                 return transfer(static_cast<uint8_t*>(dst[i]) + at, p, n, error);
+#endif
             })) return false;
     return refresh_residency(st, g, upto, error);
 }
@@ -537,6 +559,38 @@ bool conversation_kv_source(SessionKvSource& out, const QsaState& st, const Mode
     return true;
 }
 
+#if defined(STRATA_MIXED_SPLIT)
+bool conversation_kv_compare(const ConversationKv* image, const QsaState& st, const ModelGeometry& g, int64_t upto, bool index,
+                             int64_t layer, mixed_split::KvDiff& diff, std::string& error) {
+    if (image != nullptr && !conversation_kv_validate(*image, st, g, upto, index, error)) return false;
+    Layout l{};
+    if (!layout(st, g, upto, index, l, error) || !valid(st, l, upto, error)) return false;
+    const std::array<size_t, 5> sizes = {l.data, l.value_data, l.scales, l.value_scales, l.pooled};
+    const auto card = pools(st);
+    const int64_t pages = l.page_size > 0 ? l.cells / l.page_size : 0;
+    std::vector<uint8_t> buffer;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        if (sizes[i] == 0 || (image == nullptr && i < 2)) continue;      // (the codes are whole numbers: nothing to look for without an image)
+        const size_t unit = i == 4 ? (size_t) g.idx_key_dim * 4 : pages > 0 ? sizes[i] / (size_t) pages : 0;
+        const int64_t tokens = i == 4 ? strata::kernels::qsa_real_shapes().idx_block : l.page_size;
+        auto piece = [&](const uint8_t* host, size_t n, size_t at) {
+            for (size_t o = 0; o < n;) {
+                const size_t m = std::min<size_t>(n - o, (size_t) 4 << 20);
+                buffer.resize(std::max(buffer.size(), m));
+                if (!transfer(buffer.data(), static_cast<const uint8_t*>(card[i]) + at + o, m, error, true)) return false;
+                mixed_split::kv_diff_piece(diff, layer, (int) i, at + o, buffer.data(), host != nullptr ? host + o : nullptr, m, unit, tokens);
+                o += m;
+            }
+            return true;
+        };
+        if (image == nullptr) { if (!piece(nullptr, sizes[i], 0)) return false; continue; }
+        const ConversationBuffer* part[5] = {&image->k, &image->v, &image->k_scale, &image->v_scale, &image->pooled};
+        if (!part[i]->visit(0, sizes[i], [&](const uint8_t* p, size_t n, size_t at) { return piece(p, n, at); })) return false;
+    }
+    return true;
+}
+
+#endif
 bool conversation_kv_verify(const ConversationKv& image, const QsaState& st, const ModelGeometry& g,
                             int64_t upto, bool index, uint64_t& fingerprint, std::string& error) {
     conversation_park_join();

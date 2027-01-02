@@ -5,6 +5,9 @@
 #include "strata/core/conversation_file.hpp"
 #include "strata/core/layer.hpp"
 #include "strata/core/session.hpp"
+#if defined(STRATA_MIXED_SPLIT)
+#include "strata/mixed_split/swap_copy.hpp"
+#endif
 
 #include <string>
 
@@ -43,6 +46,12 @@ bool conversation_kv_restore_prefix(const ConversationKv& image, const QsaState&
 // fingerprints the authoritative payload only. Never changes model state.
 bool conversation_kv_verify(const ConversationKv& image, const QsaState& state, const ModelGeometry& g,
                             int64_t upto, bool include_index, uint64_t& fingerprint, std::string& error);
+#if defined(STRATA_MIXED_SPLIT)
+// MIXED SPLIT (report 0203): compares the card's K/V of one layer with its image, byte by byte, and looks for values that are not finite among the
+// card's; adds both to `diff`.  `image` null: only the second.  Reads only; the caller synchronized the device.  False: it could not be read.
+bool conversation_kv_compare(const ConversationKv* image, const QsaState& state, const ModelGeometry& g, int64_t upto, bool include_index,
+                             int64_t layer, mixed_split::KvDiff& diff, std::string& error);
+#endif
 // Disk save without a host copy: the layer's authoritative K/V as a streamed source (same bytes and metadata as
 // conversation_kv_save).  Caller synchronizes the device first and keeps the state untouched while it is read.
 bool conversation_kv_source(SessionKvSource& source, const QsaState& state, const ModelGeometry& g,

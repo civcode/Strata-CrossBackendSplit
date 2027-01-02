@@ -13,6 +13,7 @@
 #include "strata/mixed_split/worker_process.hpp"
 #include "strata/mixed_split/prompt_plan.hpp"
 #include "strata/mixed_split/finite_check.hpp"
+#include "strata/mixed_split/swap_copy.hpp"
 #include "strata/program/conv_cache.hpp"   // the host's checkpoint retention (vanilla, header only): test_session_retention
 
 #include <atomic>
@@ -742,6 +743,95 @@ void test_finite_check() {
     r = count_nonfinite(v, sizeof v);
     CHECK(r.bad == 2 && r.first == 3);
     CHECK(count_nonfinite((const char*) v + 1, 0).values == 0 && count_nonfinite(v, 15).bad == 0);   // (a rest below a float is left out)
+}
+
+// The copy of a parked conversation back to an AMD card (report 0203).  A queued copy reads its source only at the synchronize, as the card may: a buffer
+// filled again too early, or released while a copy may still read it, shows.
+struct FakeCard {
+    using Error = int;
+    using Stream = int;
+    struct Seen { int allocs = 0, releases = 0, submits = 0, syncs = 0, fail_alloc = 0, fail_submit = 0, fail_sync = 0; bool lost = false; std::vector<std::unique_ptr<uint8_t[]>> memory; } *seen = nullptr;
+    struct Copy { void* dst; const void* src; size_t n; };
+    std::vector<Copy> queued;
+    static bool ok(Error e) { return e == 0; }
+    Error allocate(void** p, size_t n) { if (++seen->allocs == seen->fail_alloc) return 2; seen->memory.emplace_back(new uint8_t[n]); *p = seen->memory.back().get(); return 0; }
+    void release(void*) { CHECK(queued.empty()); ++seen->releases; }
+    Error submit(void* d, const void* s, size_t n, Stream) { queued.push_back({d, s, n}); return ++seen->submits == seen->fail_submit ? 3 : 0; }
+    Error synchronize(Stream) {
+        if (++seen->syncs == seen->fail_sync) { seen->lost = true; return 4; }
+        for (const Copy& c : queued) std::memcpy(c.dst, c.src, c.n);
+        queued.clear();
+        return 0;
+    }
+    void progress() {}
+};
+
+void test_pinned_upload() {
+    const size_t piece = PinnedUpload<FakeCard>::piece_bytes;
+    for (size_t n : {(size_t) 0, (size_t) 1, piece - 1, piece, piece + 1, 3 * piece + 17}) {
+        std::vector<uint8_t> src(n), card(n + 2, 0xa5);
+        for (size_t i = 0; i < n; ++i) src[i] = (uint8_t) (i * 37 + (i >> 11));
+        FakeCard::Seen seen;
+        {
+            PinnedUpload<FakeCard> up;
+            up.ops.seen = &seen;
+            for (int again = 0; again < 2; ++again) {
+                CHECK(up.copy(card.data() + 1, src.data(), n, 0) == 0 && up.ops.queued.empty());
+                CHECK(std::equal(src.begin(), src.end(), card.begin() + 1) && card.front() == 0xa5 && card.back() == 0xa5);
+            }
+            CHECK(seen.allocs == (n ? 2 : 0) && (size_t) seen.submits == 2 * ((n + piece - 1) / piece));
+        }
+        CHECK(seen.releases == seen.allocs);
+    }
+    std::vector<uint8_t> src(3 * piece, 7), card(3 * piece);
+    for (int at = 1; at <= 2; ++at) {           // no page-locked memory: an error, nothing copied directly
+        FakeCard::Seen seen;
+        seen.fail_alloc = at;
+        PinnedUpload<FakeCard> up;
+        up.ops.seen = &seen;
+        CHECK(up.copy(card.data(), src.data(), src.size(), 0) == 2 && seen.submits == 0);
+    }
+    for (int at = 1; at <= 3; ++at) {           // a failed submission: waited for, then an error; usable again
+        FakeCard::Seen seen;
+        seen.fail_submit = at;
+        PinnedUpload<FakeCard> up;
+        up.ops.seen = &seen;
+        CHECK(up.copy(card.data(), src.data(), src.size(), 0) == 3 && up.ops.queued.empty());
+        CHECK(up.copy(card.data(), src.data(), src.size(), 0) == 0);
+    }
+    for (int at = 1; at <= 4; ++at) {           // the card did not answer: an error, and the buffers are not released
+        FakeCard::Seen seen;
+        seen.fail_sync = at;
+        {
+            PinnedUpload<FakeCard> up;
+            up.ops.seen = &seen;
+            CHECK(up.copy(card.data(), src.data(), src.size(), 0) == 4);
+            up.ops.queued.clear();
+        }
+        CHECK(seen.lost && seen.releases == 0);
+    }
+}
+
+void test_kv_diff() {
+    std::vector<uint8_t> host(64, 1), card = host;      // 4 pages of 16 bytes, 8 tokens each
+    KvDiff d;
+    kv_diff_piece(d, 0, 0, 0, card.data(), host.data(), 64, 16, 8);
+    CHECK(d.compared == 64 && d.differ == 0 && d.first_layer == -1 && d.not_finite == 0);
+    card[33] = card[50] = 9;
+    kv_diff_piece(d, 2, 1, 0, card.data(), host.data(), 64, 16, 8);
+    CHECK(d.differ == 2 && d.first_layer == 2 && d.first_part == 1 && d.first_token == 16 && d.last_token == 31);
+    kv_diff_piece(d, 3, 1, 0, card.data(), host.data(), 64, 16, 8);      // a later layer counts, the place stays the first
+    CHECK(d.differ == 4 && d.first_layer == 2 && d.compared == 192);
+    const uint16_t half[8] = {0x3c00, 0x7bff, 0x7c00, 0x7e01, 0xfc00, 0xfbff, 0, 1};     // the third to fifth are not finite
+    KvDiff h;
+    kv_diff_piece(h, 1, 2, 16, (const uint8_t*) half, nullptr, 16, 16, 8);
+    CHECK(h.not_finite == 3 && h.compared == 0 && h.bad_layer == 1 && h.bad_part == 2 && h.bad_first_token == 8 && h.bad_last_token == 15);
+    const float f[4] = {1.0f, std::numeric_limits<float>::infinity(), 2.0f, std::numeric_limits<float>::quiet_NaN()};
+    KvDiff g;
+    kv_diff_piece(g, 0, 4, 0, (const uint8_t*) f, (const uint8_t*) f, 16, 8, 4);
+    CHECK(g.not_finite == 2 && g.differ == 0 && g.bad_first_token == 0 && g.bad_last_token == 7);
+    kv_diff_piece(g, 0, 0, 0, (const uint8_t*) f, nullptr, 16, 8, 4);    // whole numbers: nothing to look for
+    CHECK(g.not_finite == 2);
 }
 
 void test_prompt_plan() {
@@ -1571,6 +1661,8 @@ int main(int argc, char** argv) {
     test_host_checkpoints();
     test_prompt_plan();
     test_finite_check();
+    test_pinned_upload();
+    test_kv_diff();
     test_snapshot_keep_link();
     test_drop_beside_chunk();
     test_session_steer();

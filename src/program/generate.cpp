@@ -15055,6 +15055,27 @@ int main(int argc, char** argv) {
                 rows("rows from the front stage, buffer 1", mixed_host.pf_seen[1]);
                 rows("final rows for the drafter", mixed_drafter.prompt_seen);
             }
+            // (report 0203) the K/V on the AMD cards, still as the bad window left it: damaged before this prompt's new tokens, or by them?
+            int64_t upto = std::max<int64_t>(pp_reached, (int64_t) live.size());
+            for (const ConvCheckpoint& c : checks) upto = std::max<int64_t>(upto, (int64_t) c.ids.size());
+            for (size_t k = 0; k <= stages.size(); ++k) {
+                const strata::core::SessionState& s = k == 0 ? ss : stages[k - 1]->ss;
+                const strata::core::OnDevice on(k == 0 ? 0 : stages[k - 1]->dev);
+                if (cudaDeviceSynchronize() != cudaSuccess) { (void) cudaGetLastError(); continue; }
+                for (int64_t j = 0; j < s.qsa_alloc; ++j) {
+                    strata::mixed_split::KvDiff d;
+                    std::string why;
+                    const auto& st = s.qsa_states[(size_t) (s.qsa_ord0 + j)];
+                    const int64_t n = std::min<int64_t>(upto, st.max_cells);
+                    if (!strata::core::conversation_kv_compare(nullptr, st, g, n, true, j, d, why))
+                        std::fprintf(stderr, "strata serve: finite check (%s): K/V in VRAM, local stage %zu, QSA layer %lld: not read: %s\n", when, k, (long long) j, why.c_str());
+                    else if (d.not_finite == 0)
+                        std::fprintf(stderr, "strata serve: finite check (%s): K/V in VRAM, local stage %zu, QSA layer %lld, %lld tokens: 0 values not finite\n", when, k, (long long) j, (long long) n);
+                    else
+                        std::fprintf(stderr, "strata serve: finite check (%s): K/V in VRAM, local stage %zu, QSA layer %lld, %lld tokens: %zu values not finite, the first kind in %s, tokens %lld to %lld\n",
+                                     when, k, (long long) j, (long long) n, d.not_finite, d.part_name[d.bad_part], (long long) d.bad_first_token, (long long) d.bad_last_token);
+                }
+            }
             std::fflush(stderr);
         };
         // STRATA_MIXED_FINITE_CHECK_AFTER_PROMPT=N: the same once after the Nth prompt, to see that a healthy state shows none
