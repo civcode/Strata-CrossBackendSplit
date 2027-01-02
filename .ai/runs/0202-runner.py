@@ -162,7 +162,8 @@ def prepare(d, hashed):
             q.put(x, '--front-layers', str(front)); n['layer_split'] = str(split)
             for i, v in enumerate(x):
                 if v == '7168' and x[i - 1] == '--front-arg' and x[i - 2] == '--expert-cache': x[i] = str(front * E)
-            if chunk: q.put(x, '--prefill', f'auto:{chunk}')
+            # auto:N floors values below 8192 to 8192; explicit N selects the planned smaller chunk.
+            if chunk: q.put(x, '--prefill', str(chunk))
             if ram: q.cut(x, '--mmap-experts', 0); q.put(x, '--resident-budget-gib', str(RAM_GIB))
             n['cwd'], n['log'] = str(O / 'run-state' / full), str(O / 'run-state' / full / 'engine.log')
             (O / f'configs/{full}.json').write_text(json.dumps(n, indent=2) + '\n')
@@ -188,6 +189,7 @@ def session(name, rows):
     log = lambda: m.read(O / 'run-state' / name / 'engine.log')
     for p in (O / 'run-state' / name / 'engine.log', b.S / f'{name}.txt'):
         if p.exists(): print(f'{name}: {p.name} of an earlier try is still there', flush=True); return 'stop'
+    (O / 'run-state' / name).mkdir(parents=True, exist_ok=True)
     before = cards()
     def watch():
         while not over.wait(1): low[0] = min(low[0], q.free_gib())
