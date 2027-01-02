@@ -88,7 +88,7 @@ def prepare(d, hashed):
 def chat():
     b.S.mkdir(parents=True, exist_ok=True)
     rows = []
-    v = r.session('chat', rows)
+    v = r.session('chat', rows, continue_on_check_failure=True)
     (b.S / 'chat.json').write_text(json.dumps(rows[-1], indent=1) + '\n')
     if v == 'stop' and (rows[-1].get('after_run') != 'normal' or not rows[-1].get('stop')): return 3      # a wrong answer or a rule not kept is a result; the series goes on
     (b.S / 'chat.done').write_text(v + '\n')
@@ -153,7 +153,6 @@ def switch():
                 return text
             x.first.append({'role': 'assistant', 'content': one({'agent': x.name, 'kind': 'first'}, x.first, 8, False) or 'ready'}); x.restart()
             for i in range(TURNS):
-                if failed[0] >= 3: return
                 kind, messages, _, entry = x.turn(i)
                 row = {'agent': x.name, 'kind': kind, 'n': i}
                 text = one(row, messages, 400 if kind == 'agent' else 60, kind == 'agent')
@@ -164,7 +163,7 @@ def switch():
         ts = [threading.Thread(target=work, args=(x, y)) for x, y in (agents, agents[::-1])]
         for x in ts: x.start()
         for x in ts: x.join()
-        if failed[0] >= 3: res['error'] = 'three requests failed'; print('switch: three requests failed, stopped', flush=True)
+        if failed[0]: res['error'] = f'{failed[0]} requests failed'; print(f"switch: {failed[0]} requests failed", flush=True)
     else: print(f"switch: {res.get('error')}", flush=True)
     clean = b.end(t, res)
     try: found = after_run.end(state)[0]

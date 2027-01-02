@@ -178,7 +178,7 @@ def prepare(d, hashed):
 
 # ---- fit
 
-def session(name, rows):
+def session(name, rows, continue_on_check_failure=False):
     """one start.  'next': this placement does not hold; 'lent': only the prompts rule fails; 'good'; 'stop': the series must not go on"""
     import after_run
     cand = name.removesuffix('-ram')
@@ -241,7 +241,7 @@ def session(name, rows):
             for what, f in (('short chat, with thinking', short), ('long prompt, a question about it', long), ('second question, the list is not read again', second), ('picture', picture)):
                 if not note(what, f): verdict = 'stop'
             if not good(rules('after the chat and the picture'), but): verdict = 'next'
-            if verdict == 'good':
+            if verdict == 'good' or continue_on_check_failure:
                 note('a prompt of more than 200,000 tokens, a question about it', whole)      # a wrong answer is noted; only a missing expert changes the placement
                 if not good(rules('after the prompt of more than 200,000 tokens'), but): verdict = 'next'
             note('the drafter is on the 4070', lambda: ("the MTP drafter is on the front stage's card" in t.text + log(), ''))
